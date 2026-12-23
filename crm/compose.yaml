@@ -1,0 +1,24 @@
+# The shared CRM on one server:  docker compose -f crm/compose.yaml up -d --build
+# Settings are in crm/server.env (copy server.env.example). MAINTAINING.md says how to run it.
+name: recruiting-crm
+services:
+  crm:
+    build:
+      context: ..
+      dockerfile: crm/Dockerfile
+    env_file: server.env
+    ports: ["127.0.0.1:4310:4310"]  # the web server with the https address passes requests on to this
+    volumes: ["private:/app/crm/private"]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp", "/home/crm:uid=10001"]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # Ask shuts each of Codex's commands in a sandbox of its own. Docker's standard profiles forbid making one.
+      - seccomp=unconfined
+      - apparmor=unconfined
+    logging: {driver: local}
+volumes:
+  private:

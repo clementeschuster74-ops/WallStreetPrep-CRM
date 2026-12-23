@@ -134,6 +134,14 @@ class Watching(Base):
             self.assertEqual(go(1)['changed'], 1)  # a minute later, and its page was opened again
         self.assertEqual((self.programs()[0]['values']['Status'], self.store.view()['drops'][0]['what']), ('Opened', 'opened'))
 
+    def test_a_new_season_is_one_new_choice(self):
+        with own_schema():
+            title = '2030 Investment Banking Summer Analyst'
+            self.assertIsNone(boards.program(title))
+            intake.alter({'list': 'Cycle', 'term': 'Summer 2030'})
+            self.assertEqual(boards.program(title), ('Summer 2030', 'Summer analyst'))
+            self.assertIn('2029', next(s for s in boards.sources() if s['id'] == 'jp-morgan-analysts')['search'])
+
     def test_one_program_with_two_offices_stays_open_until_both_close(self):
         two = [row(1), row(2, place='Chicago, IL', due='2027-01-20')]
         self.run_(T.format(1, 0), a=two)

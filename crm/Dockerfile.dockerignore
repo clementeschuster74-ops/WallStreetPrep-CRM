@@ -1,0 +1,13 @@
+**
+!crm
+!resume-builder/tracker_feeds.py
+!resume-builder/tracker_sources.json
+!src/data/firms.ts
+!src/data/usLocations.ts
+crm/private
+crm/tests
+crm/ui/preview.html
+crm/ui/tests
+**/__pycache__
+**/.env*
+crm/server.env
