@@ -659,7 +659,7 @@ class Shared(Base):
         class Handler(server.Handler):
             pass
         Handler.store, Handler.files = store, self.private / 'files'
-        self.url = self.serve(Handler)
+        self.url, self.handler = self.serve(Handler), Handler
         Handler.door = people.Door(store, dict(CRM_ORIGIN=self.url, CRM_ISSUER=self.issuer, CRM_OWNER='Olive@prep.example', CRM_OWNER_INITIALS='OO', CRM_CLIENT_ID='client', CRM_CLIENT_SECRET='hush'))
         self.owner = self.sign_in('olive@prep.example')
 
@@ -718,6 +718,14 @@ class Shared(Base):
             self.assertEqual(self.call('/api/data', cookie=f'{name}={bad}'.encode('utf-8').decode('latin-1'))[0], 401)
         with mock.patch.object(people.time, 'time', lambda: time.monotonic() + 4e9):
             self.assertEqual(self.call('/api/data', cookie=self.owner)[0], 401)
+
+    def test_with_microsoft_the_sign_in_name_counts_not_the_email(self):
+        door = people.Door(self.store, dict(CRM_ORIGIN=self.url, CRM_ISSUER=self.issuer + '/login.microsoftonline.com', CRM_OWNER='Olive@prep.example', CRM_CLIENT_ID='client', CRM_CLIENT_SECRET='hush'))
+        self.issuer = door.issuer
+        with mock.patch.object(self.handler, 'door', door):
+            self.assertIn('not on the list', self.sign_in('olive@prep.example', sub='x', preferred_username='someone@prep.example'))
+            self.person('ed@prep.example', 'ED', 'editor')
+            self.assertEqual(self.seen(self.sign_in('set to anything', sub='ed', preferred_username='Ed@prep.example'))['me']['by'], 'ED')
 
     def test_another_site_cannot_use_someone_s_sign_in(self):
         self.assertEqual(self.call('/api/add', {'items': []}, self.owner, Origin='https://evil.example')[0], 403)
