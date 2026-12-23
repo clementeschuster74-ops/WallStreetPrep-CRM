@@ -23,7 +23,7 @@
     const r = App.rec(d.record), name = J.changes[0];
     App.save(async () => Data.add(await Form.upload(Form.toItems(d, J)), { approve: !J.waits }), results => {
       const cell = S.cell; S.edit = S.cell = null; const x = results[0], ids = results.flatMap(y => y.changes || []);
-      App.toast(x?.result === 'saved' ? `${R.label(R.fieldOf(r.type, name))} saved` : x?.result === 'waiting' ? 'Sent to Updates for someone to check' : x?.why || 'That is already saved.', ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'));
+      App.toast(x?.result === 'saved' ? `${R.label(R.fieldOf(r.type, name))} saved` : x?.result === 'waiting' ? x.why || 'Sent to Updates for someone to check' : x?.why || 'That is already saved.', ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'));
       back(name, cell);
     });
   }
@@ -50,13 +50,13 @@
   /* Most of a record comes from one page on one day. That is said once, and a line speaks up only when it differs. */
   const origin = (f, x) => x?.at ? [x.url || '', x.by, Kit.dayOf(x.at)].join('|') : '';
   function common(r) { const n = {}; for (const f of T[r.type].fields) { const k = r.values[f.name] && origin(f, r.from?.[f.name]); if (k) (n[k] ||= []).push(r.from[f.name]) } const top = Object.entries(n).sort((a, b) => b[1].length - a[1].length)[0]; return top?.[1].length > 1 ? { key: top[0], from: top[1][0] } : { key: '' } }
-  const says = (x, link) => html`${link && x.url ? html`From <a href="${Kit.link(x.url)}" target="_blank" rel="noopener noreferrer">${Kit.site(x.url)}</a>, by` : 'Saved by'} ${by(x.by)}, ${Kit.ago(x.at)}`;
+  const says = (x, link, type) => html`${link && x.url ? html`From <a href="${Kit.link(x.url)}" target="_blank" rel="noopener noreferrer">${Kit.site(x.url)}</a>, by` : 'Saved by'} ${by(x.by)}, ${Kit.ago(x.at)}${!x.url && R.needsSource(type) ? ', no public page yet' : ''}`;
   const here = (r, f) => !S.cell && S.edit?.record === r.id && S.edit.open[0] === f.name;
   function line(r, f, usual) {
     if (here(r, f)) return editor(r, f);
     const v = r.values[f.name], from = r.from?.[f.name], wait = App.waiting().filter(q => q.record === r.id && q.column === f.name), can = !f.fixed && !D.readOnly;
     return html`<div class="fact ${f.kind === 'long' && v ? 'tall' : ''}" data-key="fact-${f.name}"><dt>${App.fieldIcon(f)}<span>${R.label(f)}</span></dt><dd>${v ? value(r.type, f, v, r) : html`<span class="blank">Blank</span>${f.name === 'Deadline' && App.unread(r) ? html`<small class="from">The posting itself could not be opened yet, so check it there.</small>` : ''}`}
-      ${r.over && f.name === 'Status' ? html`<small class="from">Its deadline has passed.</small>` : from?.at && v ? html`<small class="from">${origin(f, from) === usual ? '' : says(from, f.kind !== 'link')}${from.why ? html` ${from.why}` : ''}${from.quote ? html`<q>${from.quote}</q>` : ''}</small>` : ''}
+      ${r.over && f.name === 'Status' ? html`<small class="from">Its deadline has passed.</small>` : from?.at && v ? html`<small class="from">${origin(f, from) === usual ? '' : says(from, f.kind !== 'link', r.type)}${from.why ? html` ${from.why}` : ''}${from.quote ? html`<q>${from.quote}</q>` : ''}</small>` : ''}
       ${wait.length ? html`<a class="note" href="#updates">${wait.length > 1 ? `${wait.length} answers wait for you: ${wait.map(q => plain(f, q.new)).join(' or ')}` : `Waiting for you: ${plain(f, wait[0].new)}`}</a>` : ''}</dd>
       ${can ? html`<button class="iconbtn" data-do="edit" data-id="${r.id}" data-f="${f.name}" aria-label="${v ? 'Edit' : 'Add'} ${R.label(f)}">${icon(v ? 'edit' : 'plus')}</button>` : ''}</div>`;
   }
@@ -93,7 +93,7 @@
   function body(r, page) {
     const t = T[r.type], link = Kit.link(r.values[t.link]), blanks = asks(r), facts = t.fields.filter(f => f.name !== t.title && !(f.kind === 'long')), long = t.fields.filter(f => f.kind === 'long' && f.name !== t.title), open = facts.filter(f => r.values[f.name] || blanks.includes(f) || here(r, f)), rest = facts.filter(f => !open.includes(f)), events = D.activity.filter(a => a.record === r.id), most = common(r), up = t.parent && R.refRecord(R.fieldOf(r.type, t.parent), r.values[t.parent], D.records);
     const names = { program: 'Programs', question: 'Interview questions', material: 'Prep material', club: 'Clubs' }, tab = page ? S.tab === 'activity' ? 'activity' : 'overview' : S.tab || 'details';
-    const facty = html`<section class="block facty"><header><h3>Details</h3></header><dl class="facts">${open.map(f => line(r, f, most.key))}</dl>${rest.length ? html`<details class="rest" data-key="rest-${r.id}"><summary>${plural(rest.length, 'more field')} with nothing in ${rest.length > 1 ? 'them' : 'it'}</summary><dl class="facts">${rest.map(f => line(r, f, most.key))}</dl></details>` : ''}${most.key ? html`<p class="hint usual">${says(most.from, true)}${open.some(f => r.values[f.name] && r.from?.[f.name]?.at && origin(f, r.from[f.name]) !== most.key) ? ', unless a line says otherwise' : ''}.</p>` : ''}</section>`;
+    const facty = html`<section class="block facty"><header><h3>Details</h3></header><dl class="facts">${open.map(f => line(r, f, most.key))}</dl>${rest.length ? html`<details class="rest" data-key="rest-${r.id}"><summary>${plural(rest.length, 'more field')} with nothing in ${rest.length > 1 ? 'them' : 'it'}</summary><dl class="facts">${rest.map(f => line(r, f, most.key))}</dl></details>` : ''}${most.key ? html`<p class="hint usual">${says(most.from, true, r.type)}${open.some(f => r.values[f.name] && r.from?.[f.name]?.at && origin(f, r.from[f.name]) !== most.key) ? ', unless a line says otherwise' : ''}.</p>` : ''}</section>`;
     const longs = long.map(f => here(r, f) ? html`<section class="block" data-key="l-${f.name}">${editor(r, f)}</section>` : html`<section class="block prose" data-key="l-${f.name}"><header><h3>${R.label(f)}</h3>${D.readOnly ? '' : html`<button class="iconbtn" data-do="edit" data-id="${r.id}" data-f="${f.name}" aria-label="${r.values[f.name] ? 'Edit' : 'Add'} ${R.label(f)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</header>${r.values[f.name] ? html`<p class="long">${r.values[f.name]}</p>` : html`<p class="blank">Nothing written yet.</p>`}</section>`);
     const posts = (r.postings || []).length > 1 ? html`<section class="block"><header><h3>Postings</h3></header><ul class="rows">${r.postings.map(p => html`<li><a class="row" href="${Kit.link(p.link)}" target="_blank" rel="noopener noreferrer"><span class="grow"><b>${p.place || Kit.site(p.link)}</b><small>${[p.opened && `Opened ${Kit.day(p.opened)}`, p.due && `closes ${Kit.day(p.due)}`].filter(Boolean).join(', ')}</small></span><span class="end">${App.pill(p.closed ? 'Closed' : 'Opened')}</span></a></li>`)}</ul></section>` : '';
     const links = related(r), count = links.reduce((n, x) => n + x[1].length, 0);
@@ -108,6 +108,13 @@
       <div class="panel">${top}${tabs([['details', 'Details'], ['related', 'Related', count], ['activity', 'Activity', events.length]])}${tab === 'activity' ? past : tab === 'related' ? html`${posts}${rel}` : html`${next(r)}${longs}${facty}`}</div>
       <footer class="foot">${Data.can.ask ? html`<button class="btn" data-do="askabout" data-id="${r.id}">${icon('ask')}Ask about this</button>` : ''}${go}</footer>`;
   }
+  /* What the open record can do, for the search box. A field to change shows only once it is named. */
+  App.offers.push(q => {
+    const r = App.rec(S.peek || (S.at.name === 'record' ? S.at.arg : '')); if (!r) return []; const link = Kit.link(r.values[T[r.type].link]), d = { dataset: { id: r.id } }, blanks = asks(r), on = S.stars.includes(r.id);
+    return [...(Data.can.ask ? [['record', 'Ask about this', 'ask', () => App.askAbout(r), 'A']] : []), ...(link ? [['record', r.type === 'program' ? 'Open the application' : 'Open its page', 'out', () => window.open(link, '_blank', 'noopener'), '', 'link website posting']] : []), ['record', on ? 'Take the star off' : 'Star this', 'star', () => App.acts.star(d), '', 'favorite keep'],
+      ['record', 'Copy the name and link', 'copy', () => App.acts.copy({ dataset: { text: R.nameOf(r) + (link ? '\n' + link : ''), say: 'Name and link copied.' } })], ...(S.peek ? [['record', 'Open the full page', 'open', () => App.openRecord(r.id, true)]] : []), ...(blanks.length && !D.readOnly && link && r.type === 'program' && Data.can.read ? [['record', 'Read the posting for its blanks', 'fill', () => App.acts.readposting(d)]] : []),
+      ...(q && !D.readOnly ? T[r.type].fields.filter(f => !f.fixed).map(f => ['record', `Change ${R.label(f)}`, 'edit', () => App.openEdit(r, f.name), '', 'edit set']) : [])];
+  });
   App.peek = r => body(r, false);
   screen('record', id => App.rec(id) ? body(App.rec(id), true) : html`<div class="page"><h1 tabindex="-1">Not saved any more</h1>${App.empty('That record is gone', 'It was taken out, or the link is wrong.', html`<a class="btn" href="#home">Go to Home</a>`)}</div>`, { enter: () => { S.tab = '' } });
 }

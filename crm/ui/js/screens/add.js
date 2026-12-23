@@ -14,7 +14,9 @@
     if (type) A.draft = start(type, { raw: { ...raw } }); if (text) A.text = text; App.show('add'); if (text) understand();
     setTimeout(() => { const f = type && T[type].fields.find(f => f.first && !raw[f.name]); (type ? document.getElementById(Form.idOf('add', f?.name || '')) : document.getElementById('addbox'))?.focus() }, 0);
   };
-  on({ add: () => App.openAdd() });
+  /* Rows of one kind, pasted or from a CSV file. */
+  App.openImport = type => { A = S.add = blank(); A.want = type; App.show('add'); setTimeout(() => document.getElementById('addbox')?.focus(), 0) };
+  on({ add: () => App.openAdd(), headings: () => App.acts.copy({ dataset: { text: T[A.want].fields.map(f => f.name).join('\t'), say: 'Headings copied. Paste them into the first row of a sheet.' } }) });
   /* A saved program with blanks: its own posting is read again, and what it says about the blanks is put up for a yes. */
   on({ readposting: async e => {
     const r = App.rec(e.dataset.id), url = r.values[T[r.type].link], blanks = T[r.type].fields.filter(f => !r.values[f.name]), me = ++turn; A = S.add = blank(); A.reading = Kit.site(url); App.show('add'); let page = {};
@@ -109,7 +111,7 @@
       <ol class="many-rows">${m.rows.map((r, i) => r.gone ? '' : html`<li data-key="many-${i}" class="${r.state}"><header><span class="pill ${STATE[r.state][1]}">${STATE[r.state][0]}</span><b>${r.values[t.title] || 'No name yet'}</b><button class="iconbtn" data-do="droprow" data-i="${i}" aria-label="Take out row ${i + 1}">${icon('close')}</button></header>
         ${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map(c => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
         ${r.state === 'same' ? '' : html`<div class="cells">${m.map.filter(c => c !== t.title || r.problems[c]).map(c => cell(r, i, c))}</div>`}</li>`)}</ol></section>
-      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${left ? `${plural(left, 'row has', 'rows have')} no page behind ${left === 1 ? 'it' : 'them'}, so ${left === 1 ? 'it goes' : 'they go'} to Updates.` : go ? 'Saved at once. You can undo it.' : ''}</p>${App.who('add-me')}<button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, t.many)}</button></footer>`;
+      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${!go ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p>${App.who('add-me')}<button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, t.many)}</button></footer>`;
   }
   function saveMany() {
     const m = A.rows, go = live().filter(r => ['new', 'change'].includes(r.state)); if (!go.length) return; if (!App.signed('add-me')) return render(); const at = new Date().toISOString(), t = T[m.type];
@@ -134,12 +136,13 @@
       if (f.maybe?.length) return html`<section class="pickone"><h3>Which program?</h3><ul class="rows boxed">${f.maybe.map(r => html`<li><button class="row" data-do="maybe" data-id="${r.id}"><span class="grow"><b>${R.titleOf(r)}</b><small>${r.values.Firm}, ${r.values.Status}</small></span></button></li>`)}<li><button class="row" data-do="maybe" data-id=""><span class="grow"><b>One that is not here yet</b></span></button></li></ul></section>`;
       if (f.kind === 'text') { const l = [...new Set([f.record, ...(f.matches || R.search(A.text, D.records))].filter(Boolean))]; return html`${l.length ? html`<section class="pickone"><h3>Change one that is saved</h3><ul class="rows boxed">${l.map(r => App.row(r))}</ul></section>` : ''}<section class="pickone"><h3>Or add “${A.text.trim().slice(0, 60)}” as new</h3>${kinds()}</section>` }
     }
+    if (A.want) return html`<section class="pickone"><h3>Which columns it reads</h3><p class="hint">Any of these, in any order: ${T[A.want].fields.map(f => R.label(f)).join(', ')}. You check every row before it is saved.</p><div class="acts"><button class="btn" data-do="headings">${icon('copy')}Copy the headings</button></div></section>`;
     return html`${Data.preview ? html`<section class="pickone"><h3>Try one</h3><div class="quick">${SAMPLE.tries.map(([n], i) => html`<button class="btn" data-do="tryone" data-i="${i}">${n}</button>`)}</div></section>` : ''}<section class="pickone"><h3>Or start with an empty form</h3>${kinds()}</section>`;
   }
   const kinds = () => html`<div class="kinds">${Object.entries(T).map(([k, t]) => html`<button data-do="blankform" data-type="${k}">${icon(App.iconOf(k))}<b>${t.one[0].toUpperCase() + t.one.slice(1)}</b></button>`)}</div>`;
   App.dialogs.add = {
-    label: 'Add', draw: () => html`<div class="sheet"><header class="bar"><h2 tabindex="-1">Add</h2><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></header>
-      ${A.done || A.draft && !A.text && !A.found ? '' : html`<div class="giver"><label class="sr" for="addbox">Paste or type anything</label><textarea id="addbox" data-in="addbox" rows="${A.draft || A.rows ? 2 : 4}" placeholder="Paste a link, a job posting, interview questions or rows from a sheet. Or type a sentence.">${A.text}</textarea><div><label class="btn">${icon('file')}Choose files<input type="file" class="sr" multiple data-in="addfiles" id="addfiles"></label><span class="hint">You can also drop files, or paste, anywhere in the CRM.</span>${A.text ? html`<button class="btn quiet" data-do="clearadd">Clear</button>` : ''}</div></div>`}
+    label: 'Add', draw: () => html`<div class="sheet"><header class="bar"><h2 tabindex="-1">${A.want ? `Import ${T[A.want].many}` : 'Add'}</h2><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></header>
+      ${A.done || A.draft && !A.text && !A.found ? '' : html`<div class="giver"><label class="sr" for="addbox">Paste or type anything</label><textarea id="addbox" data-in="addbox" rows="${A.draft || A.rows ? 2 : 4}" placeholder="${A.want ? `Copy the rows in your sheet, headings included, and paste them here` : 'Paste a link, a job posting, interview questions or rows from a sheet. Or type a sentence.'}">${A.text}</textarea><div><label class="btn">${icon('file')}Choose files<input type="file" class="sr" multiple data-in="addfiles" id="addfiles"></label><span class="hint">You can also drop files, or paste, anywhere in the CRM.</span>${A.text ? html`<button class="btn quiet" data-do="clearadd">Clear</button>` : ''}</div></div>`}
       <div class="under">${under()}</div></div>`,
     close: () => { if (A.done) A = S.add = blank() },
   };

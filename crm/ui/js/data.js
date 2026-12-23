@@ -9,6 +9,7 @@ const Data = window.PreviewData || (() => {
     catch (e) { if (e.name === 'AbortError') throw e; throw new Trouble('The CRM is not answering. What you typed is still here, so try again in a moment.', 0) }
     if (r.ok) return r;
     const said = await r.json().catch(() => ({}));
+    if (r.status === 401) throw new Trouble('You are signed out. Sign in again in a new tab, then come back: what you typed is still here.', 401);
     throw new Trouble(said.error || 'That did not work. Nothing was saved.', r.status);
   }
   const json = async (path, o) => (await call(path, o)).json();
@@ -34,7 +35,7 @@ const Data = window.PreviewData || (() => {
     preview: false, can,
     async load() {
       try { return remember({ data: await json('/api/data') }).data }
-      catch (e) { try { const r = await fetch('../data/crm.json', { cache: 'no-store' }); if (r.ok) { for (const k in can) can[k] = false; return { ...tidy(await r.json()), readOnly: true } } } catch { } throw e }
+      catch (e) { if (e.status === 401) { location.assign('/sign-in'); return new Promise(() => { }) } try { const r = await fetch('../data/crm.json', { cache: 'no-store' }); if (r.ok) { for (const k in can) can[k] = false; return { ...tidy(await r.json()), readOnly: true } } } catch { } throw e }
     },
     add: async (items, { approve } = {}) => settle(await json('/api/add', { body: { items, approve: !!approve } })),
     decide: async (id, answer, more) => settle(await json('/api/decide', { body: { id, answer, ...more } })),
@@ -43,6 +44,9 @@ const Data = window.PreviewData || (() => {
     file: file => optional('file', () => json('/api/file', { body: file, headers: { 'X-File-Name': encodeURIComponent(file.name) } }), null),
     fileUrl: name => '/files/' + encodeURIComponent(name),
     schema: async patch => { const r = await optional('schema', () => json('/api/schema', { body: patch }), null); if (!r) throw new Trouble('Fields cannot be changed from here yet. Add a line to schema.json.'); return r },
+    changed: () => json('/api/changed'),
+    people: change => json('/api/people', change && { body: change }),
+    signOut: async () => { await fetch('/auth/out', { method: 'POST' }).catch(() => { }); location.assign('/sign-in') },
     check: () => optional('check', async () => remember(await json('/api/check', { body: {} })), null),
     ask: {
       load: () => optional('ask', () => json('/api/ask'), { threads: [], memory: [] }),

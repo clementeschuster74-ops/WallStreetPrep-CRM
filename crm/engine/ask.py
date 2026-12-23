@@ -3,6 +3,8 @@
 Each question gets its own run of the Codex on this computer, with its own sign-in (`codex login`); no key is kept here.
 Codex sees a copy of the records in an empty folder it can only read. It cannot save: what it proposes is checked like
 anything a person types, and a person presses Save. Conversations and memory are in private/ask.json, never in git.
+In the shared CRM each person has their own, Codex uses the key in CODEX_API_KEY, and its commands see nothing but that
+folder, so nobody can ask it for another person's conversations or for the key.
 """
 import datetime as dt
 import json
@@ -20,9 +22,11 @@ from pathlib import Path
 
 import intake
 from intake import Refused, TYPES, field_of
-from store import ASK, load as read_file, locked, now, save
+from store import load as read_file, locked, now, save
 
 LONGEST, THREADS, MEMORIES = 300, 200, 200  # seconds for one answer; what is kept
+A_DAY, ROOM = int(os.environ.get('CRM_ASKS_A_DAY', 60)), threading.Semaphore(3)  # shared: questions for each person, and answers at once
+ALONE = ('-c', 'default_permissions="ask"', '-c', 'permissions.ask.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="read"}}', '-c', 'permissions.ask.network.enabled=false')
 PLACES = ('/opt/homebrew/bin/codex', '/usr/local/bin/codex', '~/.local/bin/codex', '/Applications/Codex.app/Contents/Resources/codex')
 OFF = ('apps', 'plugins', 'remote_plugin', 'hooks', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'image_generation', 'memories', 'multi_agent', 'goals', 'tool_suggest')
 
@@ -58,14 +62,14 @@ def new_id():
 
 # ---- Conversations and memory ----
 def load(store):
-    return read_file(store.private, ASK)
+    return read_file(store.private, store.ask)
 
 
 def change(store, how):
     with locked(store.private):
         kept = load(store)
         out = how(kept)
-        save(store.private, ASK, kept)
+        save(store.private, store.ask, kept)
     return out
 
 
@@ -97,6 +101,15 @@ def forget(store, ids):
 
 def drop_thread(store, id_):
     change(store, lambda kept: kept.update(threads=[t for t in kept['threads'] if t['id'] != id_]))
+
+
+def count(kept):
+    """One more question today, or Refused. It keeps one person, or a page gone wrong, from spending everyone's money."""
+    today = now()[:10]
+    n = kept.get('asked', {}).get(today, 0)
+    if n >= A_DAY:
+        raise Refused(f'That was {A_DAY} questions today, which is the most for one person. Ask again tomorrow.')
+    kept['asked'] = {today: n + 1}
 
 
 # ---- What Codex is given ----
@@ -144,24 +157,28 @@ def find():
     return found
 
 
-def why_not(said):
+def why_not(said, shared=False):
     if re.search(r'not logged in|log ?in|401|unauthori[sz]ed|refresh token', said, re.I):
+        if shared:
+            return 'Ask has no working key on the server. Tell the owner of the CRM.'
         return 'Codex is not signed in on this computer. Run “codex login” in Terminal, then ask again.'
     if re.search(r'unexpected argument|unrecognized|invalid value .* for', said, re.I):
         return 'The Codex on this computer is too old for this. Update it, then ask again.'
     if re.search(r'usage limit|rate limit|429|quota', said, re.I):
-        return 'Codex has reached its usage limit for now. Ask again later.'
+        back = re.search(r'try again (at|in|on) ([\w,: ]{2,40}?)(?=[.\n"]|$)', said, re.I)
+        return f'Codex has reached its usage limit. It answers again {back[1].lower()} {back[2].strip()}.' if back else 'Codex has reached its usage limit for now. Ask again later.'
     return 'Codex could not answer. Try again in a moment.'
 
 
-def codex(folder, asked, step, alive):
+def codex(folder, asked, step, alive, shared=False):
     """Runs one question. Returns the final message. `alive` is called about every second and raises once nobody is waiting."""
     records = folder / 'records'
     (folder / 'answer.json').write_text(json.dumps(ANSWER), encoding='utf-8')  # beside the folder Codex works in
-    command = [find(), 'exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', str(records), '--output-schema', str(folder / 'answer.json'),
+    command = [find(), 'exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', *(ALONE if shared else ('--sandbox', 'read-only')), *(('-m', os.environ['CRM_MODEL']) if os.environ.get('CRM_MODEL') else ()), '-C', str(records), '--output-schema', str(folder / 'answer.json'),
                '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'shell_environment_policy.inherit="core"', *(x for f in OFF for x in ('-c', f'features.{f}=false')), '-']
     with open(folder / 'errors.txt', 'w+', encoding='utf-8', errors='replace') as errors:
-        run = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True, encoding='utf-8', errors='replace', start_new_session=True, cwd=records)
+        run = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True, encoding='utf-8', errors='replace', start_new_session=True, cwd=records,
+                               env={k: v for k, v in os.environ.items() if not k.startswith('CRM_')})
         lines, final, trouble, done, looked, ends = queue.Queue(), '', '', False, set(), time.monotonic() + LONGEST
 
         def talk():
@@ -211,7 +228,7 @@ def codex(folder, asked, step, alive):
             run.stdout.close()
         if not done or not final:
             errors.seek(0)
-            raise Refused(why_not(trouble + errors.read()[-4000:]))
+            raise Refused(why_not(trouble + errors.read()[-4000:], shared))
     return final
 
 
@@ -279,6 +296,8 @@ def answer(store, given, emit):
     thread = next((t for t in kept['threads'] if t['id'] == given.get('thread')), None) or dict(id=new_id(), title=question if len(question) <= 60 else question[:57].rsplit(' ', 1)[0].rstrip(' ,.;:') + '…', at=now(), messages=[])
     mine = dict(who='you', at=now(), text=question, **({'about': about} if about in records else {}))
     reply = dict(who='ask', at=now(), text='', steps=[])
+    if store.who:
+        change(store, lambda kept: count(kept))
 
     def give(**part):
         for k, v in part.items():
@@ -295,13 +314,17 @@ def answer(store, given, emit):
         t['messages'] += [mine, reply]
         t['at'] = reply['at'] = now()
         kept['threads'] = [t, *(x for x in kept['threads'] if x is not t)][:THREADS]
+    held = False
     try:
         emit({'thread': {'id': thread['id'], 'title': thread['title']}})
+        while store.who and not held:  # its turn, while the page is still there
+            held = ROOM.acquire(timeout=1)
+            emit({})
         with tempfile.TemporaryDirectory(prefix='crm-ask-') as tmp:
             folder = Path(tmp).resolve()
             (folder / 'records').mkdir()
             asked = prompt(snapshot(folder / 'records', seen, kept), kept, thread, question, records.get(about))
-            final = codex(folder, asked, lambda s: give(step=s), lambda: emit({}))
+            final = codex(folder, asked, lambda s: give(step=s), lambda: emit({}), bool(store.who))
         try:
             got = json.loads(final)
             said = got['text'].strip()
@@ -332,4 +355,6 @@ def answer(store, given, emit):
         reply['error'] = str(e)
         emit({'error': str(e)})
     finally:
+        if held:
+            ROOM.release()
         change(store, keep)

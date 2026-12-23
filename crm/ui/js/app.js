@@ -5,7 +5,7 @@ const App = (() => {
   /* D is what is saved. S is what you are doing. Only S changes while you type. */
   const D = { records: [], queue: [], activity: [], drops: [], sources: [], openings: [], checkedAt: '', loaded: false, trouble: '' };
   const S = { at: { name: 'home', arg: '' }, me: store.get('me', ''), stars: store.get('stars', []), peek: '', chat: null, pop: '', edit: null, busy: '', dialog: '', menu: false, lists: store.get('lists', {}), saved: store.get('views', {}), seen: store.get('seen', '') };
-  const screens = {}, acts = {}, inputs = {}, submits = {}, drawn = [];
+  const screens = {}, acts = {}, inputs = {}, submits = {}, drawn = [], offers = [];
   const screen = (name, draw, more = {}) => { screens[name] = { draw, ...more } };
   const on = o => Object.assign(acts, o), onInput = o => Object.assign(inputs, o), onSubmit = o => Object.assign(submits, o);
   const T = R.T, typeOf = many => Object.keys(T).find(k => T[k].many === many), rec = id => D.byId?.get(id);
@@ -14,12 +14,16 @@ const App = (() => {
   /* Two answers for one field are one decision. */
   const decisions = () => { const m = new Map(); for (const q of waiting()) { const k = q.kind === 'change' ? q.record + '|' + q.column : q.id; m.has(k) ? m.get(k).push(q) : m.set(k, [q]) } return [...m.values()] };
 
+  /* What the person signed in may do. On one's own computer there is nobody to ask. The server checks it again. */
+  const may = what => !D.me || { save: ['owner', 'editor'], rule: ['owner'] }[what].includes(D.me.role);
+
   /* ---- Loading and saving ---- */
   function take(data) {
     const before = D.loaded && new Set(D.activity.map(a => a.id));
-    Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], checkedAt: data.checkedAt || '', readOnly: !!data.readOnly, loaded: true, trouble: '' });
+    Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], checkedAt: data.checkedAt || '', version: data.version || '', me: data.me || null, readOnly: !!data.readOnly, loaded: true, trouble: '' });
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
     D.records = D.records.map(r => R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r);
+    if (D.me) { S.me = D.me.by; Data.can.schema = may('rule') }
     D.byId = new Map(D.records.map(r => [r.id, r]));
     return before ? D.activity.filter(a => !before.has(a.id)) : [];
   }
@@ -46,7 +50,7 @@ const App = (() => {
     return save(() => Data.add(items, { approve: true }), results => {
       const n = k => results.filter(r => r.result === k).length, saved = results.filter(r => r.result === 'saved'), changes = saved.flatMap(r => r.changes || []);
       done?.(results);
-      const text = saved.length ? say || `${K.plural(saved.length, 'item')} saved` : n('waiting') ? 'Sent to Updates for someone to check' : results.find(r => r.why)?.why || 'That is already saved.';
+      const text = saved.length ? say || `${K.plural(saved.length, 'item')} saved` : n('waiting') ? results.find(r => r.result === 'waiting').why || 'Sent to Updates for someone to check' : results.find(r => r.why)?.why || 'That is already saved.';
       toast(text + (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : ''), changes.length ? 'Undo' : '', () => undo(changes, 'Undone.'));
     });
   }
@@ -96,7 +100,7 @@ const App = (() => {
   const tile = type => html`<i class="tile-icon t-${type}" aria-hidden="true">${icon(iconOf(type))}</i>`;
   /* The mark in front of a record: its firm, school or own first letters, or its kind where there is no name to shorten. */
   const mark = r => ['firm', 'school', 'club'].includes(r.type) ? mono(R.titleOf(r)) : r.type === 'program' ? mono(r.values.Firm) : tile(r.type);
-  const fieldIcon = f => icon({ list: 'tag', date: 'calendar', link: 'link', domain: 'link', long: 'lines', file: 'file', year: 'calendar', ref: iconOf(f.to) }[f.kind] || 'text');
+  const fieldIcon = f => icon(f.kind === 'ref' ? iconOf(f.to) : { list: 'tag', date: 'calendar', link: 'link', domain: 'link', long: 'lines', file: 'file', year: 'calendar' }[f.kind] || 'text');
   /* The bar on top of every page: where you are on the left, what you can do on the right. The assistant is on all of them. */
   const askBtn = () => Data.can.ask && S.at.name !== 'ask' ? html`<button class="btn" data-do="chat" aria-pressed="${!!S.chat}" aria-label="Ask the assistant">${icon('ask')}<span class="word">Ask</span></button>` : '';
   const head = ({ mark: m, crumb, title, h1 = true, after = '', acts = '' }) => html`<header class="head">${m || ''}${crumb ? html`<a class="crumb" href="#${crumb[0]}">${crumb[1]}</a><span class="slash" aria-hidden="true">/</span>` : ''}${h1 ? html`<h1 tabindex="-1">${title}</h1>` : html`<span class="here">${title}</span>`}${after}<div class="acts">${acts}${askBtn()}</div></header>`;
@@ -118,7 +122,10 @@ const App = (() => {
   }
 
   let toastTimer;
+  /* The last thing that can go back, from its message, from the search box or with Ctrl Z. */
+  acts.undolast = () => { const u = S.undo; if (!u) return toast('Nothing to undo. Older changes are under Updates, Saved.'); S.undo = null; u.run() };
   function toast(text, action, run) {
+    if (action === 'Undo') { const go = run; S.undo = { text, run: go }; run = () => { S.undo = null; go() } }
     clearTimeout(toastTimer); const e = $('#toast');
     K.draw(e, html`<div class="toast" data-key="${Date.now()}"><span>${text}</span>${action ? html`<button id="toastDo">${action}</button>` : ''}<button id="toastNo" aria-label="Dismiss">${icon('close')}</button></div>`);
     if (e.showPopover) { if (e.matches(':popover-open')) e.hidePopover(); e.showPopover() }
@@ -130,13 +137,12 @@ const App = (() => {
   const LINKS = [['home', 'Home', 'home'], ['ask', 'Ask', 'ask'], ['updates', 'Updates', 'updates']];
   const here = where => { const a = S.at, r = a.name === 'record' && rec(a.arg); return (a.name === where || a.name === 'list' && T[a.arg].many === where || r && T[r.type].many === where) ? 'page' : false };
   const badge = n => n ? html`<i class="badge">${n}<span class="sr"> waiting</span></i>` : '';
-  /* Who is signed in, the People link and Sign out go here once the CRM is shared. */
-  const account = () => '';
-  const kept = () => { const l = S.stars.map(rec).filter(Boolean).slice(0, 6), v = Object.entries(S.saved).flatMap(([k, l]) => T[k] ? l.map(v => [k, v.name]) : []).slice(0, 6); return l.length + v.length ? html`<div class="links" role="group" aria-label="Starred"><b>Starred</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}${l.map(r => html`<a href="#${r.id}" data-do="open" data-id="${r.id}" data-key="st-${r.id}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>` : '' };
+  const account = () => D.me ? html`${may('rule') ? html`<a href="#people" aria-current="${here('people')}">${icon('people')}<span>People</span></a>` : ''}<a href="/sign-in" role="button" data-do="signout">${icon('leave')}<span>Sign out ${D.me.by}</span></a>` : '';
+  const kept = () => { const l = S.stars.map(rec).filter(Boolean).slice(0, 6), v = Object.entries(S.saved).flatMap(([k, l]) => T[k] ? l.filter(v => v.pin !== false).map(v => [k, v.name]) : []).slice(0, 8); return l.length + v.length ? html`<div class="links" role="group" aria-label="Kept here"><b>Kept here</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}${l.map(r => html`<a href="#${r.id}" data-do="open" data-id="${r.id}" data-key="st-${r.id}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>` : '' };
   const nav = () => html`<div class="side-top"><a class="brand" href="#home"><img src="mark.svg" alt="" width="28" height="28"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a></div>
-    <div class="links first"><button data-do="find">${icon('search')}<span>Search</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button><button data-do="add">${icon('plus')}<span>Add</span><kbd>N</kbd></button>${LINKS.map(([w, n, i]) => html`<a href="#${w}" aria-current="${here(w)}">${icon(i)}<span>${n}</span>${w === 'updates' ? badge(decisions().length) : ''}</a>`)}</div>
+    <div class="links start"><button data-do="find">${icon('search')}<span>Search</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button><button data-do="add">${icon('plus')}<span>Add</span><kbd>N</kbd></button>${LINKS.map(([w, n, i]) => html`<a href="#${w}" aria-current="${here(w)}">${icon(i)}<span>${n}</span>${w === 'updates' ? badge(decisions().length) : ''}</a>`)}</div>
     <div class="links" role="group" aria-label="Records"><b>Records</b>${Object.entries(T).map(([k, t]) => html`<a href="#${t.many}" aria-current="${here(t.many)}">${tile(k)}<span>${t.menu}</span><span class="count">${D.records.filter(r => r.type === k).length}</span></a>`)}</div>
-    ${kept()}<div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}<span>Fill in blanks</span></a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}<span>Fields</span></a>${account()}</div>`;
+    ${kept()}<div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}<span>Fill in blanks</span></a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}<span>Fields</span></a><button data-do="hotkeys">${icon('keys')}<span>Shortcuts</span><kbd>?</kbd></button>${account()}</div>`;
   const bar = () => html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`;
   const skeleton = () => html`<div class="page" aria-busy="true"><h1 tabindex="-1">Loading</h1><div class="bones">${[80, 62, 70, 48, 66].map(w => html`<i style="width:${w}%"></i>`)}</div></div>`;
   const broken = () => html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`;
@@ -152,6 +158,8 @@ const App = (() => {
     }
     K.draw($('#top'), html`<a class="brand" href="#home"><img src="mark.svg" alt="" width="28" height="28"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a><button class="iconbtn" data-do="find" aria-label="Search">${icon('search')}</button>`); K.draw($('#nav'), nav()); K.draw($('#bar'), bar()); document.body.classList.toggle('menu', S.menu);
     dialog(); drawn.forEach(f => f());
+    /* A button that is only an icon says what it does when pointed at. */
+    for (const e of document.querySelectorAll('button[aria-label]:not([title]),a.iconbtn[aria-label]:not([title])')) if (!e.innerText.trim()) e.title = e.getAttribute('aria-label');
     // A menu near the right edge moves left, never up.
     for (const p of document.querySelectorAll('.popwrap > .pop')) { p.style.left = '0'; const over = p.getBoundingClientRect().right - document.documentElement.clientWidth + 12; if (over > 0) p.style.left = -over + 'px' }
   }
@@ -176,7 +184,7 @@ const App = (() => {
     copy: async e => { try { await navigator.clipboard.writeText(e.dataset.text); toast(e.dataset.say || 'Copied.') } catch { toast('This browser did not allow copying.') } },
     undo: e => undo(e.dataset.ids.split(' '), 'Undone.'),
     check: async () => { if (S.checking) return; S.checking = true; render(); try { const r = await Data.check(); if (r?.data) { const fresh = take(r.data).filter(a => a.by === 'watcher'); fresh.length ? tellDrops(fresh) : toast(`Nothing new. The boards were last read ${K.ago(D.checkedAt)}.`) } } catch (e) { toast(e.message) } S.checking = false; render() },
-    reset: () => Data.reset(),
+    reset: () => Data.reset(), signout: () => Data.signOut(),
   });
   onInput({ me: e => { S.meTyped = e.value } });
   document.addEventListener('click', ev => {
@@ -199,14 +207,20 @@ const App = (() => {
       if (S.dialog) { ev.preventDefault(); return hide() } if (S.menu) { S.menu = false; return render() } if (S.peek || S.chat) return acts.unpeek();
     }
     for (const k of keys) if (k(ev, typing) === true) return;
+    if (!typing && !S.dialog && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); return acts.undolast() }
     if (typing || ev.metaKey || ev.ctrlKey || ev.altKey || S.dialog) return;
     if (ev.key === 'n') { ev.preventDefault(); acts.add() } if (ev.key === 'a' && acts.chat) { ev.preventDefault(); acts.chat() } if (ev.key === '/') { ev.preventDefault(); const q = $('#q'); q ? q.focus() : acts.find() }
   });
   addEventListener('hashchange', arrive);
   let sized; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.chat && !wide()) S.chat = null; if (S.peek && !wide()) { const id = S.peek; S.peek = ''; go(id) } else render() }) });
   /* The page looks again by itself, so a drop shows without anyone reloading. */
-  if (!Data.preview) { setInterval(() => document.hidden || S.busy || refresh(true), 60e3); document.addEventListener('visibilitychange', () => document.hidden || refresh(true)) }
+  let looking = false;
+  async function look() {
+    if (document.hidden || S.busy || looking || !D.loaded || D.readOnly) return; looking = true;
+    try { const c = await Data.changed(); if (c.version !== D.version) await refresh(true); else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) { D.checkedAt = c.checkedAt; render() } } catch { } looking = false;
+  }
+  if (!Data.preview) { setInterval(look, 10e3); document.addEventListener('visibilitychange', look) }
   function start() { S.at = read(location.hash); screens[S.at.name].enter?.(S.at.arg, {}); render(); return refresh() }
 
-  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pane, pill, value, plain, mono, mark, tile, fieldIcon, head, star, under, row, menu, empty, who, signed, toast, render, show, hide, start, take };
+  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, offers, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pane, pill, value, plain, mono, mark, tile, fieldIcon, head, star, under, row, menu, empty, who, signed, may, toast, render, show, hide, start, take };
 })();

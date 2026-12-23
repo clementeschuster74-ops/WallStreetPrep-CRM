@@ -116,7 +116,7 @@ def read_link(text):
 
 
 def link_key(url):
-    """What makes two links the same page, whatever else is in the address."""
+    """What makes two links the same page: the job's number in the path, or the path with what comes after the ?."""
     try:
         u = urlsplit(str(url or ''))
     except ValueError:
@@ -124,7 +124,9 @@ def link_key(url):
     if not u.hostname:
         return ''
     job = re.search(r'/jobs?/(\d{4,})', u.path, A) or re.search(r'_((?:JR|REQ|R|WD)?-?\d[\w-]*)$', u.path, A | re.I)
-    return re.sub(r'^www\.', '', u.hostname).lower() + ('#' + job[1].lower() if job else u.path.rstrip('/').lower())
+    asks = '&'.join(sorted(p for p in u.query.lower().split('&') if p and not re.match(r'(lang|language|locale)=', p)))
+    inner = '#' + u.fragment.lower() if re.match(r'!?/', u.fragment) else ''  # some sites keep the page's address there
+    return re.sub(r'^www\.', '', u.hostname).lower() + ('#' + job[1].lower() if job else u.path.rstrip('/').lower() + ('?' + asks if asks else '') + inner)
 
 
 def equal(type_, name, a, b):
@@ -389,6 +391,8 @@ def receive(items, records, queue, now):
         entry['sent'] = [x['id'], *(old['sent'] if old else [])]
         if old and old['state'] in LIVE:
             old['sent'] = entry['sent']
+            if x['kind'] == 'change':  # what is saved, and what this writer saw, may have moved since the first one
+                old.update(old=entry['old'], told=entry['told'])
             if by not in old['by'].split(', '):
                 old['by'] += ', ' + by
             if source and not old['url']:

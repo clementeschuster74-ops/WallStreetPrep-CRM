@@ -20,6 +20,29 @@ const PreviewAsk = (() => {
   };
   const kindOf = (t, was) => /\b(questions?|asked in|quiz|practice)\b/i.test(t) ? 'question' : /\b(material|guides?|templates?|videos?|worksheets?|read)\b/i.test(t) ? 'material' : /\b(clubs?|societ(?:y|ies)|student funds?)\b/i.test(t) ? 'club' : /\b(universit(?:y|ies)|schools?|colleges?|campus)\b/i.test(t) ? 'school' : /\b(programs?|internships?|deadlines?|clos(?:e|es|ing)|open|opened|due|roles?|apply|visa|sponsor\w*|rolling)\b/i.test(t) ? 'program' : /\b(firms?|banks?|boutiques?)\b/i.test(t) ? 'firm' : was || '';
   const words = { program: 'programs', firm: 'firms', club: 'clubs', school: 'universities', question: 'questions', material: 'pieces of material' };
+  /* "Set the deadline to Jan 20", "mark it closed": each part becomes a change to look over, never a saved one. */
+  async function change(text, open, all, give) {
+    if (!/^(?:please |can you |could you )?(?:set|change|mark|update|make|fill in|correct)\b/i.test(text)) return false;
+    const t = ' ' + R.fold(text) + ' ', r = all.filter(x => x.type === 'program' && t.includes(' ' + R.fold(R.titleOf(x)) + ' ')).sort((a, b) => R.titleOf(b).length - R.titleOf(a).length)[0] || open || all.filter(x => x.type === 'firm').find(x => t.includes(' ' + R.fold(R.titleOf(x)) + ' '));
+    if (!r) { await give({ text: 'Which record? Open it first, or say its full name.' }); return true }
+    await give({ step: `Read ${R.nameOf(r)}` }); const items = [], no = [], fs = R.T[r.type].fields.filter(f => !f.fixed), names = f => [R.fold(f.name), R.fold(R.label(f)), ...(f.name === 'Visa sponsorship' ? ['visa'] : [])];
+    for (const part of text.replace(/[.]$/, '').split(/,\s*(?:and )?(?:set |change |mark )?(?=[a-z])|\s+and\s+(?=(?:set|change|mark|the|its|visa|status|deadline|location|region|review)\b)/i)) {
+      const p = part.replace(/^(?:please |can you |could you )?(?:set|change|mark|update|make|fill in|correct)\s+/i, ''), m = p.match(/^(?:and\s+)?(?:set\s+|change\s+)?(?:the |its )?(.+?)\s+(?:to|as|=|is)\s+(.+)$/i), st = p.match(/\b(opened|open|closed|expected)\b/i);
+      let f = m && fs.find(f => names(f).some(n => R.fold(m[1]) === n || R.fold(m[1]).startsWith(n))), v = m?.[2]; if (!f && st && r.type === 'program') { f = R.fieldOf('program', 'Status'); v = st[1] } if (!f) { no.push(part.trim()); continue }
+      const c = R.check(r.type, f.name, v, day()); if (c.problem) { no.push(`${R.label(f)}: ${c.problem}`); continue } if (!R.equal(r.type, f.name, c.value, r.values[f.name])) items.push(...R.items({ type: r.type, record: r.id, values: { [f.name]: c.value }, source: '', note: '', quotes: {} }, all, '', new Date().toISOString()));
+    }
+    await give({ text: items.length ? `Here is what would change in ${R.nameOf(r)}. Nothing is saved yet.${no.length ? ` I could not read this part: ${no.join('. ')}` : ''}` : no.length ? `I could not read that. ${no.join('. ')}` : 'It already says that.' }); if (items.length) await give({ items }); return true;
+  }
+  /* What is saved about the open record, in two or three sentences. */
+  async function tell(text, r, all, give) {
+    const v = r.values, sum = /summar|tell me about|overview|what is this/i.test(text), next = /next|should i do|missing|to do/i.test(text), t = R.T[r.type]; if (!sum && !next) return false; await give({ step: `Read ${R.nameOf(r)}` });
+    const blanks = App.asks(r).map(f => R.label(f).toLowerCase()), firm = r.type === 'firm' ? R.titleOf(r) : v.Firm, open = all.filter(x => x.type === 'program' && x.values.Firm === firm && x.values.Status === 'Opened'), asked = all.filter(x => x.type === 'question' && x.values.Firm === firm), out = [];
+    if (sum && r.type === 'program') out.push(`${R.titleOf(r)} at ${v.Firm}${v.Location ? ` in ${v.Location}` : ''} is ${(v.Status || 'not known').toLowerCase()}${v.Deadline ? `, closing ${say(v.Deadline)}` : ', with no deadline saved'}.`, v['Visa sponsorship'] ? `Visa sponsorship: ${v['Visa sponsorship'].toLowerCase()}.` : '', `${Kit.plural(asked.length, 'interview question')} from ${v.Firm} ${asked.length === 1 ? 'is' : 'are'} saved.`);
+    else if (sum && r.type === 'firm') out.push(`${R.titleOf(r)}${v['Firm type'] ? ` is ${/^[aeiou]/i.test(v['Firm type']) ? 'an' : 'a'} ${v['Firm type'].toLowerCase()}` : ''}${v.HQ ? ` in ${v.HQ}` : ''}. ${Kit.plural(open.length, 'program')} open now, and ${Kit.plural(asked.length, 'interview question')} saved.`);
+    else if (sum) out.push(`${R.titleOf(r)}. ${t.columns.filter(n => v[n]).map(n => `${R.label(R.fieldOf(r.type, n))}: ${v[n]}`).join('. ')}.`);
+    if (next) out.push(v.Status === 'Opened' && v.Deadline >= day() ? `Apply by ${say(v.Deadline)}, ${Kit.away(v.Deadline)}.` : v.Status === 'Expected' ? 'It has not opened yet. It will show on Home when it does.' : '', firm && !asked.length ? `No interview questions from ${firm} are saved yet, so add any you know.` : asked.length && r.type === 'program' ? `Practice the ${Kit.plural(asked.length, 'question')} saved from ${firm}.` : ''); if (blanks.length) out.push(`Still blank: ${blanks.join(', ')}.`);
+    await give({ text: out.filter(Boolean).join(' ') || 'Nothing is missing here.' }); const show = r.type === 'firm' ? open : asked; if (show.length) await give({ records: show.map(x => x.id) }); await give({ next: r.type === 'program' ? [`What has ${firm} asked in interviews?`, sum ? 'What should I do next?' : 'Summarize this program'] : ['What closes in the next 14 days?'] }); return true;
+  }
   return async function ask({ thread, text, about }, onPart, signal, { D, id, now, wait }) {
     let th = D.ask.threads.find(t => t.id === thread); if (!th) { th = { id: id(), title: text.length > 60 ? text.slice(0, 57).replace(/\s\S*$/, '') : text, at: now(), messages: [] }; D.ask.threads.unshift(th) }
     th.at = now(); th.messages.push({ who: 'you', at: now(), text }); D.ask.threads = [th, ...D.ask.threads.filter(t => t !== th)];
@@ -29,6 +52,8 @@ const PreviewAsk = (() => {
       onPart({ thread: { id: th.id, title: th.title } });
       const all = D.records, mem = D.ask.memory, remember = text.match(/^(?:please )?remember (?:that )?(.+)/i);
       if (remember) { const m = { id: id(), text: remember[1].replace(/[.]$/, '').replace(/^./, c => c.toUpperCase()), at: now() }; mem.push(m); await give({ remembered: m }); await give({ text: 'I will keep that in mind in every conversation. You can change or remove it under Memory.' }); return }
+      const mine = about && all.find(r => r.id === about), done = await change(text, mine, all, give) || mine && await tell(text, mine, all, give); if (done) return;
+      if (/^(?:draft|write|suggest|research)\b/i.test(text)) { await give({ text: 'Writing something new needs Codex, which answers in the app itself. This preview only looks things up and changes records.' }); return await give({ next: ['Show LBO questions', 'What closes in the next 14 days?'] }) }
       const last = [...th.messages].reverse().find(m => m.who === 'ask' && m !== reply && m.view)?.view, follow = last && (/^(?:and|only|just|which of (?:those|these|them)|what about|of (?:those|these)|now|same)\b/i.test(text) || !kindOf(text));
       const named = R.search ? all.filter(r => ['firm', 'school', 'club'].includes(r.type) && (' ' + R.fold(text) + ' ').includes(' ' + R.shortName(R.titleOf(r)) + ' ')).sort((a, b) => R.titleOf(b).length - R.titleOf(a).length) : [], one = named[0] || (about && all.find(r => r.id === about));
       await give({ step: `Looked through ${Kit.plural(all.length, 'saved record')}` }); await wait(350);

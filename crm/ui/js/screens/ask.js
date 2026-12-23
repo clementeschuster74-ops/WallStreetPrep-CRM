@@ -8,6 +8,8 @@
   const thread = () => A.threads.find(t => t.id === S.at.arg) || (A.now?.fresh && !A.now.panel && !S.at.arg ? A.now.thread : null);
   /* From anywhere: opens a new conversation and asks. */
   App.ask = q => { A.about = ''; App.go('ask'); setTimeout(() => send(q, true), 0) };
+  /* The same beside the page when there is room, so what is open stays in view. */
+  App.askNow = q => { if (!App.wide()) return App.ask(q); if (!S.chat) App.askAbout(App.rec(S.peek || (S.at.name === 'record' ? S.at.arg : ''))); send(q, false, true) };
   /* Beside what is on the screen when there is room, and on its own page when there is not. It knows which record is open. */
   App.askAbout = r => { if (!App.wide()) { A.about = r?.id || ''; A.text = ''; App.go('ask'); return void setTimeout(() => document.getElementById('askbox')?.focus(), 30) } if (!A.loaded) load(); S.pop = ''; S.chat = { about: r?.id || '', text: '', thread: '' }; render(); document.getElementById('chatbox')?.focus() };
   /* The conversation in the panel: the one being held, or the last one about this record. */
@@ -27,9 +29,11 @@
         for (const k of ['records', 'items', 'view', 'next', 'used', 'stopped']) if (p[k] !== undefined) reply[k] = p[k]; if (p.error) reply.error = p.error; paint();
       }, stopper.signal);
     } catch (e) { if (e.name === 'AbortError') reply.stopped = true; else reply.error = e.message }
-    delete reply.live; A.threads = [t, ...A.threads.filter(x => x !== t)]; A.now = null; stopper = null; t.at = new Date().toISOString(); const stick = nearEnd(); render(); if (stick) bottom(); if (innerWidth >= 900 && (panel ? S.chat : S.at.name === 'ask')) document.getElementById(panel ? 'chatbox' : 'askbox')?.focus({ preventScroll: true });
+    delete reply.live; A.threads = [t, ...A.threads.filter(x => x !== t)]; A.now = null; stopper = null; t.at = new Date().toISOString(); const stick = nearEnd(); render(); if (stick) top(); if (innerWidth >= 900 && (panel ? S.chat : S.at.name === 'ask')) document.getElementById(panel ? 'chatbox' : 'askbox')?.focus({ preventScroll: true });
   }
   const log = () => A.now?.panel || S.chat ? document.querySelector('.chatlog') || App.pane() : App.pane(), nearEnd = () => { const e = log(); return e.scrollHeight - e.clientHeight - e.scrollTop < 160 }, bottom = () => log().scrollTo(0, 1e6);
+  /* The question goes to the top, so a long answer is read from its start. */
+  const top = () => { const e = log(), q = [...document.querySelectorAll('.messages .you')].at(-1); if (q) e.scrollTo(0, e.scrollTop + q.getBoundingClientRect().top - (e === document.scrollingElement ? 0 : e.getBoundingClientRect().top) - 64) };
 
   /* What Ask sends back, one drawing for each part. A new kind of part is one line here. */
   /* Records as a table: what it is, where it stands, when, and the page behind it. */

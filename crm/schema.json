@@ -2,7 +2,7 @@
   "version": 1,
   "about": "Every kind of record, every field in it, and how lists show them. Forms, checks, filters, record pages, sheet imports and the engine all read this one file. A new field is one line here. A new kind of record is one type here, and it gets its own page, form and filters.",
   "lists": {
-    "Status": ["Opened", "Expected", "Estimated", "Closed"],
+    "Status": ["Opened", "Expected", "Estimated", "Closed", "Not known"],
     "Cycle": ["Summer 2028", "Summer 2027", "Spring 2027", "Summer 2029", "Full-time 2028", "Full-time 2027", "Early insight"],
     "Region": ["US", "UK", "Other"],
     "Program type": ["Summer analyst", "Sophomore program", "Diversity program", "Spring week or insight", "Full-time analyst"],
@@ -10,18 +10,18 @@
     "Requirement": ["Required", "Optional", "Not asked"],
     "Review type": ["Rolling", "Fixed window", "Not stated"],
     "Yes / No": ["Yes", "No"],
-    "Club types": ["IB", "Investing/Fund", "General finance", "PE/VC"],
+    "Club types": ["IB", "Investing/Fund", "General finance", "PE/VC", "Quant/Trading", "Real estate", "Diversity in finance"],
     "Club status": ["Active", "Inactive", "Merged"],
     "Takes new members": ["Fall", "Spring", "Fall and spring", "Rolling", "Not stated"],
     "How it selects": ["Open to all", "Application", "Application and interview", "Not stated"],
     "Class years it recruits": ["First years", "First and second years", "Any year"],
-    "Firm type": ["Bulge bracket", "Elite boutique", "Middle market bank", "Regional bank", "Private equity", "Hedge fund", "Asset manager"],
-    "Sector focus": ["Generalist", "Technology", "Healthcare"],
+    "Firm type": ["Bulge bracket", "Elite boutique", "Middle market bank", "Regional bank", "Private equity", "Hedge fund", "Asset manager", "Industry or regional boutique", "Growth equity or VC"],
+    "Sector focus": ["Generalist", "Technology", "Healthcare", "Fintech"],
     "Office rule": ["One office only", "Several offices allowed", "Not stated"],
     "Country": ["United States", "United Kingdom", "Canada"],
-    "Term system": ["Semester", "Quarter", "Trimester"],
+    "Term system": ["Semester", "Quarter", "Trimester", "UK three terms", "Other"],
     "Public or private": ["Public", "Private"],
-    "Recruiting platform": ["Handshake", "12twenty", "Symplicity"],
+    "Recruiting platform": ["Handshake", "12twenty", "Symplicity", "Other"],
     "Topic": ["Accounting", "Enterprise and equity value", "Valuation", "DCF", "M&A", "LBO", "Restructuring", "Capital markets", "Markets and news", "Story and fit", "Brain teasers", "Applications"],
     "Question type": ["Technical", "Behavioral", "Fit", "Market", "Brain teaser"],
     "Difficulty": ["Easy", "Medium", "Hard"],
@@ -29,7 +29,7 @@
     "Material kind": ["Guide", "Template", "Video", "Article", "Practice set", "File"]
   },
   "also": {
-    "Status": {"open": "Opened", "now open": "Opened", "not open yet": "Expected", "shut": "Closed", "taken down": "Closed"},
+    "Status": {"open": "Opened", "now open": "Opened", "not open yet": "Expected", "shut": "Closed", "taken down": "Closed", "unknown": "Not known"},
     "Region": {"usa": "US", "united states": "US", "america": "US", "united kingdom": "UK", "england": "UK"},
     "Takes new members": {
       "both": "Fall and spring",
@@ -77,6 +77,8 @@
   "notPeople": ["Goldman Sachs", "Morgan Stanley", "Deutsche Bank", "Centerview Partners", "Qatalyst Partners", "Perella Weinberg", "Raine Group", "Houlihan Lokey", "Wells Fargo", "Guggenheim Securities", "William Blair", "Harris Williams", "Ardea Partners", "Solomon Partners", "Lincoln International", "Piper Sandler", "Ducera Partners", "Leerink Partners", "Union Square", "Raymond James", "Cantor Fitzgerald", "Eastdil Secured", "Canaccord Genuity", "Truist Securities", "Fifth Third", "Huntington Capital", "Regions Securities", "Capital One", "Brown Gibbons", "Texas Capital", "Wedbush Securities", "Warburg Pincus", "General Atlantic", "Alpine Investors", "Investor Relations", "Human Resources", "Career Services", "Campus Recruiting", "Investment Banking", "Private Equity", "Dr Pepper", "Dr Martens"],
   "types": {
     "program": {
+      "about": "Internships and analyst programs, with when they open, when they close, and the page that says so.",
+      "example": {"Program name": "2028 Investment Banking Summer Analyst", "Firm": "Northgate Securities", "Status": "Opened", "Deadline": "Jan 12, 2027"},
       "one": "program",
       "many": "programs",
       "menu": "Programs",
@@ -104,7 +106,16 @@
         {"name": "Review type", "kind": "list", "list": "Review type"},
         {"name": "Visa sponsorship", "kind": "list", "list": "Visa sponsorship"},
         {"name": "Cover letter", "kind": "list", "list": "Requirement"},
-        {"name": "Transcript", "kind": "list", "list": "Requirement"}
+        {"name": "Transcript", "kind": "list", "list": "Requirement"},
+        {"name": "Online test", "kind": "list", "list": "Requirement"},
+        {"name": "Who can apply", "kind": "text", "also": ["Eligibility"]},
+        {"name": "Graduating class", "kind": "text", "also": ["Class year", "Graduation year"]},
+        {"name": "Minimum GPA", "kind": "text", "also": ["GPA"]},
+        {"name": "Division", "kind": "text"},
+        {"name": "Track", "kind": "text"},
+        {"name": "Expected window", "kind": "text", "also": ["Expected to open"]},
+        {"name": "Verification", "kind": "text"},
+        {"name": "Checked on", "kind": "date", "also": ["Last checked"]}
       ],
       "icon": "case",
       "columns": ["Firm", "Cycle", "Region", "Status", "Deadline"],
@@ -119,6 +130,8 @@
       ]
     },
     "firm": {
+      "about": "The banks and funds that recruit, with where they are and what they say about visas.",
+      "example": {"Firm": "Northgate Securities", "Firm type": "Middle market bank", "HQ": "New York"},
       "one": "firm",
       "many": "firms",
       "menu": "Firms",
@@ -148,6 +161,8 @@
       "views": [{"name": "No student page", "where": {"Early careers page": [""]}}]
     },
     "school": {
+      "about": "Where students apply from: the career office, the term system and the recruiting platform.",
+      "example": {"School": "Lakeshore University", "Country": "United States", "Recruiting platform": "Handshake"},
       "one": "university",
       "many": "universities",
       "menu": "Universities",
@@ -177,6 +192,8 @@
       "views": [{"name": "No career office page", "where": {"Career office page": [""]}}]
     },
     "club": {
+      "about": "Student finance clubs, with when they take new members and how they choose them.",
+      "example": {"Club": "Lakeshore Investment Group", "School": "Lakeshore University", "Takes new members": "Fall"},
       "one": "club",
       "many": "clubs",
       "menu": "Clubs",
@@ -198,6 +215,7 @@
         {"name": "How it selects", "kind": "list", "list": "How it selects", "first": true, "also": ["Selection"], "ask": "How do students get in?"},
         {"name": "Class years it recruits", "kind": "list", "list": "Class years it recruits", "also": ["Class years"], "ask": "Which class years can join?"},
         {"name": "Runs a student investment fund?", "kind": "list", "list": "Yes / No", "also": ["Fund"], "ask": "Does it run a student investment fund?"},
+        {"name": "What it runs", "kind": "text", "also": ["Programs", "Activities"]},
         {"name": "Year founded", "kind": "year", "also": ["Founded"]},
         {"name": "Status", "kind": "list", "list": "Club status"}
       ],
@@ -213,6 +231,8 @@
       ]
     },
     "question": {
+      "about": "Questions asked in interviews, each with its topic and, once someone writes it, a good answer.",
+      "example": {"Question": "Walk me through a DCF.", "Topic": "DCF", "Difficulty": "Medium"},
       "one": "question",
       "many": "questions",
       "menu": "Questions",
@@ -245,6 +265,8 @@
       ]
     },
     "material": {
+      "about": "Guides, templates, videos and files to prepare with, tied to a topic or a firm.",
+      "example": {"Title": "LBO in ten minutes", "Kind": "Video", "Topic": "LBO"},
       "one": "material",
       "many": "material",
       "menu": "Material",
