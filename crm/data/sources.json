@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-12-23T22:14:14+00:00",
+ "checkedAt": "2026-12-23T22:20:24+00:00",
  "sources": {
   "goldman-sachs-campus": {
    "looked": {},
@@ -224,9 +224,9 @@
    "listed": 1,
    "firm": "LionTree",
    "url": "https://job-boards.greenhouse.io/liontree",
-   "tried": "2026-12-23T22:14:14+00:00",
+   "tried": "2026-12-23T22:20:24+00:00",
    "empty": 0,
-   "read": "",
+   "read": "2026-12-23T22:20:24+00:00",
    "problem": "",
    "fails": 0,
    "next": 0
@@ -381,9 +381,9 @@
    "listed": 3,
    "firm": "Solomon Partners",
    "url": "https://solomonpartners.com/careers/",
-   "tried": "2026-12-23T22:14:14+00:00",
+   "tried": "2026-12-23T22:20:24+00:00",
    "empty": 0,
-   "read": "",
+   "read": "2026-12-23T22:20:24+00:00",
    "problem": "",
    "fails": 0,
    "next": 0
@@ -1035,9 +1035,9 @@
    "listed": 2,
    "firm": "Bridgewater Associates",
    "url": "https://www.bridgewater.com/careers",
-   "tried": "2026-12-23T22:14:14+00:00",
+   "tried": "2026-12-23T22:20:24+00:00",
    "empty": 0,
-   "read": "",
+   "read": "2026-12-23T22:20:24+00:00",
    "problem": "",
    "fails": 0,
    "next": 0
