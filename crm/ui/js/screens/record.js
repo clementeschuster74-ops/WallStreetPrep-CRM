@@ -22,7 +22,7 @@
     const r = App.rec(d.record), name = J.changes[0];
     App.save(async () => Data.add(await Form.upload(Form.toItems(d, J)), { approve: !J.waits }), results => {
       S.edit = null; const x = results[0], ids = results.flatMap(y => y.changes || []);
-      App.toast(x?.result === 'saved' ? `${R.label(R.fieldOf(r.type, name))} saved` : x?.result === 'waiting' ? 'Sent to Updates for someone to check' : x?.why || 'That is already saved.', ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'));
+      App.toast(x?.result === 'saved' ? `${R.label(R.fieldOf(r.type, name))} saved` : x?.result === 'waiting' ? x.why || 'Sent to Updates for someone to check' : x?.why || 'That is already saved.', ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'));
       document.querySelector(`[data-do="edit"][data-f="${CSS.escape(name)}"]`)?.focus();
     });
   }

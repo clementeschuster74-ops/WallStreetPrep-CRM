@@ -1,6 +1,7 @@
 """python3 -B -m unittest discover -s crm/tests      no network; every firm, program and question here is invented"""
 import contextlib
 import copy
+import http.server
 import json
 import os
 import subprocess
@@ -14,11 +15,13 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qsl
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import ask  # noqa: E402
 import boards  # noqa: E402
 import intake  # noqa: E402
+import people  # noqa: E402
 import server  # noqa: E402
 import watch  # noqa: E402
 from intake import Refused  # noqa: E402
@@ -53,11 +56,16 @@ class Base(unittest.TestCase):
         self.at = T.format(1, 0)
         self.store = Store(self.data, self.private, clock=lambda: self.at)
 
-    def run_(self, at, *, sources=(A,), **answers):
+    def run_(self, at, *, sources=(A,), every=0, **answers):
         """One run. An answer is a list of rows, or words saying why the board could not be read."""
         self.at = at
-        read = lambda s, seen, sites, now: (None, answers[s['id']]) if isinstance(answers[s['id']], str) else ([dict(r) for r in answers[s['id']]], '')
-        return watch.run(list(sources), read, self.data, at, 0)
+        def read(s, seen, sites, now):
+            if isinstance(answers[s['id']], str):
+                if 'bot check' in answers[s['id']]:
+                    seen['refused'] = now
+                return None, answers[s['id']]
+            return [dict(r) for r in answers[s['id']]], ''
+        return watch.run(list(sources), read, self.data, at, every)
 
     def programs(self):
         return [r for r in self.store.view()['records'] if r['type'] == 'program']
@@ -103,6 +111,28 @@ class Watching(Base):
         self.assertEqual(self.run_(T.format(1, 4), a='showed a bot check')['due'], 1)
         self.assertEqual(self.run_(T.format(1, 8), a=[row(1)])['due'], 0)
         self.assertEqual(self.run_(T.format(1, 11), a=[row(1)])['new'], 1)
+
+    def test_how_often_a_board_is_read(self):
+        due = lambda at, st, firm='', sources=(A,): (save(self.data, SOURCES, {'checkedAt': '', 'sources': {'a': st}}), self.run_(at, sources=sources, every=None, a=[])['due'])[1]
+        at = '2027-01-01T00:{:02d}:00+00:00'
+        self.assertEqual([due(at.format(m), {'read': at.format(0)}) for m in (4, 5)], [0, 1])
+        self.assertEqual([due(at.format(m), {'read': at.format(0), 'cost': 60}) for m in (9, 10)], [0, 1])  # a long board takes its share, no more
+        self.assertEqual([due(at.format(m), {'read': at.format(0), 'refused': '2026-12-30T00:00:00+00:00'}) for m in (5, 59)], [0, 0])
+        save(self.data, 'openings.json', [{'firm': 'Pell River', 'on': '2027-01-02', 'url': ''}])
+        self.assertEqual(due(at.format(1), {'read': at.format(0)}), 1)
+        self.assertEqual(self.run_(at.format(2), a='could not be read (URLError)')['refused'], {'a': 'could not be read (URLError)'})
+        self.assertEqual([self.run_(at.format(m), every=None, a=[])['due'] for m in (11, 12)], [0, 1])  # a fault is tried again soon
+
+    def test_a_posting_that_takes_no_applications_yet_is_opened_every_time(self):
+        posting = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='')
+        page = {'text': 'This is not a formal application.'}
+        with mock.patch.object(boards, 'read', lambda *_: [posting]), mock.patch.object(boards, 'detail', lambda *_: page):
+            go = lambda m: watch.run([A], data=self.data, at=f'2027-01-01T00:{m:02d}:00+00:00', sites=object())
+            go(0)
+            self.assertEqual(self.programs()[0]['values']['Status'], 'Expected')
+            page['text'] = 'Apply now.'
+            self.assertEqual(go(1)['changed'], 1)  # a minute later, and its page was opened again
+        self.assertEqual((self.programs()[0]['values']['Status'], self.store.view()['drops'][0]['what']), ('Opened', 'opened'))
 
     def test_one_program_with_two_offices_stays_open_until_both_close(self):
         two = [row(1), row(2, place='Chicago, IL', due='2027-01-20')]
@@ -363,13 +393,28 @@ class People(Base):
     def test_two_answers_for_one_field_are_one_decision(self):
         self.store.add([dict(self.change('2027-01-30'), source=''), dict(self.change('2027-01-31'), source='', by='CD')])
         one, two = self.store.view()['queue']
-        self.assertRaises(Refused, self.store.decide, one['id'], 'approved')
         self.assertRaises(Refused, self.store.decide, one['id'], 'approved', 'not a link')
         self.store.decide(one['id'], 'approved', 'https://pell.example/dates')
         v = self.store.view()
         self.assertEqual((v['queue'], v['activity'][0]['source']), ([], 'https://pell.example/dates'))
         self.store.undo(v['activity'][0]['id'])
         self.assertEqual(len(self.store.view()['queue']), 2)
+
+    def test_a_person_s_word_is_enough_without_a_page(self):
+        self.run_(T.format(1, 0), a=[row(1)])
+        r = self.programs()[0]
+        said, = self.store.add([dict(id='x', type='program', kind='change', record=r['id'], label='', field='Division', old='', value='Healthcare', by='AB', at=self.at, source='')], approve=True)
+        x = self.store.view()['activity'][0]
+        self.assertEqual((said['result'], x['by'], x['source'], self.programs()[0]['values']['Division']), ('saved', 'AB', '', 'Healthcare'))
+        self.store.undo(x['id'])
+        self.assertNotIn('Division', self.programs()[0]['values'])
+
+    def test_links_that_differ_only_after_the_question_mark(self):
+        key = intake.link_key
+        self.assertNotEqual(key('https://a.example/apply?job=12'), key('https://a.example/apply?job=13'))
+        self.assertEqual(key('https://a.example/apply?b=2&a=1'), key('https://www.a.example/Apply/?a=1&lang=en&b=2'))
+        self.assertEqual(key('https://a.example/jobs/12345?x=1'), key('https://a.example/jobs/12345'))
+        self.assertNotEqual(key('https://a.example/#/job/1'), key('https://a.example/#/job/2'))
 
     def test_only_the_page_s_own_words_are_quoted(self):
         self.run_(T.format(4, 0), a=[row(1, due='2027-02-05'), row(2, 'Another 2028 Summer Analyst')])
@@ -397,26 +442,30 @@ class People(Base):
             self.assertEqual((intake.SCHEMA['lists']['Dress code'], intake.TYPES['program']['fields'][-1]), (['Formal', 'Casual'], {'name': 'Dress code', 'kind': 'list', 'list': 'Dress code'}))
             self.assertIn('Superday week', [r['values'].get('Name') for r in self.store.view()['records']])
 
-    def test_newer_finds_are_fetched_and_the_working_copy_is_left_alone(self):
-        git = lambda where, *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t.example', '-C', str(where), *a], check=True, capture_output=True)
-        there, here = self.data.parent / 'there', self.data.parent / 'here'
-        (there / 'data').mkdir(parents=True)
-        git(there, 'init', '-b', 'crm')
-        (there / 'data/openings.json').write_text('[]')
+    def test_the_app_goes_on_from_its_own_copy(self):
+        self.run_(T.format(1, 0), a=[row(1)])
+        save(self.data, 'openings.json', [{'firm': 'Pell River', 'on': '2027-01-05', 'url': ''}])
+        self.store.settle_in()
+        own = self.private / 'data'
+        self.assertEqual(self.store.data, own)
+        watch.run([A], lambda *_: ([row(1), row(2, 'Another 2028 Summer Analyst')], ''), own, T.format(1, 6), 0)
+        self.run_(T.format(9, 0), a=[row(1), row(3, 'A third 2028 Summer Analyst')])  # what came with the folder is newer now: still not mixed in
+        self.store.settle_in()
+        self.assertEqual([r['values']['Program name'] for r in self.programs()], ['2028 Investment Banking Summer Analyst', 'Another 2028 Summer Analyst'])
+        self.assertEqual(self.store.view()['openings'][0]['on'], '2027-01-05')
 
-        def push(at, rows):
-            watch.run([A], lambda *_: ([dict(r) for r in rows], ''), there / 'data', at, 0)
-            git(there, 'add', '.')
-            git(there, 'commit', '-m', 'x')
-        push(T.format(5, 0), [row(1)])
-        git(there, 'clone', str(there), str(here))
-        s = Store(here / 'data', self.private)
-        push(T.format(5, 6), [row(1), row(2, 'Another 2028 Summer Analyst')])
-        s.latest()
-        self.assertEqual((len([r for r in s.view()['records'] if r['type'] == 'program']), s.view()['checkedAt']), (2, T.format(5, 6)))
-        self.assertEqual(subprocess.run(['git', '-C', str(here), 'status', '--porcelain'], capture_output=True).stdout, b'')
-        save(here / 'data', SOURCES, {'checkedAt': T.format(9, 0), 'sources': {}})  # pulled by hand since: that one is newer
-        self.assertEqual(s.data, here / 'data')
+    def test_two_people_editing_one_value(self):
+        self.run_(T.format(1, 0), a=[row(1)])
+        r = self.programs()[0]
+        edit = lambda who, old, new, n: self.store.signed({'id': who, 'by': who}).add([dict(id=f'{who}-{n}', type='program', kind='change', record=r['id'], label='', field='Location', old=old, value=new, by='ZZ', at=self.at, source='https://pell.example/jobs/1001')], approve=True)[0]
+        place = r['values']['Location']
+        self.assertEqual(edit('AB', place, 'Boston', 1)['result'], 'saved')
+        self.assertEqual(self.store.view()['activity'][0]['by'], 'AB')  # not what the message said
+        said = edit('CD', place, 'Chicago', 1)
+        self.assertEqual((said['result'], self.programs()[0]['values']['Location']), ('waiting', 'Boston'))
+        self.assertIn('AB saved Boston here while CD was typing Chicago', said['why'])
+        self.assertEqual(edit('CD', 'Boston', 'Chicago', 2)['result'], 'saved')  # CD has seen it now
+        self.assertEqual((self.programs()[0]['values']['Location'], self.store.view()['queue']), ('Chicago', []))
 
     def test_undo_for_people_and_for_the_updater(self):
         self.store.add([self.change('2027-01-30')], approve=True)
@@ -560,6 +609,154 @@ class Serving(Base):
         second = self.ask('/api/file', b'two', **{'X-File-Name': 'guide.pdf'})[1]['name']
         self.assertEqual((first, second), ('guide.pdf', 'guide (2).pdf'))
         self.assertEqual(self.ask('/files/guide.pdf')[1], b'one')
+
+
+class Shared(Base):
+    """The shared CRM, with a stand-in for the account page."""
+    def setUp(self):
+        super().setUp()
+        self.run_(T.format(1, 0), a=[row(1)])
+        test, self.says = self, {}
+
+        class Accounts(http.server.BaseHTTPRequestHandler):
+            def send(self, body):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def do_GET(self):
+                self.send(dict(issuer=test.issuer, authorization_endpoint=f'{test.issuer}/ask', token_endpoint=f'{test.issuer}/token'))
+
+            def do_POST(self):
+                form = dict(parse_qsl(self.rfile.read(int(self.headers['Content-Length'])).decode()))
+                test.asked = form
+                self.send({'id_token': 'x.' + people.b64(json.dumps({'iss': test.issuer, 'aud': 'client', 'exp': time.time() + 60, 'email_verified': True, **test.says}).encode()) + '.x'})
+
+            def log_message(self, *_):
+                pass
+        self.issuer = self.serve(Accounts)
+        store = self.store
+
+        class Handler(server.Handler):
+            pass
+        Handler.store, Handler.files = store, self.private / 'files'
+        self.url = self.serve(Handler)
+        Handler.door = people.Door(store, dict(CRM_ORIGIN=self.url, CRM_ISSUER=self.issuer, CRM_OWNER='Olive@prep.example', CRM_OWNER_INITIALS='OO', CRM_CLIENT_ID='client', CRM_CLIENT_SECRET='hush'))
+        self.owner = self.sign_in('olive@prep.example')
+
+    def serve(self, handler):
+        s = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        return f'http://127.0.0.1:{s.server_address[1]}'
+
+    def call(self, path, body=None, cookie='', **headers):
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *_):
+                return None
+        head = {'Cookie': cookie, **({'Origin': self.url} if body is not None else {}), **headers}
+        try:
+            with urllib.request.build_opener(Stay).open(urllib.request.Request(self.url + path, json.dumps(body).encode() if body is not None else None, head)) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+    def sign_in(self, email, sub=None, **more):
+        """The cookie, or the words that say why not."""
+        code, head, _ = self.call('/auth/start')
+        trip, asked = head['Set-Cookie'].split(';')[0], dict(parse_qsl(head['Location'].split('?')[1]))
+        self.says = {'nonce': asked['nonce'], 'email': email, 'sub': sub or email, **more}
+        code, head, body = self.call(f'/auth/back?code=c&state={asked["state"]}', cookie=trip)
+        return head.get_all('Set-Cookie')[0].split(';')[0] if code == 303 else body.decode()
+
+    def seen(self, cookie):
+        return json.loads(self.call('/api/data', cookie=cookie)[2])
+
+    def person(self, email, by, role):
+        code, _, body = self.call('/api/people', dict(email=email, by=by, role=role), self.owner)
+        self.assertEqual(code, 200, body)
+        return self.sign_in(email)
+
+    def edit(self, cookie, old, new, **more):
+        r = self.programs()[0]['id']
+        code, _, body = self.call('/api/add', dict(approve=True, items=[dict(id=f'n{new}', type='program', kind='change', record=r, label='', field='Division', old=old, value=new, by='ZZ', at=self.at, source='', **more)]), cookie)
+        return json.loads(body)['results'][0]['result'] if code == 200 else code
+
+    def test_nobody_gets_in_without_being_on_the_list(self):
+        for path in ('/api/data', '/api/ask', '/api/changed', '/api/people', '/schema.json', '/js/app.js', '/files/x', '/index.html'):
+            self.assertEqual(self.call(path)[0], 401, path)
+        self.assertEqual((self.call('/')[0], self.call('/')[1]['Location'], self.call('/healthz')[0], self.call('/sign-in')[0]), (303, '/sign-in', 200, 200))
+        self.assertEqual(self.call('/api/add', {'items': []})[0], 401)
+        self.assertIn('not on the list', self.sign_in('stranger@prep.example'))
+        self.assertIn('not on the list', self.sign_in('olive@prep.example', email_verified=False))
+        self.assertIn('not on the list', self.sign_in('olive@prep.example', sub='someone who has the address now'))
+        for wrong in (dict(aud='another app'), dict(iss='https://evil.example'), dict(nonce='old'), dict(exp=1)):
+            self.assertIn('could not be trusted', self.sign_in('olive@prep.example', **wrong))
+        self.assertEqual(self.call('/auth/back?code=c&state=x')[0], 400)
+        name, _, value = self.owner.partition('=')
+        for bad in (value[:-2] + 'zz', value.split('.')[0], '', 'é', self.call('/auth/start')[1]['Set-Cookie'].split(';')[0].partition('=')[2]):  # the last is a real cookie, for something else
+            self.assertEqual(self.call('/api/data', cookie=f'{name}={bad}'.encode('utf-8').decode('latin-1'))[0], 401)
+        with mock.patch.object(people.time, 'time', lambda: time.monotonic() + 4e9):
+            self.assertEqual(self.call('/api/data', cookie=self.owner)[0], 401)
+
+    def test_another_site_cannot_use_someone_s_sign_in(self):
+        self.assertEqual(self.call('/api/add', {'items': []}, self.owner, Origin='https://evil.example')[0], 403)
+        self.assertEqual(self.call('/api/data', cookie=self.owner, Host='evil.example')[0], 403)
+
+    def test_what_each_role_may_do(self):
+        ed, ad = self.person('ed@prep.example', 'ED', 'editor'), self.person('ad@prep.example', 'AD', 'adder')
+        self.assertEqual(self.seen(ad)['me'], {'by': 'AD', 'role': 'adder'})
+        self.assertEqual(self.edit(ad, '', 'Energy'), 'added')
+        q, = self.seen(ed)['queue']
+        self.assertEqual(q['by'], 'AD')
+        self.assertEqual([self.call('/api/decide', {'id': q['id'], 'answer': 'approved'}, c)[0] for c in (ad, ed)], [403, 200])
+        x = self.seen(ad)['activity'][0]
+        self.assertEqual((x['by'], x['yes'], x['value']), ('AD', 'ED', 'Energy'))
+        self.assertEqual([self.call('/api/undo', {'id': x['id']}, c)[0] for c in (ad, ed)], [403, 200])
+        self.assertEqual(self.seen(ed)['activity'][0]['undid'], 'ED')
+        for path in ('/api/people', '/api/schema'):
+            self.assertEqual([self.call(path, {}, c)[0] for c in (ad, ed)], [403, 403])
+        self.assertEqual(self.call('/api/people', cookie=ed)[0], 403)
+
+    def test_taking_someone_off_ends_their_sign_in_and_an_owner_stays(self):
+        ed = self.person('ed@prep.example', 'ED', 'editor')
+        listed = json.loads(self.call('/api/people', cookie=self.owner)[2])
+        self.assertEqual([(p['by'], p['role'], p['been']) for p in listed['people']], [('OO', 'owner', True), ('ED', 'editor', True)])
+        self.assertEqual(self.call('/api/people', {'id': listed['people'][1]['id'], 'gone': True}, self.owner)[0], 200)
+        self.assertEqual(self.call('/api/data', cookie=ed)[0], 401)
+        for bad in ({'id': listed['me'], 'gone': True}, {'id': listed['me'], 'role': 'adder'}, {'email': 'olive@prep.example', 'by': 'XX'}, {'email': 'x@prep.example', 'by': 'OO'}, {'email': 'x', 'by': 'XX'}, {'email': 'y@prep.example', 'by': 'XX', 'role': 'king'}):
+            self.assertEqual(self.call('/api/people', bad, self.owner)[0], 400, bad)
+
+    def test_every_change_is_signed_by_the_account_and_crossed_edits_wait(self):
+        ed = self.person('ed@prep.example', 'ED', 'editor')
+        self.assertEqual((self.edit(ed, '', 'Energy'), self.seen(ed)['activity'][0]['by']), ('saved', 'ED'))
+        self.assertEqual(self.edit(self.owner, '', 'Tech'), 'waiting')
+        self.assertIn('ED saved Energy here while OO was typing Tech', self.seen(ed)['queue'][0]['why'])
+
+    def test_each_person_has_their_own_conversations(self):
+        ed = self.person('ed@prep.example', 'ED', 'editor')
+        self.assertEqual(self.call('/api/ask/memory', {'text': 'I cover energy'}, ed)[0], 200)
+        kept = [json.loads(self.call('/api/ask', cookie=c)[2])['memory'] for c in (ed, self.owner)]
+        self.assertEqual(([m['text'] for m in kept[0]], kept[1]), (['I cover energy'], []))
+
+    def test_questions_have_a_daily_most_and_codex_gets_no_secrets(self):
+        path = self.private.parent / 'codex'
+        path.write_text(f'#!{sys.executable}\nimport os, sys\nsys.stdin.read()\nopen({str(path) + ".seen"!r}, "w").write(repr((sys.argv, dict(os.environ))))\nprint({json.dumps({"type": "error", "message": "You have hit your usage limit. Try again at Dec 26th, 2026 6:01 PM."})!r})\n')
+        path.chmod(0o755)
+        with mock.patch.dict(os.environ, {'CRM_CODEX': str(path), 'CRM_CLIENT_SECRET': 'hush'}), mock.patch.object(ask, 'A_DAY', 1):
+            first, second = (self.call('/api/ask', {'text': 'What is open?'}, self.owner) for _ in range(2))
+        self.assertIn('answers again at Dec 26th, 2026 6:01 PM.', first[2].decode())
+        self.assertEqual((second[0], 'most for one person' in second[2].decode()), (400, True))
+        seen = Path(str(path) + '.seen').read_text()
+        self.assertNotIn('hush', seen)
+        self.assertIn('":root"="deny"', seen)
+        self.assertNotIn('--sandbox', seen)
+
+    def test_it_does_not_start_half_set_up(self):
+        full = dict(CRM_ORIGIN='https://crm.example', CRM_OWNER='o@prep.example', CRM_CLIENT_ID='c', CRM_CLIENT_SECRET='s')
+        for wrong in (dict(CRM_OWNER=''), dict(CRM_ORIGIN='http://crm.example'), dict(CRM_ISSUER='https://login.microsoftonline.com/common/v2.0')):
+            self.assertRaises(SystemExit, people.Door, self.store, {**full, **wrong})
 
 
 if __name__ == '__main__':

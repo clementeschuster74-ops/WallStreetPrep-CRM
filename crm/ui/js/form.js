@@ -33,7 +33,7 @@ const Form = (() => {
     const bad = R.person(d.note || ''); if (bad) problems.Note = bad;
     const twin = !r && out[t.title] ? R.twin(d.type, out, D.records) : null;
     const changes = r ? Object.keys(out).filter(n => !R.equal(d.type, n, out[n], r.values[n])) : [];
-    return { checks, problems, out, parent, source: link.value || '', twin, changes, waits: R.needsSource(d.type) && !link.value };
+    return { checks, problems, out, parent, source: link.value || '', twin, changes, waits: !App.may('save') };
   }
   const toItems = (d, J) => R.items({ type: d.type, record: d.record, values: d.record ? Object.fromEntries(J.changes.map(n => [n, J.out[n]])) : J.out, source: J.source, note: d.note.trim(), quotes: d.quotes, parent: J.parent && { type: d.parent.type, values: J.parent, source: J.parent[T[d.parent.type].link] || J.source } }, D.records, S.me, new Date().toISOString());
 

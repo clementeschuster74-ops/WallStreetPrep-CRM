@@ -33,7 +33,9 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 `GET /api/data`, and POST `/api/add {items, approve}`, `/api/decide {id, answer, url?}`, `/api/undo {id}`, `/api/read {url}`,
 `/api/file` as in `crm/README.md`. A part whose call answers 404 is hidden, or says so:
 
-- `/api/check {}` gives `{data}` after fetching what the scheduled updater has saved since.
+- `/api/check {}` gives `{data}` as it is now.
+- `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
+- `/api/people`: `GET` gives `{people: [{id, email, by, role, been}], me}`. `POST` takes `{email, by, role}`, `{id, by?, role?}` or `{id, gone: true}`.
 - `/api/schema` takes one of `{type, field: {name, kind, ...}}`, `{list, term}`, `{list, terms: [...]}` or `{type, make: {...}}`, and gives `{schema}`.
 - `/api/ask`: `GET` gives `{threads: [{id, title, at, messages}], memory: [{id, text}]}`. `POST {thread?, text, about?}` answers with
   one JSON object on each line, as it goes:

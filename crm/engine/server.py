@@ -1,28 +1,36 @@
 """The CRM on this computer:  python3 -B crm/engine/server.py [port]      then open http://127.0.0.1:4310
 
 Only this computer can reach it, and only its own page may write. The page is crm/ui/; see README.md for the calls.
+While it runs it also reads the job boards, each every few minutes (watch.keep).
+
+With CRM_ORIGIN set it is the shared CRM instead: it answers on that address only, everyone signs in with a work account
+(people.py), and every change is signed by the account that made it.
 """
+import contextlib
 import html
 import ipaddress
 import json
+import os
 import re
+import shutil
 import socket
 import sys
 import threading
-import time
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import ask
 import intake
+import watch
 from intake import Refused
+from people import MAY, STAY, TRY, Door
 from store import HERE, PRIVATE, Store
 
 PORT, UI = 4310, HERE / 'ui'
-FETCH = 15 * 60  # seconds between looks for what the scheduled updater pushed
-MOST, FILE_MOST = 5_000_000, 50_000_000
+MOST, FILE_MOST, SPARE = 5_000_000, 50_000_000, 300_000_000  # bytes: a call, a file, and what stays free on the disk for the records
 TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'}
 POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
@@ -71,6 +79,8 @@ def keep_file(folder, name, body):
     if not name or not body:
         raise Refused('Choose a file.')
     folder.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(folder).free < SPARE + len(body):
+        raise Refused('There is no room for that file. Nothing was saved.')
     stem, dot, end = name.rpartition('.') if '.' in name else (name, '', '')
     for n in range(1, 1000):
         path = folder / (name if n == 1 else f'{stem} ({n}){dot}{end}')
@@ -85,8 +95,8 @@ def keep_file(folder, name, body):
 
 
 class Handler(BaseHTTPRequestHandler):
-    store, files = Store(), PRIVATE / 'files'
-    server_version, sys_version = 'CRM', ''
+    store, files, door, me = Store(), PRIVATE / 'files', None, None  # door: only when shared. me: who is signed in
+    server_version, sys_version, timeout = 'CRM', '', 120
 
     def reply(self, code, body, kind='application/json', **headers):
         body = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
@@ -100,20 +110,89 @@ class Handler(BaseHTTPRequestHandler):
     def ours(self):
         """Another site open in the browser must not be able to read or write here."""
         port = self.server.server_address[1]
-        hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
+        origins = {self.door.origin} if self.door else {f'http://127.0.0.1:{port}', f'http://localhost:{port}'}
         origin = self.headers.get('Origin')
-        return self.headers.get('Host') in hosts and (origin is None and self.command == 'GET' or origin in {f'http://{h}' for h in hosts})
+        return self.headers.get('Host') in {o.split('://')[1] for o in origins} and (origin is None and self.command == 'GET' or origin in origins)
+
+    def let_in(self, need=''):
+        """Whether this call may go on. It has already been answered when not."""
+        if not self.ours():
+            self.reply(403, {'error': 'Open the CRM from its own address.'})
+        elif not self.door:
+            return True
+        else:
+            self.me = self.door.who(self.cookie('stay'))
+            if not self.me:
+                self.reply(401, {'error': 'You are signed out. Sign in again; what you typed is still here.'})
+            elif need and self.me['role'] not in MAY[need]:
+                self.reply(403, {'error': 'Your account can add things, and someone else saves them.' if need == 'save' else 'Only an owner of the CRM can do that.'})
+            else:
+                self.store = type(self).store.signed(self.me)
+                return True
+        self.close_connection = True
+
+    # ---- Signing in
+    def cookie(self, name):
+        try:
+            found = SimpleCookie(self.headers.get('Cookie', '')).get(f'__Host-crm-{name}')
+        except ValueError:
+            return ''
+        return found.value if found else ''
+
+    @staticmethod
+    def bake(name, value, stay):
+        return f'__Host-crm-{name}={value}; Path=/; Max-Age={stay}; Secure; HttpOnly; SameSite=Lax'
+
+    def go(self, where, *cookies):
+        self.send_response(303)
+        for k, v in [('Location', where), ('Content-Length', '0'), ('Cache-Control', 'no-store'), ('Referrer-Policy', 'no-referrer'), *(('Set-Cookie', c) for c in cookies)]:
+            self.send_header(k, v)
+        self.end_headers()
+
+    def sign_in(self, path):
+        """The pages someone sees before they are signed in."""
+        if path == '/auth/start':
+            where, note = self.door.start()
+            return self.go(where, self.bake('trip', note, TRY))
+        if path == '/auth/back':
+            stay = self.door.back(dict(parse_qsl(urlsplit(self.path).query)), self.cookie('trip'))
+            return self.go('/', self.bake('stay', stay, STAY), self.bake('trip', '', 0))
+        self.page('')
+
+    def page(self, wrong, code=200):
+        text = (UI / 'sign-in.html').read_text(encoding='utf-8').replace('<!-- WHY -->', html.escape(wrong)).replace('<!-- WITH -->', 'Microsoft' if 'microsoft' in self.door.issuer else 'Google' if 'google' in self.door.issuer else 'your work account')
+        self.reply(code, text.encode(), 'text/html')
+
+    def view(self):
+        me = {'me': {'by': self.me['by'], 'role': self.me['role']}} if self.me else {}
+        return {**self.store.view(), 'watching': True, **me}
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
-        if not self.ours():
-            return self.reply(403, {'error': 'Open the CRM from its own address.'})
+        if path == '/healthz':  # for the host: says nothing about what is inside
+            return self.reply(200, {'ok': True})
+        if self.door and self.ours():
+            if path.startswith('/auth/') or path == '/sign-in':
+                try:
+                    return self.sign_in(path)
+                except Refused as e:
+                    return self.page(str(e), 400)
+            if path == '/' and not self.door.who(self.cookie('stay')):
+                return self.go('/sign-in')
+            if path in ('/mark.svg', '/favicon.png', '/css/app.css', '/fonts/inter-latin.woff2'):  # what the sign-in page is drawn with
+                return self.reply(200, (UI / path[1:]).read_bytes(), TYPES[Path(path).suffix])
+        if not self.let_in('rule' if path == '/api/people' else ''):
+            return
         if path == '/api/data':
-            return self.reply(200, self.store.view())
+            return self.reply(200, self.view())
+        if path == '/api/changed':
+            return self.reply(200, {'version': self.store.version(), 'checkedAt': self.store.checked()})
+        if path == '/api/people' and self.door:
+            return self.reply(200, {'people': self.door.list(), 'me': self.me['id']})
         if path == '/schema.json':
             return self.reply(200, intake.SCHEMA)
         if path == '/api/ask':
-            return self.reply(200, ask.load(self.store))
+            return self.reply(200, {k: v for k, v in ask.load(self.store).items() if k in ('threads', 'memory')})
         root, name = (self.files, path[7:]) if path.startswith('/files/') else (UI, path.lstrip('/') or 'index.html')
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():
@@ -123,8 +202,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'))
 
     def do_DELETE(self):
-        if not self.ours():
-            return self.reply(403, {'error': 'Open the CRM from its own address.'})
+        if not self.let_in():
+            return
         what, _, id_ = urlsplit(self.path).path.removeprefix('/api/ask/').partition('/')
         if what == 'memory':
             ask.forget(self.store, [unquote(id_)])
@@ -154,8 +233,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path, size = urlsplit(self.path).path, self.headers.get('Content-Length', '')
-        if not self.ours():
-            return self.reply(403, {'error': 'Open the CRM from its own address.'})
+        if not self.let_in({'/api/decide': 'save', '/api/undo': 'save', '/api/schema': 'rule', '/api/people': 'rule'}.get(path, '')):
+            return
+        if path == '/auth/out' and self.door:
+            return self.go('/sign-in', self.bake('stay', '', 0))
         most = FILE_MOST if path == '/api/file' else MOST
         if not size.isdigit() or int(size) > most:
             self.close_connection = True
@@ -172,16 +253,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused('That could not be read.')
             if path == '/api/add':
                 items = intake.read_message(given['message']) if isinstance(given.get('message'), str) else given.get('items')
-                results = self.store.add(items, approve=given.get('approve') is True and 'message' not in given)
+                results = self.store.add(items, approve=given.get('approve') is True and 'message' not in given and (not self.me or self.me['role'] in MAY['save']))
             elif path == '/api/decide':
                 results = self.store.decide(str(given.get('id')), given.get('answer'), str(given.get('url') or ''))
             elif path == '/api/undo':
                 results = self.store.undo(str(given.get('id')))
             elif path == '/api/read':
                 return self.reply(200, read_link(str(given.get('url', ''))))
-            elif path == '/api/check':
-                self.store.latest()
-                results = []
+            elif path == '/api/people' and self.door:
+                return self.reply(200, {'people': self.door.change(self.me, given), 'me': self.me['id']})
             elif path == '/api/schema':
                 self.store.alter(given)
                 return self.reply(200, {'schema': intake.SCHEMA})
@@ -191,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, ask.remember(self.store, given.get('text')))
             else:
                 return self.reply(404, {'error': 'There is nothing at that address.'})
-            self.reply(200, {'results': results, 'data': self.store.view()})
+            self.reply(200, {'results': results, 'data': self.view()})
         except Refused as e:
             self.reply(400, {'error': str(e)})
 
@@ -199,22 +279,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def keep_fresh(store):
-    while True:
-        try:
-            store.latest()
-        except Refused:  # no internet just now
-            pass
-        time.sleep(FETCH)
-
-
 if __name__ == '__main__':
     Handler.store.fields()
-    threading.Thread(target=keep_fresh, args=(Handler.store,), daemon=True).start()
+    if os.environ.get('CRM_ORIGIN'):
+        Handler.door = Door(Handler.store)
+    threading.Thread(target=watch.keep, args=(Handler.store,), daemon=True).start()
     port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
-    with ThreadingHTTPServer(('127.0.0.1', port), Handler) as server:
-        print(f'The CRM is at http://127.0.0.1:{port}  (Control-C stops it)')
-        try:
+    with ThreadingHTTPServer(('0.0.0.0' if Handler.door else '127.0.0.1', port), Handler) as server:
+        print(f'The CRM is at {Handler.door.origin if Handler.door else f"http://127.0.0.1:{port}"}  (Control-C stops it)', flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
             server.serve_forever()
-        except KeyboardInterrupt:
-            pass

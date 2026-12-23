@@ -9,5 +9,6 @@
  {"id": "millennium-jobs", "firm": "Millennium Management", "type": "Hedge fund", "careers": "https://www.mlp.com/careers", "provider": "eightfold", "audience": "all", "host": "mlp.eightfold.ai", "domain": "mlp.com", "search": "2028"},
  {"id": "bridgewater-jobs", "firm": "Bridgewater Associates", "type": "Hedge fund", "careers": "https://www.bridgewater.com/careers", "provider": "greenhouse", "audience": "all", "board": "bridgewater89"},
  {"id": "aqr-jobs", "firm": "AQR Capital Management", "type": "Hedge fund", "careers": "https://careers.aqr.com", "provider": "greenhouse", "audience": "all", "board": "aqr"},
- {"id": "dodge-and-cox-jobs", "firm": "Dodge & Cox", "type": "Asset manager", "careers": "https://www.dodgeandcox.com/careers", "provider": "workday", "audience": "all", "host": "dodgeandcox.wd5.myworkdayjobs.com", "tenant": "dodgeandcox", "site": "Dodgecox"}
+ {"id": "dodge-and-cox-jobs", "firm": "Dodge & Cox", "type": "Asset manager", "careers": "https://www.dodgeandcox.com/careers", "provider": "workday", "audience": "all", "host": "dodgeandcox.wd5.myworkdayjobs.com", "tenant": "dodgeandcox", "site": "Dodgecox"},
+ {"id": "kkr-students", "firm": "KKR", "type": "Private equity", "careers": "https://www.kkr.com/careers/student-careers/student-career-opportunities", "provider": "greenhouse", "audience": "campus", "board": "staged"}
 ]

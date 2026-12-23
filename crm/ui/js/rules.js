@@ -44,11 +44,12 @@ const Rules = (schema => {
     for (const k of [...u.searchParams.keys()]) if (/^(utm_|gh_src|source$|src$|ref$|fbclid|gclid|mc_)/i.test(k)) u.searchParams.delete(k);
     return { value: u.href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') };
   }
-  /* What makes two links the same page, whatever else is in the address. */
+  /* What makes two links the same page: the job's number in the path, or the path with what comes after the ?. */
   function linkKey(url) {
     try {
       const u = new URL(url), job = u.pathname.match(/\/jobs?\/(\d{4,})/) || u.pathname.match(/_((?:JR|REQ|R|WD)?-?\d[\w-]*)$/i);
-      return u.hostname.replace(/^www\./, '').toLowerCase() + (job ? '#' + job[1].toLowerCase() : u.pathname.replace(/\/+$/, '').toLowerCase());
+      const asks = u.search.slice(1).toLowerCase().split('&').filter(p => p && !/^(lang|language|locale)=/.test(p)).sort().join('&'), inner = /^#!?\//.test(u.hash) ? u.hash.toLowerCase() : '';
+      return u.hostname.replace(/^www\./, '').toLowerCase() + (job ? '#' + job[1].toLowerCase() : u.pathname.replace(/\/+$/, '').toLowerCase() + (asks && '?' + asks) + inner);
     } catch { return '' }
   }
   /* Two spellings of one link are not a change. */
@@ -391,7 +392,7 @@ const Rules = (schema => {
   /* What a reviewer should know before saying yes. */
   function concerns(x, queue, records, today) {
     const out = [];
-    if (!x.source && needsSource(x.type)) out.push({ stop: true, text: 'No public page backs this up yet. Add a link to approve it.' });
+    if (!x.source && needsSource(x.type)) out.push({ text: 'No public page backs this up yet.' });
     if (x.kind === 'change') {
       const r = records.find(y => y.id === x.record);
       if (!r) out.push({ stop: true, text: 'That record is not in the workbooks.' });

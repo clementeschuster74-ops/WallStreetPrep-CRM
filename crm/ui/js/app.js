@@ -14,12 +14,16 @@ const App = (() => {
   /* Two answers for one field are one decision. */
   const decisions = () => { const m = new Map(); for (const q of waiting()) { const k = q.kind === 'change' ? q.record + '|' + q.column : q.id; m.has(k) ? m.get(k).push(q) : m.set(k, [q]) } return [...m.values()] };
 
+  /* What the person signed in may do. On one's own computer there is nobody to ask. The server checks it again. */
+  const may = what => !D.me || { save: ['owner', 'editor'], rule: ['owner'] }[what].includes(D.me.role);
+
   /* ---- Loading and saving ---- */
   function take(data) {
     const before = D.loaded && new Set(D.activity.map(a => a.id));
-    Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], checkedAt: data.checkedAt || '', readOnly: !!data.readOnly, loaded: true, trouble: '' });
+    Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], checkedAt: data.checkedAt || '', version: data.version || '', me: data.me || null, readOnly: !!data.readOnly, loaded: true, trouble: '' });
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
     D.records = D.records.map(r => R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r);
+    if (D.me) { S.me = D.me.by; Data.can.schema = may('rule') }
     D.byId = new Map(D.records.map(r => [r.id, r]));
     return before ? D.activity.filter(a => !before.has(a.id)) : [];
   }
@@ -46,7 +50,7 @@ const App = (() => {
     return save(() => Data.add(items, { approve: true }), results => {
       const n = k => results.filter(r => r.result === k).length, saved = results.filter(r => r.result === 'saved'), changes = saved.flatMap(r => r.changes || []);
       done?.(results);
-      const text = saved.length ? say || `${K.plural(saved.length, 'item')} saved` : n('waiting') ? 'Sent to Updates for someone to check' : results.find(r => r.why)?.why || 'That is already saved.';
+      const text = saved.length ? say || `${K.plural(saved.length, 'item')} saved` : n('waiting') ? results.find(r => r.result === 'waiting').why || 'Sent to Updates for someone to check' : results.find(r => r.why)?.why || 'That is already saved.';
       toast(text + (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : ''), changes.length ? 'Undo' : '', () => undo(changes, 'Undone.'));
     });
   }
@@ -123,7 +127,7 @@ const App = (() => {
     <button class="btn find" data-do="find">${icon('search')}Search<kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
     <div class="links">${LINKS.map(([w, n, i]) => html`<a href="#${w}" aria-current="${here(w)}">${icon(i)}${n}${w === 'updates' ? badge(decisions().length) : ''}</a>`)}</div>
     <div class="links" role="group" aria-label="Records">${Object.entries(T).map(([k, t]) => html`<a href="#${t.many}" aria-current="${here(t.many)}">${icon(iconOf(k))}${t.menu}<span class="count">${D.records.filter(r => r.type === k).length}</span></a>`)}</div>
-    <div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}Fill in blanks</a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}Fields</a></div>`;
+    <div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}Fill in blanks</a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}Fields</a>${D.me ? html`${may('rule') ? html`<a href="#people" aria-current="${here('people')}">${icon('people')}People</a>` : ''}<a href="/sign-in" role="button" data-do="signout">${icon("close")}Sign out ${D.me.by}</a>` : ''}</div>`;
   const bar = () => html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`;
   const skeleton = () => html`<div class="page" aria-busy="true"><h1 tabindex="-1">Loading</h1><div class="bones">${[80, 62, 70, 48, 66].map(w => html`<i style="width:${w}%"></i>`)}</div></div>`;
   const broken = () => html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`;
@@ -163,7 +167,7 @@ const App = (() => {
     copy: async e => { try { await navigator.clipboard.writeText(e.dataset.text); toast(e.dataset.say || 'Copied.') } catch { toast('This browser did not allow copying.') } },
     undo: e => undo(e.dataset.ids.split(' '), 'Undone.'),
     check: async () => { if (S.checking) return; S.checking = true; render(); try { const r = await Data.check(); if (r?.data) { const fresh = take(r.data).filter(a => a.by === 'watcher'); fresh.length ? tellDrops(fresh) : toast(`Nothing new. The boards were last read ${K.ago(D.checkedAt)}.`) } } catch (e) { toast(e.message) } S.checking = false; render() },
-    reset: () => Data.reset(),
+    reset: () => Data.reset(), signout: () => Data.signOut(),
   });
   onInput({ me: e => { S.meTyped = e.value } });
   document.addEventListener('click', ev => {
@@ -192,8 +196,13 @@ const App = (() => {
   addEventListener('hashchange', arrive);
   let sized; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.peek && !wide()) { const id = S.peek; S.peek = ''; go(id) } else render() }) });
   /* The page looks again by itself, so a drop shows without anyone reloading. */
-  if (!Data.preview) { setInterval(() => document.hidden || S.busy || refresh(true), 60e3); document.addEventListener('visibilitychange', () => document.hidden || refresh(true)) }
+  let looking = false;
+  async function look() {
+    if (document.hidden || S.busy || looking || !D.loaded || D.readOnly) return; looking = true;
+    try { const c = await Data.changed(); if (c.version !== D.version) await refresh(true); else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) { D.checkedAt = c.checkedAt; render() } } catch { } looking = false;
+  }
+  if (!Data.preview) { setInterval(look, 10e3); document.addEventListener('visibilitychange', look) }
   function start() { S.at = read(location.hash); screens[S.at.name].enter?.(S.at.arg, {}); render(); return refresh() }
 
-  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pill, value, plain, star, under, row, menu, empty, who, signed, toast, render, show, hide, start, take };
+  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pill, value, plain, star, under, row, menu, empty, who, signed, may, toast, render, show, hide, start, take };
 })();

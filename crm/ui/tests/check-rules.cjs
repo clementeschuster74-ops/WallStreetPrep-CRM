@@ -51,7 +51,7 @@ test('two people with one answer count once; different answers clash', () => {
   R.join(q, [change('DE', 'Spring')]); A.ok(R.concerns(q[0], q, SAMPLE, day).some(c => c.clash));
 });
 test('no source, a stale value and an already saved value are caught', () => {
-  A.ok(R.concerns(change('CS', 'Fall', { source: '' }), [], SAMPLE, day)[0].stop);
+  const bare = R.concerns(change('CS', 'Fall', { source: '' }), [], SAMPLE, day)[0]; A.match(bare.text, /No public page/); A.ok(!bare.stop);
   A.match(R.concerns(change('CS', 'Fall', { old: 'Spring' }), [], SAMPLE, day)[0].text, /changed after/);
   const s = copy(SAMPLE); s.find(r => r.id === 'CLB-0001').values['Takes new members'] = 'Fall'; A.ok(R.concerns(change('CS', 'Fall'), [], s, day)[0].done);
 });

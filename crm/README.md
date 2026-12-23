@@ -10,7 +10,8 @@ the firms' own job boards, and Ask answers questions about all of it. It lives i
     python3 -B -m unittest discover -s crm/tests         the engine's tests; no network
 
 Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`. While the app is
-open it fetches what the scheduled updater has pushed to this branch, every 15 minutes and on "Get the latest".
+open it reads the job boards itself, into its own copy of the records in `private/data/`: each board every 5 minutes, a
+firm that is about to open every minute, and a board that turned it away in the last week every 2.5 hours.
 
 | Where | What |
 | --- | --- |
@@ -22,7 +23,8 @@ open it fetches what the scheduled updater has pushed to this branch, every 15 m
 | `engine/store.py` | What people add, approve and undo |
 | `engine/intake.py` | Checks everything a person adds, and the fields they make |
 | `engine/ask.py` | Ask: one Codex run for each question, its memory, and the checks on what it answers |
-| `engine/server.py` | The local server and its calls |
+| `engine/server.py` | The server and its calls |
+| `engine/people.py` | Only when shared: who may use it, and signing them in |
 | `data/` | Written by the updater. **Public**: job postings only |
 | `private/` | Written by the app: what people add, uploaded files, conversations and memory. Not in git, only on this computer, so back it up |
 
@@ -32,6 +34,7 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 ## Rules
 
 - This repository is public. Workbooks, internal records and reviews, and anything people add stay out of git.
+- A person's own word is enough: what someone confirms is saved under their letters, with a page behind it or without.
 - Saves by itself: what a firm's own board says. Waits for a person: anything found by search, any posting with no
   country, a deadline the posting gives without a year or in two ways, a title that may not be a program, and any answer
   that clashes with one a person gave. A blank deadline says whether the posting gave none or could not be opened yet. Every change keeps its link, old value and an undo.
@@ -43,6 +46,24 @@ It reads three things outside this folder and changes none: `resume-builder/trac
   records for that reason. Codex can only read, has no internet, and saves nothing: a person presses Save. Records it
   names must exist, and links it gives must come from the person or from saved records.
 
+## Shared
+
+One copy can serve several people, on a machine that is always on. Set these in its environment and start `server.py`:
+
+| Name | What |
+| --- | --- |
+| `CRM_ORIGIN` | `https://...`, the only address it answers to. This turns sign-in on |
+| `CRM_OWNER`, `CRM_OWNER_INITIALS` | The first owner's work email, and the letters that person signs with |
+| `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back` |
+| `CRM_ISSUER` | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0` |
+| `CODEX_API_KEY` | An OpenAI key for Ask. Set a monthly limit for it at OpenAI |
+| `CRM_MODEL`, `CRM_ASKS_A_DAY` | If wanted: the model Codex uses, and questions a day for each person (60) |
+
+There are no passwords. An owner keeps the list on the People page: *adder* (additions wait in Updates), *editor* (saves,
+approves, undoes) or *owner* (also people and fields). The server checks every call, signs every change with the account's
+letters, and when two people change one value it keeps both and asks. Everything is in `private/`: one server at a time,
+on a disk that stays, with a backup. To move a CRM from a Mac to the server, move that folder.
+
 ## To add
 
 - **A field, a list term or a kind of record**: a line in `schema.json`.
@@ -52,5 +73,5 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 
 `GET /api/data` gives `{records, queue, drops, activity, sources, checkedAt, openings}`. POST, JSON in and out:
 `/api/add {items, approve}` or `{message}`, `/api/decide {id, answer: approved|rejected, url?}`, `/api/undo {id}`,
-`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`), `/api/check {}`, `/api/schema`, `/api/ask`. The last three are
-described in `ui/README.md`. Errors are `{error}`, in plain words.
+`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`), `/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`. `GET
+/api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. The three before the last are described in `ui/README.md`. Errors are `{error}`, in plain words.

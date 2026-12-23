@@ -4,14 +4,17 @@
     python3 -B crm/engine/watch.py --push         the same, then commits crm/data and pushes this branch (never main)
     python3 -B crm/engine/watch.py --leads FILE   puts programs found by search in the review queue
 
+While the app is open it does this by itself, without a pause (keep): see `pace` for how often each board is read.
+
 What saves by itself: a program the firm's own board lists, its deadline, its places, and that it closed. Each change
 keeps its link, the old value and an undo. What waits for a person: anything found by search, any posting whose board
 does not say where it is, and any deadline the posting gives without a year or gives in two ways.
 
-Closed needs the posting to be missing from a board that was read in full, twice, at least 20 minutes apart. A board
-that suddenly lists nothing has to do so three times. A board that cannot be read changes nothing at all.
+Closed needs the posting to be missing from every full read of a board for at least 20 minutes. A board that suddenly
+lists nothing has to do so for 6 hours. A board that cannot be read changes nothing at all.
 """
 import argparse
+import contextlib
 import concurrent.futures
 import datetime as dt
 import json
@@ -23,10 +26,14 @@ from urllib.parse import urlsplit
 import boards
 import intake
 from intake import fold
-from store import DATA, HERE, PUBLIC, SOURCES, digest, load, locked, next_id, now, save
+from store import DATA, HERE, OPENINGS, PUBLIC, SOURCES, Store, digest, load, locked, next_id, now, save
 
-EVERY, AGAIN, EMPTY_READS = 2.5 * 3600, 20 * 60, 3  # seconds between reads of a board, before missing is believed
-BACK_OFF, LONGEST = 3 * 3600, 48 * 3600
+EVERY, HOT, SLOW = 5 * 60, 60, 2.5 * 3600  # seconds between reads of a board: most, one that is about to open, one that said no lately
+SHARE, LATELY = 10, 7 * 86400  # no site is kept busy for more than a tenth of the time; how long a no is remembered
+AGAIN, EMPTY = 20 * 60, 6 * 3600  # seconds before one missing posting is believed, and a whole empty board
+BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
+RETRY, RETRY_LONGEST = 10 * 60, 3600  # after a fault: no internet, or a broken answer
+NO = (401, 403, 429)  # answers that mean: not now, not you
 WORKERS, STOP = 10, 480  # boards at once; seconds after which no further board is started
 KINDS = {'Bulge Bracket': 'Bulge bracket', 'Elite Boutique': 'Elite boutique', 'Middle Market': 'Middle market bank', 'Regionals': 'Regional bank'}
 VENDORS = re.compile(r'(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|myworkday(jobs|site)\.com|oraclecloud\.com|tal\.net|adp\.com|ultipro\.com|clearcompany\.com|bamboohr\.com|eightfold\.ai|atsondemand\.com|activehosted\.com)$')
@@ -64,6 +71,20 @@ def seed(public, sources):
         r['values'].update({k: v for k, v in row.items() if v and not r['values'].get(k)})
 
 
+# ---- How often ----
+def about_to_open(public, openings, today):
+    """Firms whose program has a page but takes no applications yet, or that announced an opening day around now."""
+    near = [(dt.date.fromisoformat(today) + dt.timedelta(n)).isoformat() for n in (-2, 3)]
+    return {r['values']['Firm'] for r in public['records'] if r['type'] == 'program' and r['values'].get('Status') == 'Expected'} | {o['firm'] for o in openings if near[0] <= o['on'] <= near[1]}
+
+
+def pace(src, st, at, hot):
+    """Seconds between two reads of one board."""
+    if st.get('refused') and seconds(at) - seconds(st['refused']) < LATELY:
+        return SLOW
+    return max(HOT if src['firm'] in hot else EVERY, SHARE * st.get('cost', 0))
+
+
 # ---- Reading ----
 def read(src, seen, sites, at):
     """(rows, problem). Each row is ready to compare: title, link, place, region, cycle, kind, opened, due."""
@@ -71,12 +92,16 @@ def read(src, seen, sites, at):
     try:
         found = boards.read(src, client)
     except boards.Blocked as e:
+        seen['refused'] = at
         return None, str(e)
     except boards.HTTPError as e:
+        if e.code in NO:
+            seen['refused'] = at
         return None, f'answered with error {e.code}'
     except Exception as e:  # one odd board never stops the others
         return None, str(e) if isinstance(e, boards.feeds.FeedError) else f'could not be read ({type(e).__name__})'
     rows, looked, today, shut, unread = [], seen.setdefault('looked', {}), at[:10], False, 0
+    forms = seen.get('forms', [])  # postings that took no applications yet: their pages are read every time, the others once a day
     for r in found:
         program = boards.program(r['role'], src.get('type') in (None, *KINDS.values()))
         near = not program and src.get('type') in (None, *KINDS.values()) and boards.nearly(r['role'])
@@ -86,7 +111,7 @@ def read(src, seen, sites, at):
         due, place, page = r['deadline'], r['location'], {}
         if boards.where(place, r['role'])[0] == 'abroad':
             continue
-        if looked.get(r['url']) != today and not shut:
+        if (looked.get(r['url']) != today or r['url'] in forms) and not shut:
             try:
                 more = boards.detail(src, r['url'], client)
                 place = more.get('place') or place
@@ -96,8 +121,10 @@ def read(src, seen, sites, at):
                 due = min(filter(None, [more.get('due') or due, sure and day]), default='')  # when a page gives two, the earlier is safe
                 page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']))
                 looked[r['url']] = today
-            except (boards.Blocked, boards.HTTPError):  # the site has had enough: the rest are asked for on a later run
+            except (boards.Blocked, boards.HTTPError) as e:  # the site has had enough: the rest are asked for on a later run
                 shut = True
+                if isinstance(e, boards.Blocked) or e.code in NO:
+                    seen['refused'] = at
             except Exception:  # one odd page; the list still counts
                 pass
         unread += looked.get(r['url']) != today
@@ -105,7 +132,7 @@ def read(src, seen, sites, at):
         rows.append(dict(title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **page))
     links = {r['link'] for r in rows}
     seen['looked'] = {k: v for k, v in looked.items() if k in links}
-    seen.update(listed=len(found), unread=unread)
+    seen.update(listed=len(found), unread=unread, cost=round(client.cost), forms=[r['link'] for r in rows if (r['form'] if r.get('page') else r['link'] in forms)])
     return rows, ''
 
 
@@ -269,20 +296,22 @@ class Book:
 
 
 # ---- One run ----
-def run(sources=None, reader=read, data=DATA, at=None, every=EVERY, clock=time.monotonic):
+def run(sources=None, reader=read, data=DATA, at=None, every=None, clock=time.monotonic, sites=None, most=None):
+    """Reads the boards whose turn it is. `every`: seconds between reads, instead of each board's own pace. `most`: boards in one go."""
     at, sources = at or now(), sources if sources is not None else boards.sources()
     with locked(data):
-        return _run(sources, reader, data, at, every, clock)
+        return _run(sources, reader, data, at, every, clock, sites or boards.Sites(), most)
 
 
-def _run(sources, reader, data, at, every, clock):
+def _run(sources, reader, data, at, every, clock, sites, most):
     memory, public = load(data, SOURCES), load(data, PUBLIC)
     state = {s['id']: memory['sources'].get(s['id'], {}) for s in sources}
     before = json.dumps(public, ensure_ascii=False)
     seed(public, sources)
-    due = [s for s in sources if seconds(at) >= state[s['id']].get('next', 0) and seconds(at) - seconds(state[s['id']].get('read', '')) >= every]
-    due.sort(key=lambda s: state[s['id']].get('tried', ''))  # whoever has waited longest goes first
-    sites, began = boards.Sites(), clock()
+    hot = about_to_open(public, load(data, OPENINGS), at[:10])
+    due = [s for s in sources if seconds(at) >= state[s['id']].get('next', 0) and seconds(at) - seconds(state[s['id']].get('read', '')) >= (pace(s, state[s['id']], at, hot) if every is None else every)]
+    due = sorted(due, key=lambda s: (s['firm'] not in hot, state[s['id']].get('tried', '')))[:most]  # then whoever has waited longest
+    began = clock()
 
     def one(s):
         return reader(s, state[s['id']], sites, at) if clock() - began < STOP else None
@@ -299,11 +328,12 @@ def _run(sources, reader, data, at, every, clock):
         if rows is None:
             bad[src['id']] = problem
             st['fails'] = st.get('fails', 0) + 1
-            st.update(problem=problem, next=seconds(at) + min(LONGEST, BACK_OFF * 2 ** (st['fails'] - 1)))
+            first, longest = (BACK_OFF, LONGEST) if st.get('refused') == at else (RETRY, RETRY_LONGEST)
+            st.update(problem=problem, next=seconds(at) + min(longest, first * 2 ** (st['fails'] - 1)))
             continue
         had = any(src['id'] in p['src'] for r in book.programs for p in r['postings'])
-        st['empty'] = st.get('empty', 0) + 1 if had and not rows else 0
-        book.take(src, rows, first=not st.get('read'), empty=0 < st['empty'] < EMPTY_READS)
+        st['empty'] = (st.get('empty') or at) if had and not rows else ''
+        book.take(src, rows, first=not st.get('read'), empty=bool(st['empty']) and seconds(at) - seconds(st['empty']) < EMPTY)
         good += 1
         st.update(read=at, problem='', fails=0, next=0)
     book.settle_all()
@@ -313,6 +343,20 @@ def _run(sources, reader, data, at, every, clock):
     memory.update(sources=state, checkedAt=at if good else memory['checkedAt'])
     save(data, SOURCES, memory)
     return dict(at=at, due=len(due), read=good, refused=bad, **book.count, programs=len(book.programs))
+
+
+def keep(store):
+    """For as long as the app runs. A run takes the ten boards that have waited longest, so an opening shows as soon as those are in."""
+    store.settle_in()
+    sources, sites, since = boards.sources(), boards.Sites(), time.monotonic()
+    while True:
+        if time.monotonic() - since > 6 * 3600:  # what robots.txt says is looked up again
+            sites, since = boards.Sites(), time.monotonic()
+        found = {'due': 0}
+        with contextlib.suppress(OSError):  # a full disk, say: the next run may do better
+            found = run(sources, data=store.data, sites=sites, most=WORKERS)
+        if found['due'] < WORKERS:
+            time.sleep(10)
 
 
 def leads(found, data=DATA, at=None):
@@ -362,10 +406,11 @@ if __name__ == '__main__':
     ask.add_argument('--push', action='store_true', help='commit crm/data and push this branch')
     ask.add_argument('--leads', metavar='FILE', help='programs found by search, as JSON')
     args = ask.parse_args()
+    where = DATA if args.push else Store().data
     if args.leads:
-        for title, what in leads(json.load(open(args.leads, encoding='utf-8'))):
+        for title, what in leads(json.load(open(args.leads, encoding='utf-8')), where):
             print(f'{what:<40} {title}')
     else:
-        print(json.dumps(run(every=0 if args.all else EVERY), ensure_ascii=False, indent=1))
+        print(json.dumps(run(data=where, every=0 if args.all else None), ensure_ascii=False, indent=1))
     if args.push:
         print(push())

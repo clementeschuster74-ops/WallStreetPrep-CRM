@@ -126,6 +126,7 @@ class Sites:
             if wait > LONGEST_WAIT:
                 raise Blocked(f'{u.netloc} asks for {wait:g} seconds between requests')
             self.pause(site, wait)
+            return wait
 
     def slow_down(self, url, seconds):
         with (site := self.platform(urlsplit(url).netloc))['lock']:
@@ -147,7 +148,7 @@ def asked_wait(error):
 class Client(feeds.Client):
     def __init__(self, sites, budget=BUDGET):
         super().__init__(time.monotonic() + budget)
-        self.sites, self.kept = sites, {}
+        self.sites, self.kept, self.cost = sites, {}, 0  # cost: the seconds this board's site was kept busy
 
     def once(self, url):
         """One answer that holds every posting is asked for once."""
@@ -156,7 +157,7 @@ class Client(feeds.Client):
         return self.kept[url]
 
     def raw(self, url, body=None, headers=None):
-        self.sites.turn(url)
+        self.cost += self.sites.turn(url)
         head = {**(headers or {}), 'User-Agent': AGENT}
         try:
             return super().raw(url, body, head)
