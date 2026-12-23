@@ -1,0 +1,144 @@
+/* Add: one box for everything. Paste or drop anywhere, or press N. It reads what you gave it, fills in a form or a
+   list to check, and saves. Kinds of record, fields and forms come from schema.json. */
+{
+  const { D, S, R, T, on, onInput, render, value } = App, { html, icon, plural } = Kit;
+  const blank = () => ({ text: '', draft: null, rows: null, found: null, reading: '', done: null, more: false, over: false });
+  let A = S.add = blank(), turn = 0;
+  Form.at('add', () => A.draft); const today = () => Kit.today(), an = w => (/^[aeio]/.test(w) ? 'an ' : 'a ') + w;
+  const start = (type, more) => { const d = Form.start(type, more); d.changed = n => { if (n === T[type].title && type === 'question') resort(d) }; return d };
+  /* While a question is typed, its topic follows, until someone picks one. */
+  function resort(d) { const g = R.readQuestions('Q: ' + (d.raw.Question || ''), [], today()).facts || {}; for (const n of ['Topic', 'Question type']) if (!d.touched.includes(n)) d.raw[n] = g[n]?.value || '' }
+
+  App.openAdd = ({ type, raw = {}, text = '' } = {}) => {
+    const keep = !type && !text && (A.text || A.draft || A.rows) && !A.done; if (!keep) A = S.add = blank();
+    if (type) A.draft = start(type, { raw: { ...raw } }); if (text) A.text = text; App.show('add'); if (text) understand();
+    setTimeout(() => { const f = type && T[type].fields.find(f => f.first && !raw[f.name]); (type ? document.getElementById(Form.idOf('add', f?.name || '')) : document.getElementById('addbox'))?.focus() }, 0);
+  };
+  on({ add: () => App.openAdd() });
+
+  /* ---- Reading what was given ---- */
+  function draftFrom(got) {
+    const facts = got.facts || {}, raw = {}, quotes = {}, open = [], t = T[got.type], r = got.record;
+    for (const [n, x] of Object.entries(facts)) { if (r && (n === t.title || R.fieldOf(got.type, n).fixed || !x.problem && R.equal(got.type, n, x.value, r.values[n]) || got.type === 'program' && ['Cycle', 'Region', 'Program type'].includes(n))) continue; raw[n] = Kit.written(x.value); quotes[n] = x.quote; open.push(n) }
+    const more = { raw, quotes, open, source: got.source || '' };
+    if (r) { more.record = r.id; if (!more.source && R.needsSource(got.type)) { more.source = r.values[t.link] || ''; more.guessed = true } } else if (got.owner && t.parent) raw[t.parent] = R.titleOf(got.owner);
+    if (!r && got.type === 'program' && got.source) raw['Application link'] = got.source;
+    if (!r && !got.owner && got.unsaved && t.parent) { const f = R.fieldOf(got.type, t.parent), h = got.source && R.host(got.source); raw[t.parent] = got.unsaved; more.parent = { field: f.name, type: f.to, raw: { [T[f.to].title]: got.unsaved, ...(h && { 'Website domain': h.replace(/^(careers|jobs|apply)\./, '') }) } } }
+    return start(got.type, more);
+  }
+  async function understand() {
+    const me = ++turn; A.reading = ''; A.rows = null; A.draft = null; A.done = null; const got = A.found = R.read(A.text, D.records, today());
+    if (got.kind === 'rows' && got.rows) A.rows = got;
+    else if (got.kind === 'link' && !got.record) {
+      if (Data.can.read && !D.readOnly) {
+        A.reading = Kit.site(got.url); render(); let page = {}; try { page = await Data.read(got.url) } catch { page = { unread: true } } if (me !== turn) return; A.reading = '';
+        const read = page.text && R.read(page.text, D.records, today()); if (read?.type && read.kind === 'text') { A.found = { ...read, kind: 'page', url: got.url }; A.draft = draftFrom({ ...read, source: got.url }) } else { A.found = { ...got, unread: true }; A.draft = draftFrom({ type: got.type, owner: got.owner, source: got.url }) }
+      } else A.draft = draftFrom({ type: got.type, owner: got.owner, source: got.url });
+    } else if (got.kind === 'text' && got.type && !got.maybe?.length && (Object.keys(got.facts).length || !got.record)) A.draft = draftFrom(got);
+    render();
+  }
+  let timer; onInput({ addbox: e => { A.text = e.value; clearTimeout(timer); timer = setTimeout(understand, 300) } });
+
+  /* ---- Files: text and sheets are read, anything else becomes material ---- */
+  async function files(list) {
+    const l = [...list].slice(0, 50); if (!l.length) return; const text = l.filter(f => /\.(txt|md|csv|tsv)$/i.test(f.name) && f.size < 2e6), other = l.filter(f => !text.includes(f));
+    A = S.add = blank(); App.show('add'); S.files ||= new Map();
+    if (text.length && !other.length) { A.text = (await Promise.all(text.map(f => f.text()))).join('\n'); return understand() }
+    l.forEach(f => S.files.set(f.name, f)); const rows = l.map(f => R.fileRow(f.name, D.records, today()));
+    if (rows.length === 1) A.draft = start('material', { raw: { ...rows[0].given } }); else A.rows = { type: 'material', map: ['Title', 'Kind', 'File', 'Topic', 'Firm'], left: [], more: list.length - l.length, rows };
+    render();
+  }
+  onInput({ addfiles: e => { files(e.files); return false } });
+  let over = 0; const has = e => [...(e.dataTransfer?.types || [])].includes('Files'), veil = on => document.body.classList.toggle('dropping', on);
+  addEventListener('dragenter', e => { if (has(e)) { over++; veil(true) } }); addEventListener('dragleave', e => { if (has(e) && --over <= 0) { over = 0; veil(false) } }); addEventListener('dragover', e => { if (has(e)) e.preventDefault() });
+  addEventListener('drop', e => { if (!has(e)) return; e.preventDefault(); over = 0; veil(false); if (!D.readOnly) files(e.dataTransfer.files) });
+  document.addEventListener('paste', e => {
+    const c = e.clipboardData, typing = e.target.matches?.('input,textarea,[contenteditable]'); if (D.readOnly || !c) return;
+    if (c.files.length && (!typing || e.target.id === 'addbox')) { e.preventDefault(); return files(c.files) } if (typing || S.dialog) return; const text = c.getData('text/plain').trim(); if (text.length > 3) { e.preventDefault(); App.openAdd({ text }) }
+  });
+
+  /* ---- One record ---- */
+  function twin(J) { if (!J.twin) return ''; const r = J.twin.record; return html`<div class="notice"><span><b>${J.twin.sure ? 'Already saved' : 'Is it this one?'}</b> ${R.nameOf(r)}. ${J.twin.why}</span><button class="btn small" data-do="usetwin" data-id="${r.id}">${J.twin.sure ? 'Open that one' : 'Yes, that one'}</button></div>` }
+  function single(d) {
+    const J = Form.judge(d), t = T[d.type], r = d.record && App.rec(d.record), open = t.fields.filter(f => d.open.includes(f.name)), rest = t.fields.filter(f => !d.open.includes(f.name) && !(r && (f.fixed || f.name === t.title))), found = A.found || {};
+    const why = found.kind === 'page' ? html`Filled in from <a href="${found.url}" target="_blank" rel="noopener noreferrer">${Kit.site(found.url)}</a>. Check it, then save.` : found.unread ? 'That page could not be read. Fill in what it says, or paste its text above.' : found.badSource || '';
+    const types = html`<div class="checks">${Object.entries(T).map(([k, x]) => html`<button class="line ${k === d.type ? 'on' : ''}" data-do="astype" data-type="${k}">${icon(App.iconOf(k))}${x.one[0].toUpperCase() + x.one.slice(1)}</button>`)}</div>`;
+    const n = r ? J.changes.length : 1;
+    return html`<section class="draft" data-key="draft"><header><h3>${r ? html`Change <a href="#${r.id}" data-do="open" data-id="${r.id}">${R.nameOf(r)}</a>` : html`New ${App.menu('astypes', html`<b>${t.one}</b>${icon('down')}`, types, { cls: 'small', label: `New ${t.one}. Change what this is` })}`}</h3></header>
+      ${why ? html`<p class="hint">${why}</p>` : ''}${twin(J)}
+      ${open.map(f => d.parent?.field === f.name ? html`<section class="nest" data-key="nest"><header><h4>New ${T[d.parent.type].one}, saved together with this</h4><button class="btn small quiet" data-do="noparent" data-d="add">Pick a saved one</button></header>${T[d.parent.type].fields.filter(x => x.first).map(x => Form.field('add', d, x, J, { parent: true }))}</section>` : Form.field('add', d, f, J))}
+      ${rest.length ? html`<div class="morefields"><span>More</span>${rest.map(f => html`<button class="btn small" data-do="openfield" data-f="${f.name}">${icon('plus')}${R.label(f)}</button>`)}</div>` : ''}
+      ${R.needsSource(d.type) ? Form.source('add', d, J) : ''}</section>
+      <footer class="savebar"><p>${r && !n ? 'Nothing changed yet.' : J.waits ? 'Someone checks it in Updates first.' : 'Saved at once. You can undo it.'}</p>${App.who('add-me')}<button class="btn main" data-do="saveadd" aria-disabled="${r ? !n : false}" ${S.busy ? html`aria-busy="true"` : ''}>${J.waits ? 'Send to Updates' : r ? `Save ${plural(n, 'change')}` : d.parent ? 'Save both' : `Save ${t.one}`}<kbd>${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} ↵</kbd></button></footer>`;
+  }
+  function saveOne() {
+    const d = A.draft, J = Form.judge(d); d.tried = true; if (d.record && !J.changes.length && !Object.keys(J.problems).length) return;
+    if (Object.keys(J.problems).length) { render(); return Form.focusProblem('add', J) } if (J.twin?.sure) return render(); if (!App.signed('add-me')) return render();
+    const t = T[d.type], title = d.record ? R.nameOf(App.rec(d.record)) : J.out[t.title], keep = Object.fromEntries(t.fields.filter(f => f.kind === 'ref' || ['Cycle', 'Region', 'Status', 'Round', 'Topic'].includes(f.name) && d.type !== 'club').filter(f => f.name !== 'Program' && J.out[f.name] && !(d.type === 'question' && f.name === 'Topic')).map(f => [f.name, J.out[f.name]]));
+    App.save(async () => Data.add(await Form.upload(Form.toItems(d, J)), { approve: !J.waits }), results => { const main = results.at(-1); A = S.add = { ...blank(), done: { title, type: d.type, keep: d.record ? null : keep, results, record: results.map(x => x.record).filter(Boolean).at(-1), waits: main?.result === 'waiting', known: results.every(x => x.result === 'known') && main?.why } }; setTimeout(() => document.getElementById('addagain')?.focus(), 0) });
+  }
+
+  /* ---- Many at once: a list of questions, rows from a sheet, or several files ---- */
+  const STATE = { new: ['New', 'open'], change: ['Adds to a saved one', 'soon'], fix: ['Fix', 'bad'], same: ['Already saved', 'shut'] };
+  const live = () => A.rows.rows.filter(r => !r.gone), rejudge = (i, more) => { const r = A.rows.rows[i], n = { given: { ...r.given, ...more }, source: r.source, guessed: r.guessed }; A.rows.rows[i] = { ...R.judgeRow(A.rows.type, n, D.records, today()), guessed: r.guessed } };
+  function cell(r, i, n) {
+    const f = R.fieldOf(A.rows.type, n), p = r.problems[n], v = r.given[n] || '', id = `cell-${i}-${Kit.id(n)}`, label = html`<label for="${id}">${R.label(f)}</label>`;
+    if (f.kind === 'list') { const now = r.values[n], ok = R.schema.lists[f.list].includes(now); return html`<span class="cell ${p ? 'bad' : ''}">${label}<select id="${id}" data-in="cell" data-i="${i}" data-f="${n}" aria-invalid="${!!p}"><option value="">${p ? 'Choose' : 'Not set'}</option>${R.schema.lists[f.list].map(w => html`<option value="${w}" ${ok && w === now ? html`selected` : ''}>${w}</option>`)}</select>${p ? html`<small class="bad">${v ? `“${v}” is not one of the choices` : p}</small>` : ''}</span>` }
+    if (p || f.kind !== 'long') return html`<span class="cell ${p ? 'bad' : ''}">${label}<input id="${id}" type="text" data-in="cell" data-i="${i}" data-f="${n}" value="${v}" aria-invalid="${!!p}" autocomplete="off">${p ? html`<small class="bad">${p}</small>` : ''}</span>`;
+    return html`<span class="cell wide">${label}<textarea id="${id}" rows="${Math.min(6, Math.max(2, v.split('\n').length))}" data-in="cell" data-i="${i}" data-f="${n}" placeholder="${n === 'Good answer' ? 'What a strong answer covers. You can add it later.' : ''}">${v}</textarea></span>`;
+  }
+  function many(m) {
+    const t = T[m.type], rows = live(), n = s => rows.filter(r => r.state === s).length, go = n('new') + n('change'), all = t.fields.filter(f => f.kind === 'list' && ['Topic', 'Round', 'Difficulty', 'Kind', 'Cycle', 'Region', 'Status', 'Type'].includes(f.name) || f.kind === 'ref' && ['firm', 'school'].includes(f.to)), left = rows.filter(r => ['new', 'change'].includes(r.state) && R.needsSource(m.type) && !r.source).length;
+    return html`<section class="many" data-key="many"><header><h3>${[n('new') && `${n('new')} new`, n('change') && `${n('change')} to add to`, n('fix') && `${n('fix')} to fix`, n('same') && `${n('same')} already saved`].filter(Boolean).join(', ') || 'No rows left'}</h3></header>
+      <div class="forall"><span>For all of them</span>${all.map(f => html`<label class="sr" for="all-${Kit.id(f.name)}">${R.label(f)}</label><select id="all-${Kit.id(f.name)}" data-in="forall" data-f="${f.name}"><option value="">${R.label(f)}</option>${(f.kind === 'ref' ? D.records.filter(r => r.type === f.to).map(R.titleOf).sort() : R.schema.lists[f.list]).map(w => html`<option value="${w}">${w}</option>`)}</select>`)}</div>
+      ${m.left.length ? html`<p class="hint">Left out, because there is no field for ${m.left.length > 1 ? 'them' : 'it'}: ${m.left.join(', ')}</p>` : ''}${m.more > 0 ? html`<p class="hint">Only the first 200 were read. Paste the other ${m.more} next.</p>` : ''}
+      <ol class="many-rows">${m.rows.map((r, i) => r.gone ? '' : html`<li data-key="many-${i}" class="${r.state}"><header><span class="pill ${STATE[r.state][1]}">${STATE[r.state][0]}</span><b>${r.values[t.title] || 'No name yet'}</b><button class="iconbtn" data-do="droprow" data-i="${i}" aria-label="Take out row ${i + 1}">${icon('close')}</button></header>
+        ${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map(c => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
+        ${r.state === 'same' ? '' : html`<div class="cells">${m.map.filter(c => c !== t.title || r.problems[c]).map(c => cell(r, i, c))}</div>`}</li>`)}</ol></section>
+      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${left ? `${plural(left, 'row has', 'rows have')} no page behind ${left === 1 ? 'it' : 'them'}, so ${left === 1 ? 'it goes' : 'they go'} to Updates.` : go ? 'Saved at once. You can undo it.' : ''}</p>${App.who('add-me')}<button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, t.many)}</button></footer>`;
+  }
+  function saveMany() {
+    const m = A.rows, go = live().filter(r => ['new', 'change'].includes(r.state)); if (!go.length) return; if (!App.signed('add-me')) return render(); const at = new Date().toISOString(), t = T[m.type];
+    const items = go.flatMap(r => R.items({ type: m.type, record: r.record?.id, values: r.record ? Object.fromEntries(r.changes.map(n => [n, r.values[n]])) : r.values, source: r.source }, D.records, S.me, at));
+    App.save(async () => Data.add(await Form.upload(items), { approve: true }), results => {
+      go.forEach(r => { r.gone = true }); const kept = live().filter(r => r.state === 'fix').length, ok = results.filter(r => r.result === 'saved'), wait = results.filter(r => r.result === 'waiting').length, ids = ok.flatMap(r => r.changes || []), say = [ok.length && `${plural(go.length - wait, t.one, t.many)} saved`, wait && `${wait} sent to Updates`].filter(Boolean).join(', ') || 'Those were already saved.';
+      if (kept) App.toast(say, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.')); else A = S.add = { ...blank(), done: { title: say, type: m.type, many: true, results, waits: !ok.length } };
+    });
+  }
+  function finished(d) {
+    const ids = d.results.flatMap(r => r.changes || []), t = T[d.type], place = d.keep && (d.keep.Firm || d.keep.School);
+    return html`<section class="done" role="status" data-key="done"><span class="tick">${icon(d.known ? 'copy' : 'check')}</span><h3>${d.title}</h3><p>${d.known || (d.waits ? 'In Updates, waiting for someone to check it.' : d.many ? `Everyone sees ${d.results.length === 1 ? 'it' : 'them'} now.` : 'Saved. Everyone sees it now.')}</p>
+      <div class="acts mid"><button class="btn main" id="addagain" data-do="again">${icon('plus')}Add ${d.many || !d.keep ? 'something else' : `another ${t.one === 'material' ? 'piece of material' : t.one}${place ? ` for ${place}` : ''}`}</button>${d.record ? html`<a class="btn" href="#${d.record}" data-do="open" data-id="${d.record}">Open it</a>` : d.many ? html`<a class="btn" href="#${t.many}">See ${t.many}</a>` : ''}${ids.length ? html`<button class="btn quiet" data-do="undoadd" data-ids="${ids.join(' ')}">${icon('undo')}Undo</button>` : ''}</div></section>`;
+  }
+
+  /* ---- The dialog ---- */
+  function under() {
+    if (A.done) return finished(A.done); if (A.reading) return html`<p class="steps live" role="status">Reading ${A.reading}</p>`; if (A.rows) return many(A.rows); if (A.draft) return single(A.draft);
+    const f = A.found;
+    if (A.text.trim() && f) {
+      if (f.problem) return html`<p class="bad" role="alert">${f.problem}</p>`; if (f.kind === 'link' && f.record) return html`<section class="pickone"><h3>That link is already saved</h3><ul class="rows boxed">${App.row(f.record)}</ul></section>`;
+      if (f.maybe?.length) return html`<section class="pickone"><h3>Which program?</h3><ul class="rows boxed">${f.maybe.map(r => html`<li><button class="row" data-do="maybe" data-id="${r.id}"><span class="grow"><b>${R.titleOf(r)}</b><small>${r.values.Firm}, ${r.values.Status}</small></span></button></li>`)}<li><button class="row" data-do="maybe" data-id=""><span class="grow"><b>One that is not here yet</b></span></button></li></ul></section>`;
+      if (f.kind === 'text') { const l = [...new Set([f.record, ...(f.matches || R.search(A.text, D.records))].filter(Boolean))]; return html`${l.length ? html`<section class="pickone"><h3>Change one that is saved</h3><ul class="rows boxed">${l.map(r => App.row(r))}</ul></section>` : ''}<section class="pickone"><h3>Or add “${A.text.trim().slice(0, 60)}” as new</h3>${kinds()}</section>` }
+    }
+    return html`${Data.preview ? html`<section class="pickone"><h3>Try one</h3><div class="quick">${SAMPLE.tries.map(([n], i) => html`<button class="btn small" data-do="tryone" data-i="${i}">${n}</button>`)}</div></section>` : ''}<section class="pickone"><h3>Or start with an empty form</h3>${kinds()}</section>`;
+  }
+  const kinds = () => html`<div class="kinds">${Object.entries(T).map(([k, t]) => html`<button data-do="blankform" data-type="${k}">${icon(App.iconOf(k))}<b>${t.one[0].toUpperCase() + t.one.slice(1)}</b></button>`)}</div>`;
+  App.dialogs.add = {
+    label: 'Add', draw: () => html`<div class="sheet"><header class="bar"><h2 tabindex="-1">Add</h2><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></header>
+      ${A.done || A.draft && !A.text && !A.found ? '' : html`<div class="giver"><label class="sr" for="addbox">Paste or type anything</label><textarea id="addbox" data-in="addbox" rows="${A.draft || A.rows ? 2 : 4}" placeholder="Paste a link, a job posting, interview questions or rows from a sheet. Or type a sentence.">${A.text}</textarea><div><label class="btn small">${icon('file')}Choose files<input type="file" class="sr" multiple data-in="addfiles" id="addfiles"></label><span class="hint">You can also drop files, or paste, anywhere in the CRM.</span>${A.text ? html`<button class="btn small quiet" data-do="clearadd">Clear</button>` : ''}</div></div>`}
+      <div class="under">${under()}</div></div>`,
+    close: () => { if (A.done) A = S.add = blank() },
+  };
+  onInput({ cell: e => rejudge(+e.dataset.i, { [e.dataset.f]: e.value }), forall: e => { const v = e.value, n = e.dataset.f; if (!v) return; A.rows.rows.forEach((r, i) => { if (!r.gone && r.state !== 'same') rejudge(i, { [n]: v }) }); if (!A.rows.map.includes(n)) A.rows.map.push(n); e.value = ''; App.toast(`${n} set to ${v} on all of them`) } });
+  on({
+    saveadd: saveOne, saverows: saveMany, clearadd: () => { A = S.add = blank(); render(); document.getElementById('addbox').focus() }, tryone: e => { A.text = SAMPLE.tries[+e.dataset.i][1]; understand() },
+    blankform: e => { const type = e.dataset.type, title = A.text.trim(); A.found = null; A.draft = start(type, { raw: title && title.length < 200 ? { [T[type].title]: title } : {} }); A.text = ''; render(); document.getElementById(Form.idOf('add', T[type].fields[0].name))?.focus() },
+    astype: e => { const was = A.draft, type = e.dataset.type, raw = {}; for (const f of T[type].fields) { const v = was.raw[f.name]; if (v && !(f.kind === 'list' && R.check(type, f.name, v, today()).problem)) raw[f.name] = v } const t0 = T[was.type].title, t1 = T[type].title, l = was.source || was.raw[T[was.type].link]; if (was.raw[t0] && !raw[t1]) raw[t1] = was.raw[t0]; if (l && !raw[T[type].link] && T[type].link) raw[T[type].link] = l; S.pop = ''; A.draft = start(type, { raw, source: was.source }); render(); document.getElementById('astypes')?.focus() },
+    openfield: e => { const n = e.dataset.f; A.draft.open.push(n); if (A.draft.record) A.draft.raw[n] ??= App.rec(A.draft.record).values[n] || ''; render(); const i = document.getElementById(Form.idOf('add', n)); (i?.matches('.pick') ? i.querySelector('input') : i)?.focus() },
+    usetwin: e => { const r = App.rec(e.dataset.id), J = Form.judge(A.draft), d = A.draft, open = Object.keys(J.out).filter(n => n !== T[d.type].title && !R.fieldOf(d.type, n).fixed && !R.equal(d.type, n, J.out[n], r.values[n]) && (R.needsSource(d.type) || !r.values[n])); if (!open.length) { App.hide(); return App.openRecord(r.id) } A.draft = start(d.type, { record: r.id, open, raw: Object.fromEntries(open.map(n => [n, J.out[n]])), source: J.source, quotes: d.quotes }); render() },
+    maybe: e => { A.draft = draftFrom({ ...A.found, record: e.dataset.id ? App.rec(e.dataset.id) : null }); A.found = { ...A.found, maybe: null }; if (A.draft.record && !A.draft.open.length) { const id = A.draft.record; App.hide(); return App.openRecord(id) } render() },
+    droprow: e => { A.rows.rows[+e.dataset.i].gone = true; render() }, again: () => { const d = A.done; A = S.add = blank(); if (d.keep) A.draft = start(d.type, { raw: { ...d.keep } }); render(); document.getElementById(d.keep ? Form.idOf('add', T[d.type].fields.find(f => !d.keep[f.name]).name) : 'addbox')?.focus() },
+    undoadd: async e => { await App.undo(e.dataset.ids.split(' '), 'Undone. Nothing was kept.'); A = S.add = blank(); render() },
+  });
+  App.keys.push(e => { if (S.dialog === 'add' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (A.rows) saveMany(); else if (A.draft) saveOne(); return true } });
+}

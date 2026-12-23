@@ -1,0 +1,15 @@
+/* Search: any record, any action, or a question for Ask, from the keyboard. */
+{
+  const { D, S, R, T, on, onInput, render } = App, { html, icon } = Kit; let F = { q: '', at: 0 };
+  const ACTIONS = () => [['Add something', 'plus', () => App.openAdd()], ...Object.entries(T).map(([k, t]) => [`New ${t.one}`, 'plus', () => App.openAdd({ type: k })]), ...Object.entries(T).map(([k, t]) => [`Go to ${t.menu}`, App.iconOf(k), () => App.go(t.many)]), ['Go to Updates', 'updates', () => App.go('updates')], ['Go to Ask', 'ask', () => App.go('ask')], ['Open the deadline calendar', 'calendar', () => App.openList('program', { look: 'calendar' })], ['Fill in blanks', 'fill', () => App.go('blanks')], ['Fields', 'fields', () => App.go('fields')], ...(Data.can.check ? [['Get the latest from the job boards', 'refresh', () => App.acts.check()]] : [])];
+  function results() {
+    const q = F.q.trim(), f = R.fold(q), out = [];
+    const recs = q ? R.search(q, D.records, 8) : S.stars.map(App.rec).filter(Boolean).slice(0, 5); recs.forEach(r => out.push({ id: r.id, icon: App.iconOf(r.type), title: R.titleOf(r), small: App.under(r) || T[r.type].one, run: () => App.openRecord(r.id) }));
+    const acts = ACTIONS().filter(([n]) => !q || f.split(' ').every(w => (' ' + R.fold(n)).includes(' ' + w))).slice(0, q ? 4 : 5); acts.forEach(([n, i, run]) => out.push({ icon: i, title: n, small: '', run }));
+    if (q && Data.can.ask) out.push({ icon: 'ask', title: `Ask: ${q}`, small: '', run: () => App.ask(q) }); return out;
+  }
+  const run = i => { const x = results()[i]; if (!x) return; S.dialog = ''; F = { q: '', at: 0 }; render(); x.run() };
+  App.dialogs.find = { label: 'Search', open: () => document.getElementById('findbox').focus(), close: () => { F = { q: '', at: 0 } }, draw: () => { const l = results(); F.at = Math.min(F.at, l.length - 1); return html`<div class="sheet finder"><label class="searchbox">${icon('search')}<span class="sr">Search everything</span><input id="findbox" type="text" data-in="findbox" value="${F.q}" placeholder="Search records, or type what you want to do" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="findlist" aria-activedescendant="find-${F.at}"><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></label><ul id="findlist" role="listbox" aria-label="Results">${l.map((x, i) => html`<li id="find-${i}" role="option" aria-selected="${i === F.at}" data-do="findrun" data-i="${i}">${icon(x.icon)}<span class="grow"><b>${x.title}</b>${x.small ? html`<small>${x.small}</small>` : ''}</span></li>`)}</ul></div>` } };
+  onInput({ findbox: e => { F.q = e.value; F.at = 0 } }); on({ find: () => App.show('find'), findrun: e => run(+e.dataset.i) });
+  App.keys.push(e => { if (S.dialog !== 'find') return; const n = results().length; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); F.at = (F.at + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; render(); document.getElementById('find-' + F.at)?.scrollIntoView({ block: 'nearest' }); return true } if (e.key === 'Enter' && e.target.id === 'findbox') { e.preventDefault(); run(F.at); return true } });
+}

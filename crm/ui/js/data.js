@@ -1,0 +1,59 @@
+/* Everything the screens read or save goes through here. This is the version that talks to the CRM's own server.
+   The preview replaces it with preview/store.js, which has the same calls. README.md lists what each call returns. */
+const Data = window.PreviewData || (() => {
+  const can = { read: true, file: true, schema: true, ask: true, check: true };
+  class Trouble extends Error { constructor(message, status) { super(message); this.status = status } }
+  async function call(path, { body, headers, signal, method } = {}) {
+    let r;
+    try { r = await fetch(path, { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...(body !== undefined && !(body instanceof Blob) && { 'Content-Type': 'application/json' }), ...headers }, body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body), signal, cache: 'no-store' }) }
+    catch (e) { if (e.name === 'AbortError') throw e; throw new Trouble('The CRM is not answering. What you typed is still here, so try again in a moment.', 0) }
+    if (r.ok) return r;
+    const said = await r.json().catch(() => ({}));
+    throw new Trouble(said.error || 'That did not work. Nothing was saved.', r.status);
+  }
+  const json = async (path, o) => (await call(path, o)).json();
+  /* The server keeps every change with its source. What the screens also want is worked out from that here: where each
+     value came from, and which changes a save made, so that it can be undone. */
+  let known = new Set();
+  function tidy(data) {
+    const from = new Map();
+    for (const a of [...data.activity || []].reverse()) if (!a.undone && !a.undoes) { const x = { url: a.source || '', quote: a.quote || '', at: a.at, by: a.by }; if (!from.has(a.record)) from.set(a.record, {}); from.get(a.record)[a.field] = x }
+    for (const r of data.records || []) if (!r.from) { const own = from.get(r.id) || {}; r.from = Object.fromEntries(Object.keys(r.values).filter(f => own[f] || own['']).map(f => [f, own[f] || { ...own[''], quote: '' }])) }
+    for (const s of data.sources || []) s.name ||= Kit.site(s.url);
+    return data;
+  }
+  function settle(answer) {
+    const fresh = answer.data.activity.filter(a => !known.has(a.id)), WORDS = { added: 'waiting', 'saved already': 'known' };
+    for (const r of answer.results || []) { r.result = WORDS[r.result] || r.result; if (r.result === 'saved' && !r.changes) r.changes = fresh.filter(a => a.record === r.record).map(a => a.id) }
+    return remember(answer);
+  }
+  const remember = answer => { tidy(answer.data); known = new Set(answer.data.activity.map(a => a.id)); return answer };
+  /* A part the server does not have yet is hidden rather than shown broken. */
+  const optional = async (name, run, or) => { try { return await run() } catch (e) { if (e.status === 404 || e.status === 501) { can[name] = false; return or } throw e } };
+  return {
+    preview: false, can,
+    async load() {
+      try { return remember({ data: await json('/api/data') }).data }
+      catch (e) { try { const r = await fetch('../data/crm.json', { cache: 'no-store' }); if (r.ok) { for (const k in can) can[k] = false; return { ...tidy(await r.json()), readOnly: true } } } catch { } throw e }
+    },
+    add: async (items, { approve } = {}) => settle(await json('/api/add', { body: { items, approve: !!approve } })),
+    decide: async (id, answer, more) => settle(await json('/api/decide', { body: { id, answer, ...more } })),
+    undo: async id => settle(await json('/api/undo', { body: { id } })),
+    read: url => optional('read', () => json('/api/read', { body: { url } }), { unread: true }),
+    file: file => optional('file', () => json('/api/file', { body: file, headers: { 'X-File-Name': encodeURIComponent(file.name) } }), null),
+    fileUrl: name => '/files/' + encodeURIComponent(name),
+    schema: async patch => { const r = await optional('schema', () => json('/api/schema', { body: patch }), null); if (!r) throw new Trouble('Fields cannot be changed from here yet. Add a line to schema.json.'); return r },
+    check: () => optional('check', async () => remember(await json('/api/check', { body: {} })), null),
+    ask: {
+      load: () => optional('ask', () => json('/api/ask'), { threads: [], memory: [] }),
+      /* One JSON object on each line, handed to onPart as it arrives. */
+      async send(q, onPart, signal) {
+        const r = await call('/api/ask', { body: q, signal }), reader = r.body.pipeThrough(new TextDecoderStream()).getReader(); let rest = '';
+        for (; ;) { const { value, done } = await reader.read(); rest += value || ''; const lines = rest.split('\n'); rest = done ? '' : lines.pop(); for (const l of lines) if (l.trim()) onPart(JSON.parse(l)); if (done) return }
+      },
+      remember: text => json('/api/ask/memory', { body: { text } }),
+      forget: id => json('/api/ask/memory/' + encodeURIComponent(id), { method: 'DELETE' }),
+      drop: id => json('/api/ask/thread/' + encodeURIComponent(id), { method: 'DELETE' }),
+    },
+  };
+})();

@@ -184,7 +184,58 @@ def check(type_, name, given, today=''):
     if f['kind'] == 'year':
         ok = re.fullmatch(r'(18|19|20)\d\d', raw, A) and int(raw) <= int((today or '2100')[:4])
         return raw, '' if ok else 'Write a year with four digits.'
+    if f['kind'] == 'file':
+        return raw, '' if re.fullmatch(r'[^/\\\x00-\x1f]{1,200}', raw) and raw.strip('.') else 'That file name cannot be used.'
     return raw, person(raw) or ('Keep it under 300 characters.' if len(raw) > 300 else '')
+
+
+# ---- New fields, choices and kinds of record, made on the Fields page
+
+KINDS = ('text', 'long', 'list', 'date', 'link', 'year', 'ref')
+word = lambda x, most: isinstance(x, str) and 0 < len(x) <= most and x == re.sub(SPACE + '+', ' ', x).strip() and not re.search(r'[<>"\x00-\x1f]', x) and bool(fold(x))
+
+
+def new_field(given, types, lists):
+    """The field, holding only what a field may hold."""
+    f = given if isinstance(given, dict) else {}
+    if not word(f.get('name'), 60) or f.get('kind') not in KINDS or f.get('ask') and not word(f['ask'], 160):
+        raise Refused('Give the field a name and say what goes in it.')
+    if f['kind'] == 'list' and f.get('list') not in lists or f['kind'] == 'ref' and f.get('to') not in types:
+        raise Refused(f'{f["name"]} points at something that is not here.')
+    return {k: f[k] for k in ('name', 'kind', 'ask', *({'list': ['list'], 'ref': ['to']}.get(f['kind'], []))) if f.get(k)} | {k: True for k in ('need', 'first') if f.get(k) is True}
+
+
+def alter(p):
+    """Changes the schema in place: {list, term}, {list, terms}, {type, field} or {type, make}. False when it was so already."""
+    lists = SCHEMA['lists']
+    if 'list' in p:
+        terms = p['terms'] if isinstance(p.get('terms'), list) else [p.get('term')]
+        if not word(p['list'], 90) or not terms or len(terms) > 200 or not all(word(t, 120) for t in terms):
+            raise Refused('Write the new choice, up to 120 characters.')
+        have = lists.setdefault(p['list'], [])
+        fresh = [t for i, t in enumerate(terms) if fold(t) not in map(fold, [*have, *terms[:i]])]
+        have += fresh
+        return bool(fresh)
+    key, make = p.get('type'), p.get('make')
+    if 'field' in p and key in TYPES:
+        f = new_field(p['field'], TYPES, lists)
+        if any(fold(x['name']) == fold(f['name']) for x in TYPES[key]['fields']):
+            raise Refused(f'There is a field called {f["name"]} already.')
+        TYPES[key]['fields'].append({k: v for k, v in f.items() if k != 'need'})  # what is saved already would lack it
+        return True
+    if not isinstance(make, dict) or not re.fullmatch(r'[a-z0-9]{1,24}', str(key)):
+        raise Refused('That could not be read.')
+    if key in TYPES or any(make.get(k) == t[k] for t in TYPES.values() for k in ('one', 'many', 'menu', 'prefix')):
+        raise Refused('That name is taken.')
+    fields = [new_field(f, TYPES, lists) for f in make.get('fields') or []]
+    names = [f['name'] for f in fields]
+    title, link = make.get('title'), make.get('link')
+    if not all(word(make.get(k), 60) for k in ('one', 'many', 'menu')) or not re.fullmatch(r'[a-z0-9-]+', make['many']) or not re.fullmatch(r'[A-Z0-9]{2,4}-', str(make.get('prefix'))) \
+            or len(set(map(fold, names))) != len(names) or title not in names or link not in names:
+        raise Refused('That could not be read.')
+    TYPES[key] = {**{k: make[k] for k in ('one', 'many', 'menu', 'prefix', 'title', 'link')}, 'icon': 'other', 'book': None, 'sheet': make['menu'], 'id': f'{make["one"].capitalize()} ID', 'digits': 4, 'same': [title],
+                  'source': 'optional', 'columns': [n for n in make.get('columns') or [] if n in names], 'filters': [], 'sort': title, 'views': [], 'fields': fields}
+    return True
 
 
 # ---- Finding what is already saved
@@ -218,7 +269,7 @@ def twin(type_, values, records):
 def sound(x):
     """What arrives from outside is only ever this shape. Anything else is refused."""
     text = lambda k, most, must=True: (k in x or not must) and (x.get(k) is None and not must or isinstance(x.get(k), str) and len(x[k]) <= most)
-    if not isinstance(x, dict) or not all((text('id', 40), text('type', 20), text('kind', 10), text('by', 40), text('at', 40), text('source', 2000), text('note', 600, False), text('quote', 600, False), text('needs', 40, False), text('group', 40, False))):
+    if not isinstance(x, dict) or not all((text('id', 40), text('type', 24), text('kind', 10), text('by', 40), text('at', 40), text('source', 2000), text('note', 600, False), text('quote', 600, False), text('needs', 40, False), text('group', 40, False))):
         return False
     if not re.fullmatch(r'[\w-]+', x['id'], A) or x['type'] not in TYPES or x['source'] and read_link(x['source'])[1]:
         return False

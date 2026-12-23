@@ -1,0 +1,195 @@
+/* The frame: what is loaded, where you are, and the parts every screen shares. Each screen is a file in js/screens/ that
+   calls App.screen(name, draw) and App.on({...}). Nothing else has to change to add one. */
+const App = (() => {
+  const R = Rules, K = Kit, { html, icon, store } = K, $ = s => document.querySelector(s);
+  /* D is what is saved. S is what you are doing. Only S changes while you type. */
+  const D = { records: [], queue: [], activity: [], drops: [], sources: [], openings: [], checkedAt: '', loaded: false, trouble: '' };
+  const S = { at: { name: 'home', arg: '' }, me: store.get('me', ''), stars: store.get('stars', []), peek: '', pop: '', edit: null, busy: '', dialog: '', menu: false, lists: store.get('lists', {}), saved: store.get('views', {}), seen: store.get('seen', '') };
+  const screens = {}, acts = {}, inputs = {}, submits = {}, drawn = [];
+  const screen = (name, draw, more = {}) => { screens[name] = { draw, ...more } };
+  const on = o => Object.assign(acts, o), onInput = o => Object.assign(inputs, o), onSubmit = o => Object.assign(submits, o);
+  const T = R.T, typeOf = many => Object.keys(T).find(k => T[k].many === many), rec = id => D.byId?.get(id);
+  const iconOf = type => T[type].icon || 'other';
+  const waiting = () => D.queue.filter(q => q.state === 'open');
+  /* Two answers for one field are one decision. */
+  const decisions = () => { const m = new Map(); for (const q of waiting()) { const k = q.kind === 'change' ? q.record + '|' + q.column : q.id; m.has(k) ? m.get(k).push(q) : m.set(k, [q]) } return [...m.values()] };
+
+  /* ---- Loading and saving ---- */
+  function take(data) {
+    const before = D.loaded && new Set(D.activity.map(a => a.id));
+    Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], checkedAt: data.checkedAt || '', readOnly: !!data.readOnly, loaded: true, trouble: '' });
+    D.byId = new Map(D.records.map(r => [r.id, r]));
+    return before ? D.activity.filter(a => !before.has(a.id)) : [];
+  }
+  async function refresh(quiet) {
+    try {
+      const fresh = take(await Data.load()).filter(a => a.by === 'watcher'); render();
+      if (fresh.length) tellDrops(fresh);
+    } catch (e) { if (!D.loaded) D.trouble = e.message; else if (!quiet) toast(e.message); render() }
+  }
+  function tellDrops(fresh) {
+    const drops = fresh.filter(a => !a.field);
+    if (drops.length) toast(drops.length === 1 ? `Just opened: ${drops[0].label}` : `${drops.length} programs just opened`, drops.length === 1 ? 'Open' : 'See them', () => drops.length === 1 ? openRecord(drops[0].record) : go('updates'));
+    else toast(`${K.plural(fresh.length, 'change')} saved from the job boards`, 'See them', () => go('updates'));
+  }
+  /* Runs one call to the server. What was typed stays until it worked. */
+  async function save(run, done) {
+    if (S.busy) return; S.busy = 'saving'; render();
+    try { const r = await run(); if (r?.data) take(r.data); S.busy = ''; done?.(r?.results || [], r) } catch (e) { S.busy = ''; toast(e.message) }
+    render();
+  }
+  async function undo(ids, what) { for (const id of ids) { try { const r = await Data.undo(id); take(r.data) } catch (e) { toast(e.message); break } } render(); if (what) toast(what) }
+  /* Saves items and says what happened, with a way back. */
+  function saveItems(items, { say, done } = {}) {
+    return save(() => Data.add(items, { approve: true }), results => {
+      const n = k => results.filter(r => r.result === k).length, saved = results.filter(r => r.result === 'saved'), changes = saved.flatMap(r => r.changes || []);
+      done?.(results);
+      const text = saved.length ? say || `${K.plural(saved.length, 'item')} saved` : n('waiting') ? 'Sent to Updates for someone to check' : results.find(r => r.why)?.why || 'That is already saved.';
+      toast(text + (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : ''), changes.length ? 'Undo' : '', () => undo(changes, 'Undone.'));
+    });
+  }
+
+  /* ---- Where you are: #home, #programs, #PRG-0001, #ask-<conversation> ---- */
+  function read(hash) {
+    const h = decodeURIComponent(hash.slice(1)) || 'home', prefix = Object.keys(T).find(k => h.startsWith(T[k].prefix));
+    if (prefix) return { name: 'record', arg: h }; if (typeOf(h)) return { name: 'list', arg: typeOf(h) };
+    const [name, ...rest] = h.split('-'); return screens[name] ? { name, arg: rest.join('-') } : { name: 'home', arg: '' };
+  }
+  const go = where => { if (location.hash.slice(1) === where) arrive(); else location.hash = where };
+  function arrive() {
+    const was = S.at; S.at = read(location.hash); S.pop = ''; S.menu = false; S.edit = S.nextEdit || null; S.nextEdit = null; if (S.dialog !== 'add' || was.name !== S.at.name) S.dialog = '';
+    if (was.name !== S.at.name || was.arg !== S.at.arg) { S.peek = ''; scrollTo(0, 0) }
+    screens[S.at.name].enter?.(S.at.arg, was); render();
+    if (was.name !== S.at.name || was.arg !== S.at.arg) $('#main h1')?.focus({ preventScroll: true });
+    S.after?.(); S.after = null;
+  }
+  const wide = () => innerWidth >= 1180;
+  /* Beside the list when there is room, on its own page when there is not. */
+  function openRecord(id, page) { if (!rec(id)) return toast('That record is no longer saved.'); if (page || !wide() || !screens[S.at.name].peeks) return go(id); S.edit = null; S.peek = id; S.pop = ''; render(); $('#peek h2')?.focus({ preventScroll: true }) }
+
+  /* ---- Shared pieces ---- */
+  const TONE = { Opened: 'open', Expected: 'soon', Estimated: 'soon', Closed: 'shut', Active: 'open', Inactive: 'shut', Merged: 'shut' };
+  const pill = v => html`<span class="pill ${TONE[v] || ''}">${v}</span>`;
+  const near = (r, f) => f.name === 'Deadline' && r.values.Status === 'Opened' && K.isDay(r.values.Deadline) && K.between(K.today(), r.values.Deadline);
+  /* A saved value, drawn by its kind. */
+  function value(type, f, v, r) {
+    if (!v) return '';
+    if (f.name === 'Status') return pill(v);
+    if (f.kind === 'date') { const n = r && near(r, f), hot = typeof n === 'number' && n >= 0 && n <= 7; return html`<span class="when ${hot ? 'hot' : ''}">${K.day(v)}${typeof n === 'number' && n >= 0 && n <= 21 ? html` <small>${K.away(v)}</small>` : ''}</span>` }
+    if (f.kind === 'link') return K.link(v) ? html`<a href="${v}" target="_blank" rel="noopener noreferrer">${K.site(v)}⁠${icon('out')}</a>` : v;
+    if (f.kind === 'domain') return html`<a href="https://${v}" target="_blank" rel="noopener noreferrer">${v}⁠${icon('out')}</a>`;
+    if (f.kind === 'file') { const u = Data.fileUrl(v); return u ? html`<a href="${u}" target="_blank" rel="noopener">${icon('file')}${v}</a>` : html`<span class="filename">${icon('file')}${v}</span>` }
+    if (f.kind === 'ref') { const to = R.refRecord(f, v, D.records); return to ? html`<a href="#${to.id}">${R.nameOf(to)}</a>` : v }
+    if (f.kind === 'long') return html`<span class="long">${v}</span>`;
+    return v;
+  }
+  const plain = (f, v) => !v ? '' : f?.kind === 'date' ? K.day(v) : f?.kind === 'ref' ? R.titleOf(R.refRecord(f, v, D.records) || { type: f.to, values: { [T[f.to].title]: v } }) : v;
+  const star = r => html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`;
+  const under = r => [r.type === 'program' ? r.values.Firm : '', r.values.School && r.type !== 'school' ? r.values.School : '', r.type === 'program' ? r.values.Cycle : '', r.type === 'firm' ? r.values['Firm type'] : '', r.type === 'firm' ? r.values.HQ : '', r.type === 'school' ? r.values.City : '', r.type === 'question' || r.type === 'material' ? r.values.Topic : '', r.type === 'material' ? r.values.Kind : '', r.type === 'question' ? r.values.Firm : ''].filter(Boolean).join(', ');
+  /* One line for one record, the same everywhere. */
+  function row(r, { end, icon: withIcon = true } = {}) {
+    const last = end !== undefined ? end : r.type === 'program' ? r.values.Deadline && r.values.Status === 'Opened' ? value('program', R.fieldOf('program', 'Deadline'), r.values.Deadline, r) : pill(r.values.Status) : '';
+    return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? icon(iconOf(r.type)) : ''}<span class="grow"><b>${R.titleOf(r)}</b><small>${under(r)}</small></span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`;
+  }
+  /* A button with a menu that always opens downward. */
+  const menu = (id, face, body, { cls = '', label = '' } = {}) => html`<span class="popwrap" data-key="pop-${id}"><button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}</span>`;
+  const empty = (title, text, act) => html`<div class="empty"><b>${title}</b><p>${text}</p>${act || ''}</div>`;
+  const who = id => S.me ? '' : html`<label class="who" for="${id}">Your initials<input id="${id}" class="short" data-in="me" maxlength="4" autocomplete="off" value="${S.meTyped || ''}"></label>`;
+  function signed(id) {
+    if (S.me) return true; const v = (S.meTyped || '').trim().toUpperCase();
+    if (/^[A-Z]{2,4}$/.test(v)) { S.me = v; store.set('me', v); return true }
+    toast('Add your initials first, two to four letters.'); setTimeout(() => $('#' + id)?.focus(), 0); return false;
+  }
+
+  let toastTimer;
+  function toast(text, action, run) {
+    clearTimeout(toastTimer); const e = $('#toast');
+    K.draw(e, html`<div class="toast" data-key="${Date.now()}"><span>${text}</span>${action ? html`<button id="toastDo">${action}</button>` : ''}<button id="toastNo" aria-label="Dismiss">${icon('close')}</button></div>`);
+    if (e.showPopover) { if (e.matches(':popover-open')) e.hidePopover(); e.showPopover() }
+    const gone = () => { K.draw(e, html``); if (e.matches?.(':popover-open')) e.hidePopover() }; if (action) $('#toastDo').onclick = () => { gone(); run() }; $('#toastNo').onclick = gone;
+    toastTimer = setTimeout(gone, action ? 10000 : 5000);
+  }
+
+  /* ---- The frame ---- */
+  const LINKS = [['home', 'Home', 'home'], ['ask', 'Ask', 'ask'], ['updates', 'Updates', 'updates']];
+  const here = where => { const a = S.at, r = a.name === 'record' && rec(a.arg); return (a.name === where || a.name === 'list' && T[a.arg].many === where || r && T[r.type].many === where) ? 'page' : false };
+  const badge = n => n ? html`<i class="badge">${n}<span class="sr"> waiting</span></i>` : '';
+  const nav = () => html`<a class="brand" href="#home"><img src="mark.svg" alt="" width="34" height="34"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a>
+    <button class="btn main addbtn" data-do="add">${icon('plus')}Add<kbd>N</kbd></button>
+    <button class="btn find" data-do="find">${icon('search')}Search<kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
+    <div class="links">${LINKS.map(([w, n, i]) => html`<a href="#${w}" aria-current="${here(w)}">${icon(i)}${n}${w === 'updates' ? badge(decisions().length) : ''}</a>`)}</div>
+    <div class="links" role="group" aria-label="Records">${Object.entries(T).map(([k, t]) => html`<a href="#${t.many}" aria-current="${here(t.many)}">${icon(iconOf(k))}${t.menu}<span class="count">${D.records.filter(r => r.type === k).length}</span></a>`)}</div>
+    <div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}Fill in blanks</a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}Fields</a></div>`;
+  const bar = () => html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`;
+  const skeleton = () => html`<div class="page" aria-busy="true"><h1 tabindex="-1">Loading</h1><div class="bones">${[80, 62, 70, 48, 66].map(w => html`<i style="width:${w}%"></i>`)}</div></div>`;
+  const broken = () => html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`;
+
+  let last = '';
+  function render() {
+    if (D.trouble && !D.loaded) K.draw($('#main'), broken()); else if (!D.loaded) K.draw($('#main'), skeleton());
+    else {
+      const s = screens[S.at.name]; if (S.peek && !rec(S.peek)) S.peek = '';
+      K.draw($('#main'), s.draw(S.at.arg));
+      K.draw($('#peek'), S.peek ? App.peek(rec(S.peek)) : html``); document.body.classList.toggle('peeking', !!S.peek);
+      const title = $('#main h1')?.textContent; if (title && title !== last) document.title = `${last = title} | Wall Street Prep Recruiting`;
+    }
+    K.draw($('#top'), html`<a class="brand" href="#home"><img src="mark.svg" alt="" width="34" height="34"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a><button class="iconbtn" data-do="find" aria-label="Search">${icon('search')}</button>`); K.draw($('#nav'), nav()); K.draw($('#bar'), bar()); document.body.classList.toggle('menu', S.menu);
+    dialog(); drawn.forEach(f => f());
+    // A menu near the right edge moves left, never up.
+    for (const p of document.querySelectorAll('.popwrap > .pop')) { p.style.left = '0'; const over = p.getBoundingClientRect().right - document.documentElement.clientWidth + 12; if (over > 0) p.style.left = -over + 'px' }
+  }
+  const dialogs = {};
+  function dialog() {
+    const e = $('#dialog'), d = dialogs[S.dialog];
+    if (!d) { if (e.open) e.close(); K.draw(e, html``); return }
+    e.className = S.dialog; K.draw(e, d.draw()); e.setAttribute('aria-label', d.label);
+    if (!e.open) { e.showModal(); d.open?.() }
+  }
+  function show(name) { S.dialog = name; S.pop = ''; S.menu = false; render() }
+  const hide = () => { dialogs[S.dialog]?.close?.(); S.dialog = ''; render() };
+
+  /* ---- Clicks, typing and keys, in one place ---- */
+  on({
+    reload: () => { D.trouble = ''; render(); refresh() },
+    open: (e, ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return true; if (S.dialog) { S.dialog = ''; render() } openRecord(e.dataset.id) },
+    page: e => openRecord(e.dataset.id, true), unpeek: () => { const id = S.peek; S.peek = ''; S.edit = null; render(); document.querySelector(`#main [data-id="${id}"]`)?.focus() },
+    star: e => { const id = e.dataset.id; S.stars = S.stars.includes(id) ? S.stars.filter(x => x !== id) : [...S.stars, id]; store.set('stars', S.stars); render() },
+    pop: e => { S.pop = S.pop === e.id ? '' : e.id; render(); const p = $(`#${e.id}-pop`); if (p) { p.scrollIntoView({ block: 'nearest' }); p.querySelector('input,button,a')?.focus({ preventScroll: true }) } },
+    menu: () => { S.menu = !S.menu; render(); if (S.menu) $('#nav a')?.focus() }, close: hide,
+    copy: async e => { try { await navigator.clipboard.writeText(e.dataset.text); toast(e.dataset.say || 'Copied.') } catch { toast('This browser did not allow copying.') } },
+    undo: e => undo(e.dataset.ids.split(' '), 'Undone.'),
+    check: async () => { if (S.checking) return; S.checking = true; render(); try { const r = await Data.check(); if (r?.data) { const fresh = take(r.data).filter(a => a.by === 'watcher'); fresh.length ? tellDrops(fresh) : toast(`Nothing new. The boards were last read ${K.ago(D.checkedAt)}.`) } } catch (e) { toast(e.message) } S.checking = false; render() },
+    reset: () => Data.reset(),
+  });
+  onInput({ me: e => { S.meTyped = e.value } });
+  document.addEventListener('click', ev => {
+    const e = ev.target.closest('[data-do]');
+    if (S.pop && !ev.target.closest(`[data-key="pop-${S.pop}"]`)) { S.pop = ''; if (!e) return render() }
+    if (S.menu && !ev.target.closest('#nav,#bar')) { S.menu = false; if (!e) return render() }
+    if (ev.target.id === 'dialog') return hide();
+    if (!e || e.getAttribute('aria-disabled') === 'true') return; const inner = ev.target.closest('a,button,input,select,label,textarea'); if (inner && inner !== e && e.contains(inner)) return;
+    if (acts[e.dataset.do]?.(e, ev) !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault();
+  });
+  document.addEventListener('input', ev => { const f = inputs[ev.target.dataset?.in]; if (f && f(ev.target, ev) !== false) render() });
+  document.addEventListener('submit', ev => { ev.preventDefault(); submits[ev.target.dataset.form]?.(ev.target, ev) });
+  const keys = [];
+  document.addEventListener('keydown', ev => {
+    const x = ev.target, typing = x.matches?.('input:not([type=radio],[type=checkbox]),textarea,select,[contenteditable]');
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); return S.dialog === 'find' ? hide() : acts.find() }
+    if (ev.key === 'Escape') {
+      if (S.pop) { const id = S.pop; ev.preventDefault(); S.pop = ''; render(); return $('#' + id)?.focus() }
+      if (S.edit) { ev.preventDefault(); return acts.editoff() }
+      if (S.dialog) { ev.preventDefault(); return hide() } if (S.menu) { S.menu = false; return render() } if (S.peek) return acts.unpeek();
+    }
+    for (const k of keys) if (k(ev, typing) === true) return;
+    if (typing || ev.metaKey || ev.ctrlKey || ev.altKey || S.dialog) return;
+    if (ev.key === 'n') { ev.preventDefault(); acts.add() } if (ev.key === '/') { ev.preventDefault(); const q = $('#q'); q ? q.focus() : acts.find() }
+  });
+  addEventListener('hashchange', arrive);
+  let sized; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.peek && !wide()) { const id = S.peek; S.peek = ''; go(id) } else render() }) });
+  /* The page looks again by itself, so a drop shows without anyone reloading. */
+  if (!Data.preview) { setInterval(() => document.hidden || S.busy || refresh(true), 60e3); document.addEventListener('visibilitychange', () => document.hidden || refresh(true)) }
+  function start() { S.at = read(location.hash); screens[S.at.name].enter?.(S.at.arg, {}); render(); return refresh() }
+
+  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pill, value, plain, star, under, row, menu, empty, who, signed, toast, render, show, hide, start, take };
+})();

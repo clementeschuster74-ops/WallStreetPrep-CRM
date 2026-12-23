@@ -1,14 +1,16 @@
 # Recruiting CRM
 
 Firms, programs, clubs, universities, interview questions and prep material. Programs keep themselves up to date from
-the firms' own job boards. It lives in this folder, on its own branch, and never goes to `main`.
+the firms' own job boards, and Ask answers questions about all of it. It lives in this folder, on its own branch, and never goes to `main`.
 
     python3 -B crm/engine/server.py                      the app, at http://127.0.0.1:4310
+                                                         (on a Mac, double-click Start Recruiting CRM.command)
     python3 -B crm/engine/watch.py                       read the job boards that are due (add --push to commit and push)
     python3 -B crm/engine/watch.py --leads FILE          put programs found by search in the review queue
-    python3 -B -m unittest discover -s crm/tests         the tests; no network
+    python3 -B -m unittest discover -s crm/tests         the engine's tests; no network
 
-Needs Python 3.12 or later and nothing else.
+Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`. While the app is
+open it fetches what the scheduled updater has pushed to this branch, every 15 minutes and on "Get the latest".
 
 | Where | What |
 | --- | --- |
@@ -18,10 +20,11 @@ Needs Python 3.12 or later and nothing else.
 | `engine/boards.json` | Boards of firms the Applications tracker does not cover. Same format as `resume-builder/tracker_sources.json` |
 | `engine/watch.py` | The updater: compares, saves, asks when unsure |
 | `engine/store.py` | What people add, approve and undo |
-| `engine/intake.py` | Checks everything a person adds |
+| `engine/intake.py` | Checks everything a person adds, and the fields they make |
+| `engine/ask.py` | Ask: one Codex run for each question, its memory, and the checks on what it answers |
 | `engine/server.py` | The local server and its calls |
 | `data/` | Written by the updater. **Public**: job postings only |
-| `private/` | Written by the app: what people add, and uploaded files. Not in git, only on this computer |
+| `private/` | Written by the app: what people add, uploaded files, conversations and memory. Not in git, only on this computer, so back it up |
 
 It reads three things outside this folder and changes none: `resume-builder/tracker_feeds.py` and
 `tracker_sources.json` (the board adapters and list), `src/data/firms.ts` (the firms) and `src/data/usLocations.ts`.
@@ -35,6 +38,9 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 - robots.txt is followed, for this program and for ClaudeBot. A bot check is a no: the board is left alone for 3 hours,
   doubling to 2 days, and never worked around. The program says what it is and never poses as a browser.
 - No names or contact details of people.
+- Ask sends the saved records and the conversation to OpenAI through Codex. Keep Red Book and Blue Book text out of the
+  records for that reason. Codex can only read, has no internet, and saves nothing: a person presses Save. Records it
+  names must exist, and links it gives must come from the person or from saved records.
 
 ## To add
 
@@ -44,5 +50,6 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 ## Calls
 
 `GET /api/data` gives `{records, queue, drops, activity, sources, checkedAt, openings}`. POST, JSON in and out:
-`/api/add {items, approve}` or `{message}`, `/api/decide {id, answer: approved|rejected}`, `/api/undo {id}`,
-`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`). Errors are `{error}`, in plain words.
+`/api/add {items, approve}` or `{message}`, `/api/decide {id, answer: approved|rejected, url?}`, `/api/undo {id}`,
+`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`), `/api/check {}`, `/api/schema`, `/api/ask`. The last three are
+described in `ui/README.md`. Errors are `{error}`, in plain words.

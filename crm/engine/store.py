@@ -2,6 +2,9 @@
 
 data/crm.json       written only by the updater: firms, programs, what it changed, what it is unsure about. In git, so public.
 private/own.json    written only by this app: what people added, corrected, approved or undid. Never in git.
+private/schema.json the fields, choices and kinds of record people added here, on top of crm/schema.json
+private/ask.json    conversations with Ask, and what it remembers (ask.py)
+private/data/       a newer copy of data/, fetched from this branch online (latest)
 
 The page sees both as one (view). A person's value always wins over the updater's. When the firm's board later says
 something else, the page is told, and the person decides. Nothing is ever lost: undo adds a line, it removes none.
@@ -13,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -21,8 +25,9 @@ from intake import Refused, TYPES, field_of, fold, name_of, title_of
 
 HERE = Path(__file__).resolve().parents[1]
 DATA, PRIVATE = HERE / 'data', HERE / 'private'
-PUBLIC, OWN, SOURCES = 'crm.json', 'own.json', 'sources.json'
-EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}}
+PUBLIC, OWN, SOURCES, FIELDS, ASK = 'crm.json', 'own.json', 'sources.json', 'schema.json', 'ask.json'
+EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}, FIELDS: {'version': 1, 'changes': []},
+         ASK: {'version': 1, 'threads': [], 'memory': []}}
 
 
 def now():
@@ -102,7 +107,7 @@ def view(public, own, sources=None, openings=()):
             clashes.append(dict(id=digest('clash', x['id'], his['id']), kind='change', type=by[x['record']]['type'], record=x['record'], label=x['label'], column=x['field'], old=his['value'], new=x['value'],
                                 url=x['source'], quote=x['quote'], why=f'{his["by"]} saved another answer on {his["at"][:10]}. The firm’s board now says this.', by='watcher', state='open', found=x['at']))
     queue = [dict(q, state=own['decided'].get(q['id'], q['state'])) for q in [*public['queue'], *clashes]] + own['queue']
-    activity = [dict({k: v for k, v in x.items() if k not in ('values', 'type')}, undone=bool(x.get('undone')) or x['id'] in undone) for x in [*public['activity'], *own['activity']]]
+    activity = [dict({k: v for k, v in x.items() if k not in ('values', 'type', 'finds')}, undone=bool(x.get('undone')) or x['id'] in undone) for x in [*public['activity'], *own['activity']]]
     for x in activity:
         x['record'] = same.get(x['record'], x['record'])
     activity.reverse()  # so that of two changes in the same second, the later one still comes first
@@ -117,7 +122,42 @@ def view(public, own, sources=None, openings=()):
 
 class Store:
     def __init__(self, data=DATA, private=PRIVATE, clock=now):
-        self.data, self.private, self.clock = Path(data), Path(private), clock
+        self.shipped, self.private, self.clock = Path(data), Path(private), clock
+
+    @property
+    def data(self):
+        """The updater's files: the copy that came with this folder, or the one fetched since, whichever is newer."""
+        fetched = self.private / 'data'
+        return max(self.shipped, fetched, key=lambda d: load(d, SOURCES)['checkedAt'])
+
+    def latest(self):
+        """Fetches what the scheduled updater has pushed since. Nothing in the working copy changes."""
+        git = lambda *a: subprocess.run(['git', '-C', str(self.shipped), *a], capture_output=True, text=True, encoding='utf-8', check=True, timeout=60, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'}).stdout
+        try:
+            branch = git('branch', '--show-current').strip()
+            git('fetch', '--quiet', 'origin', branch)
+            at = git('rev-parse', 'FETCH_HEAD').strip()
+            files = {n: json.loads(git('show', f'{at}:./{n}')) for n in (PUBLIC, 'openings.json', SOURCES)}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise Refused('The updates could not be fetched. Check the internet connection, then try again.') from None
+        with locked(self.private):
+            if files[SOURCES]['checkedAt'] > load(self.data, SOURCES)['checkedAt']:
+                for name, value in files.items():  # the one that says how new it is goes last
+                    save(self.private / 'data', name, value)
+
+    # ---- Fields
+    def fields(self):
+        """Puts the fields people added back in, when the app starts."""
+        for change in load(self.private, FIELDS)['changes']:
+            with contextlib.suppress(Refused):  # crm/schema.json has it by now
+                intake.alter(change)
+
+    def alter(self, change):
+        with locked(self.private):
+            saved = load(self.private, FIELDS)
+            if intake.alter(change):
+                saved['changes'].append(change)
+                save(self.private, FIELDS, saved)
 
     def view(self):
         try:
@@ -152,23 +192,31 @@ class Store:
                             line.update(result='waiting', why=str(e))
         return said
 
-    def decide(self, id_, answer):
+    def decide(self, id_, answer, url=''):
         if answer not in ('approved', 'rejected'):
             raise Refused('Approve it or say no.')
         with self.change() as (own, seen):
             q = next((q for q in seen()['queue'] if q['id'] == id_), None)
             if not q:
                 raise Refused('That one was already decided.')
-            record = self.apply(own, seen(), q) if answer == 'approved' else ''
-            mine = next((x for x in own['queue'] if x['id'] == id_), None)
-            if mine:
-                mine.update(state='applied' if record else 'rejected', decided=self.clock())
-            else:
-                own['decided'][id_] = 'applied' if record else 'rejected'
+            if url:
+                q['url'], wrong = intake.read_link(url)
+                if wrong:
+                    raise Refused(wrong)
+            # Two answers for one field are one decision: saying yes to one says no to the others.
+            others = [x['id'] for x in seen()['queue'] if q['kind'] == x['kind'] == 'change' and (x['record'], x['column']) == (q['record'], q['column']) and x['id'] != id_] if answer == 'approved' else []
+            record = self.apply(own, seen(), q, [id_, *others]) if answer == 'approved' else ''
+            for x in [id_, *others]:
+                state = 'applied' if record and x == id_ else 'rejected'
+                mine = next((m for m in own['queue'] if m['id'] == x), None)
+                if mine:
+                    mine.update(state=state, decided=self.clock())
+                else:
+                    own['decided'][x] = state
         return [dict(id=id_, result='saved' if record else 'rejected', record=record)]
 
-    def apply(self, own, seen, q):
-        """Turns one queue item into saved values. Returns the record's ID."""
+    def apply(self, own, seen, q, finds=()):
+        """Turns one queue item into saved values. Returns the record's ID. `finds`: what waits again if this is undone."""
         t, records, today = TYPES[q['type']], seen['records'], self.clock()[:10]
         row = dict(q['row']) if q['kind'] == 'new' else {q['column']: q['new']}
         for name, value in row.items():
@@ -178,10 +226,13 @@ class Store:
             f = field_of(q['type'], name)
             if f['kind'] == 'ref' and value and not any(r['type'] == f['to'] and value in (r['id'], title_of(r)) for r in records):
                 raise Refused(f'{value} is not saved yet. Save that {TYPES[f["to"]]["one"]} first.')
+            if f['kind'] == 'file' and value and not (self.private / 'files' / value).is_file():
+                raise Refused(f'The file {value} did not arrive. Choose it again.')
         source = q.get('url') or row.get(t['link'], '')
         if not source and t.get('source') != 'optional':
             raise Refused('Add the public page this comes from.')
-        base = dict(at=self.clock(), by=q.get('by') or 'watcher', source=source, quote=q.get('quote', ''), label=q['label'])
+        base = dict(at=self.clock(), by=q['by'] if q.get('by', 'watcher') != 'watcher' else 'you',  # a find a person said yes to is that person's
+                     source=source, quote=q.get('quote', ''), label=q['label'], **({'finds': list(finds)} if finds else {}))
         if q['kind'] == 'new':
             missing = [f['name'] for f in t['fields'] if f.get('need') and not row.get(f['name'])]
             if missing:
@@ -217,6 +268,11 @@ class Store:
             mine = next((y for y in own['activity'] if y['id'] == id_), None)
             if mine:
                 mine['undone'] = True
+                for find in mine.get('finds', []):  # it waits for an answer again
+                    own['decided'].pop(find, None)
+                    for q in own['queue']:
+                        if q['id'] == find:
+                            q['state'] = 'open'
             else:
                 own['activity'].append(dict(id=digest('undo', id_, self.clock()), undoes=id_, at=self.clock(), by='you', record=x['record'], label=x['label'], field=x['field'], old=x['value'], value=x['old'], source='', quote=''))
         return [dict(id=id_, result='undone', record=x['record'])]

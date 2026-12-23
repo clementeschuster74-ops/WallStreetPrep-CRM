@@ -1,8 +1,13 @@
 """python3 -B -m unittest discover -s crm/tests      no network; every firm, program and question here is invented"""
+import contextlib
+import copy
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -10,11 +15,13 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
+import ask  # noqa: E402
 import boards  # noqa: E402
+import intake  # noqa: E402
 import server  # noqa: E402
 import watch  # noqa: E402
 from intake import Refused  # noqa: E402
-from store import PUBLIC, SOURCES, Store, load  # noqa: E402
+from store import PUBLIC, SOURCES, Store, load, save  # noqa: E402
 
 A = {'id': 'a', 'firm': 'Pell River', 'type': 'Elite boutique', 'careers': 'https://pell.example/careers', 'provider': 'greenhouse'}
 B = {**A, 'id': 'b'}
@@ -23,6 +30,18 @@ T = '2027-01-{:02d}T{:02d}:00:00+00:00'
 
 def row(n=1, title='2028 Investment Banking Summer Analyst', **k):
     return dict(dict(title=title, link=f'https://pell.example/jobs/100{n}', place='New York, NY', region='US', cycle='Summer 2028', kind='Summer analyst', opened='', due=''), **k)
+
+
+@contextlib.contextmanager
+def own_schema():
+    """What a test adds to the schema is gone after it."""
+    before = copy.deepcopy(intake.SCHEMA)
+    try:
+        yield
+    finally:
+        for part in ('lists', 'types'):
+            intake.SCHEMA[part].clear()
+            intake.SCHEMA[part].update(before[part])
 
 
 class Base(unittest.TestCase):
@@ -153,6 +172,22 @@ class Rules(unittest.TestCase):
                                    ('Frankfurt, DE', '', 'abroad'), ('2 Locations', '2028 Summer Analyst', ''), ('Dublin, CA', '', 'US')]:
             self.assertEqual(boards.where(place, title)[0], want, (place, title))
 
+    def test_one_wording_for_a_place(self):
+        for given, want in {
+            'HOUSTON, Texas, United States of America': 'Houston, TX', 'New York': 'New York, NY', 'New York City': 'New York, NY', 'NY-New York': 'New York, NY', 'WASHINGTON DC': 'Washington, DC', 'Charlotte #2, NC': 'Charlotte, NC',
+            'Minneapolis, MN - HQ': 'Minneapolis, MN', 'United States of America': 'United States', '2 Locations, United States of America': 'United States', 'Tysons Corner, VA': 'Tysons Corner, VA', 'Seattle, Washington': 'Seattle, WA',
+            'New York, New York, United States, Stamford, Connecticut, United States': 'New York, NY; Stamford, CT', 'New York, NY; NEW YORK, New York, USA': 'New York, NY',
+        }.items():
+            self.assertEqual(boards.where(given, ''), ('US', want), given)
+        self.assertEqual(boards.where('London, United Kingdom', ''), ('UK', 'London, United Kingdom'))
+
+    def test_the_page_and_the_engine_check_values_alike(self):
+        cases = json.loads((Path(__file__).resolve().parents[1] / 'ui/tests/cases.json').read_text(encoding='utf-8'))
+        for type_, field, given, want, _ in cases['checks']:
+            value, wrong = intake.check(type_, field, given, cases['today'])
+            self.assertEqual((bool(wrong), value if want is not None else None), (want is None, want), (type_, field, given))
+        self.assertEqual([bool(intake.check('material', 'File', n)[1]) for n in ('DCF guide (2).pdf', '../own.json', '..', 'a/b')], [False, True, True, True])
+
     def test_robots(self):
         tal = 'User-agent: *\nDisallow: /*/ats/\nCrawl-delay: 10\n\nUser-agent: Bytespider\nUser-agent: ClaudeBot\nDisallow: /\n'
         self.assertTrue(boards.allowed(boards.rules(tal, 'recruiting-watcher')[0], '/jobs'))
@@ -207,6 +242,74 @@ class People(Base):
         self.store.decide(q['id'], 'approved')
         self.assertEqual((self.programs()[0]['values']['Deadline'], self.store.view()['queue']), ('2027-02-05', []))
 
+    def test_undoing_an_approved_find_asks_again(self):
+        watch.leads([dict(firm='Pell River', title='2028 Restructuring Summer Analyst', place='New York, NY', link='https://pell.example/jobs/7')], self.data, self.at)
+        q, = self.store.view()['queue']
+        record = self.store.decide(q['id'], 'approved')[0]['record']
+        self.assertEqual(self.store.view()['queue'], [])
+        self.store.undo(self.store.view()['activity'][0]['id'])
+        self.assertEqual([x['id'] for x in self.store.view()['queue']], [q['id']])
+        self.assertNotIn(record, [r['id'] for r in self.programs()])
+        self.store.decide(q['id'], 'approved')
+
+    def test_two_answers_for_one_field_are_one_decision(self):
+        self.store.add([dict(self.change('2027-01-30'), source=''), dict(self.change('2027-01-31'), source='', by='CD')])
+        one, two = self.store.view()['queue']
+        self.assertRaises(Refused, self.store.decide, one['id'], 'approved')
+        self.assertRaises(Refused, self.store.decide, one['id'], 'approved', 'not a link')
+        self.store.decide(one['id'], 'approved', 'https://pell.example/dates')
+        v = self.store.view()
+        self.assertEqual((v['queue'], v['activity'][0]['source']), ([], 'https://pell.example/dates'))
+        self.store.undo(v['activity'][0]['id'])
+        self.assertEqual(len(self.store.view()['queue']), 2)
+
+    def test_only_the_page_s_own_words_are_quoted(self):
+        self.run_(T.format(4, 0), a=[row(1, due='2027-02-05'), row(2, 'Another 2028 Summer Analyst')])
+        self.assertEqual({x['quote'] for x in self.store.view()['activity']}, {''})
+
+    def test_a_material_needs_its_file_to_have_arrived(self):
+        guide = self.item('material', {'Title': 'DCF guide', 'File': 'dcf.pdf'})
+        self.assertEqual(self.store.add([guide], approve=True)[0]['result'], 'waiting')
+        (self.private / 'files').mkdir()
+        (self.private / 'files/dcf.pdf').write_bytes(b'x')
+        self.store.decide(self.store.view()['queue'][0]['id'], 'approved')
+        self.assertIn('dcf.pdf', [r['values'].get('File') for r in self.store.view()['records']])
+
+    def test_fields_choices_and_kinds_people_add_stay(self):
+        with own_schema():
+            self.store.alter({'list': 'Dress code', 'terms': ['Formal', 'Casual', 'formal']})
+            self.store.alter({'type': 'program', 'field': {'name': 'Dress code', 'kind': 'list', 'list': 'Dress code', 'need': True, 'junk': 1}})
+            self.store.alter({'type': 'event', 'make': {'one': 'event', 'many': 'events', 'menu': 'Events', 'prefix': 'EVE-', 'title': 'Name', 'link': 'Link', 'columns': ['Link'], 'fields': [{'name': 'Name', 'kind': 'text', 'need': True}, {'name': 'Link', 'kind': 'link'}]}})
+            self.assertEqual(self.store.add([self.item('event', {'Name': 'Superday week'})], approve=True)[0]['record'], 'EVE-A0001')
+            for bad in ({'type': 'program', 'field': {'name': 'deadline', 'kind': 'text'}}, {'type': 'program', 'field': {'name': 'X', 'kind': 'script'}}, {'type': 'program', 'field': {'name': '<b>', 'kind': 'text'}}, {'type': 'firm', 'make': {}}, {}):
+                self.assertRaises(Refused, self.store.alter, bad)
+        with own_schema():
+            self.assertNotIn('event', intake.TYPES)
+            self.store.fields()  # the next time the app starts
+            self.assertEqual((intake.SCHEMA['lists']['Dress code'], intake.TYPES['program']['fields'][-1]), (['Formal', 'Casual'], {'name': 'Dress code', 'kind': 'list', 'list': 'Dress code'}))
+            self.assertIn('Superday week', [r['values'].get('Name') for r in self.store.view()['records']])
+
+    def test_newer_finds_are_fetched_and_the_working_copy_is_left_alone(self):
+        git = lambda where, *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t.example', '-C', str(where), *a], check=True, capture_output=True)
+        there, here = self.data.parent / 'there', self.data.parent / 'here'
+        (there / 'data').mkdir(parents=True)
+        git(there, 'init', '-b', 'crm')
+        (there / 'data/openings.json').write_text('[]')
+
+        def push(at, rows):
+            watch.run([A], lambda *_: ([dict(r) for r in rows], ''), there / 'data', at, 0)
+            git(there, 'add', '.')
+            git(there, 'commit', '-m', 'x')
+        push(T.format(5, 0), [row(1)])
+        git(there, 'clone', str(there), str(here))
+        s = Store(here / 'data', self.private)
+        push(T.format(5, 6), [row(1), row(2, 'Another 2028 Summer Analyst')])
+        s.latest()
+        self.assertEqual((len([r for r in s.view()['records'] if r['type'] == 'program']), s.view()['checkedAt']), (2, T.format(5, 6)))
+        self.assertEqual(subprocess.run(['git', '-C', str(here), 'status', '--porcelain'], capture_output=True).stdout, b'')
+        save(here / 'data', SOURCES, {'checkedAt': T.format(9, 0), 'sources': {}})  # pulled by hand since: that one is newer
+        self.assertEqual(s.data, here / 'data')
+
     def test_undo_for_people_and_for_the_updater(self):
         self.store.add([self.change('2027-01-30')], approve=True)
         self.store.undo(self.store.view()['activity'][0]['id'])
@@ -246,7 +349,7 @@ class Serving(Base):
         try:
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(self.root + path, data=body, headers=head)) as r:
                 raw = r.read()
-                return r.status, json.loads(raw) if 'json' in r.headers['Content-Type'] else raw
+                return r.status, json.loads(raw) if 'application/json' in r.headers['Content-Type'] else raw
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
 
@@ -267,6 +370,82 @@ class Serving(Base):
     def test_a_private_address_is_never_fetched(self):
         for url in ('https://127.0.0.1/', 'https://localhost/', 'http://example.com/', 'https://169.254.169.254/latest', 'https://10.0.0.1/'):
             self.assertRaises(Refused, server.public_host, url)
+
+    # ---- Ask, with a stand-in for Codex that prints what the real one prints
+    def codex(self, said, before=''):
+        path = Path(self.private.parent) / 'codex'
+        lines = [{'type': 'item.started', 'item': {'type': 'command_execution', 'command': 'wc -l programs.jsonl'}}, {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': json.dumps(said)}}, {'type': 'turn.completed'}]
+        path.write_text(f'#!{sys.executable}\nimport sys, time\nasked = sys.stdin.read()\nopen({str(path) + ".asked"!r}, "w").write(asked)\n{before}\nprint({chr(10).join(map(json.dumps, lines))!r}, flush=True)\n')
+        path.chmod(0o755)
+        self.addCleanup(os.environ.pop, 'CRM_CODEX', None)
+        os.environ['CRM_CODEX'] = str(path)
+        return lambda: Path(str(path) + '.asked').read_text()
+
+    said = dict(text='One is open.', records=['PRG-0001', 'PRG-0404'], used=[], remember='', forget=[], next=[], view=None, items=[])
+
+    def parts(self, **q):
+        code, raw = self.ask('/api/ask', q)
+        out = {}
+        for line in raw.decode().splitlines() if code == 200 else []:
+            for k, v in (json.loads(line) if line else {}).items():
+                out[k] = out.get(k, '') + v if k == 'text' else v
+        return out
+
+    def test_ask_answers_with_saved_records_and_remembers(self):
+        asked = self.codex(dict(self.said, remember='I am focused on Summer 2028', view=dict(type='program', sort='Deadline', where=[dict(field='Status', values=['open'])]), items=[
+            dict(type='question', record='', source='', values=[dict(field='Question', value='Walk me through a DCF.'), dict(field='Good answer', value='Project the cash flows.')]),
+            dict(type='program', record='PRG-0001', source='https://made-up.example/x', values=[dict(field='Deadline', value='2027-01-15')]),
+            dict(type='program', record='PRG-0001', source='', values=[dict(field='Application link', value='https://made-up.example/x')])]))
+        got = self.parts(text='What is open?')
+        self.assertEqual((got['records'], got['view'], got['step']), (['PRG-0001'], {'type': 'program', 'where': {'Status': ['Opened']}, 'sort': 'Deadline'}, 'Reading programs'))
+        self.assertEqual([(x['kind'], x['source']) for x in got['items']], [('new', ''), ('change', '')])  # a link nobody gave is dropped
+        self.assertIn('that link is not from you', got['text'])
+        self.assertEqual([r['type'] for r in self.store.view()['records'] if r['type'] == 'question'], [])  # nothing is saved by asking
+        self.assertEqual(self.ask('/api/add', {'items': [dict(got['items'][0], by='AB')], 'approve': True})[1]['results'][0]['result'], 'saved')
+        kept = self.ask('/api/ask')[1]
+        memory, = kept['memory']
+        asked_again = self.codex(dict(self.said, used=[memory['id']], forget=[memory['id']]))
+        again = self.parts(text='And now?', thread=got['thread']['id'], about='PRG-0001')
+        self.assertIn('I am focused on Summer 2028', asked_again())
+        self.assertIn('Person: What is open?', asked_again())
+        self.assertEqual((again['forgot'], 'used' in again), ([memory['id']], False))
+        kept = self.ask('/api/ask')[1]
+        self.assertEqual((len(kept['threads']), len(kept['threads'][0]['messages']), kept['memory']), (1, 4, []))
+        self.assertTrue(asked)
+
+    def test_ask_says_plainly_why_it_cannot(self):
+        self.codex({}, 'sys.exit("Error: Not logged in. Run `codex login`")')
+        self.assertIn('codex login', self.parts(text='Hello')['error'])
+        os.environ['CRM_CODEX'] = '/nowhere/codex'
+        self.assertIn('not on this computer', self.parts(text='Hello')['error'])
+        self.codex('not the shape')
+        self.assertIn('could not be read', self.parts(text='Hello')['error'])
+        self.assertEqual(self.ask('/api/ask', {'text': ' '})[0], 400)
+        self.assertEqual(self.ask('/api/ask', {'text': 'x'}, origin='https://elsewhere.example')[0], 403)
+
+    def test_stopping_ends_codex(self):
+        self.codex(self.said, f'open({str(self.private.parent / "pid")!r}, "w").write(str(__import__("os").getpid()))\ntime.sleep(60)')
+        request = urllib.request.Request(self.root + '/api/ask', data=b'{"text": "Hello"}', headers={'Origin': self.root})
+        r = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request)
+        pid = self.private.parent / 'pid'
+        for _ in range(100):
+            if pid.exists() and pid.read_text():
+                break
+            time.sleep(0.1)
+        r.close()
+        for _ in range(100):
+            if self.ask('/api/ask')[1]['threads']:
+                break
+            time.sleep(0.1)
+        self.assertTrue(self.ask('/api/ask')[1]['threads'][0]['messages'][1]['stopped'])
+        self.assertRaises(ProcessLookupError, os.kill, int(pid.read_text()), 0)
+
+    def test_memory_is_the_person_s_to_change(self):
+        m = self.ask('/api/ask/memory', {'text': 'I only want US programs'})[1]
+        self.assertEqual(self.ask('/api/ask/memory', {'text': 'Email jo@pell.example'})[0], 400)
+        request = urllib.request.Request(f'{self.root}/api/ask/memory/{m["id"]}', method='DELETE', headers={'Origin': self.root})
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request).close()
+        self.assertEqual(self.ask('/api/ask')[1]['memory'], [])
 
     def test_files_are_kept_apart(self):
         first = self.ask('/api/file', b'one', **{'X-File-Name': '../../guide.pdf'})[1]['name']

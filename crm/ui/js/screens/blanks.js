@@ -1,0 +1,34 @@
+/* Fill in blanks: one question at a time, for two spare minutes. The questions are the "ask" lines in schema.json. */
+{
+  const { D, S, R, T, on, screen, render } = App, { html, icon, plural } = Kit; const B = S.blanks = { kind: '', skip: Kit.store.get('skips', []), draft: null, key: '', done: 0 };
+  Form.at('blank', () => B.draft);
+  const order = ['program', 'question', 'club', 'firm', 'material', 'school'], rank = r => (S.stars.includes(r.id) ? 0 : 1) + '' + ((i => i < 0 ? 9 : i)(order.indexOf(r.type)));
+  function gaps(kind = B.kind) { const skip = new Set(B.skip), out = []; for (const r of [...D.records].sort((a, b) => rank(a) < rank(b) ? -1 : 1)) if (!kind || r.type === kind) for (const f of App.asks(r)) if (!skip.has(r.id + f.name) && !App.waiting().some(q => q.record === r.id && q.column === f.name)) out.push([r, f]); return out }
+  const siteOf = r => r.values[T[r.type].link] || (r.values['Website domain'] ? 'https://' + r.values['Website domain'] : '') || (r.type === 'program' ? siteOf(D.records.find(x => x.type === 'firm' && R.titleOf(x) === r.values.Firm) || { type: 'firm', values: {} }) : '');
+  function current() {
+    const all = gaps(), now = all[0]; if (!now) { B.draft = null; B.key = ''; return all } const [r, f] = now, key = r.id + f.name;
+    if (B.key !== key) { B.key = key; B.draft = Form.start(r.type, { record: r.id, open: [f.name], source: f.kind === 'link' || !R.needsSource(r.type) ? '' : siteOf(r), guessed: true }) } return all;
+  }
+  function draw() {
+    const all = current(), [r, f] = all[0] || [], total = Object.keys(T).map(k => [k, gaps(k).length]).filter(([k, n]) => n || k === B.kind);
+    const head = html`<header class="title"><h1 tabindex="-1">Fill in blanks</h1><p class="sub">One question at a time. Each answer fills one blank, and you can skip anything you cannot find.</p></header><div class="tabs" role="group" aria-label="Ask about"><button data-do="bkind" data-to="" aria-pressed="${!B.kind}">Everything<span class="count">${gaps('').length}</span></button>${total.map(([k, n]) => html`<button data-do="bkind" data-to="${k}" aria-pressed="${B.kind === k}">${T[k].menu}<span class="count">${n}</span></button>`)}</div>`;
+    if (!r) return html`<div class="page narrow">${head}${App.empty(B.skip.length ? 'Only the ones you skipped are left' : 'No blanks left here', B.done ? `You filled in ${plural(B.done, 'blank')}.` : 'Everything worth asking about is filled in.', B.skip.length ? html`<button class="btn" data-do="unskip">Show the ${B.skip.length} skipped</button>` : '')}</div>`;
+    const J = Form.judge(B.draft), site = siteOf(r), list = f.kind === 'list', long = f.kind === 'long';
+    return html`<div class="page narrow">${head}<section class="question" data-key="bq-${B.key}"><p class="sub">${icon(App.iconOf(r.type))}<a href="#${r.id}">${R.nameOf(r)}</a></p><h2 id="blankq" tabindex="-1">${f.ask}</h2>
+      ${list ? html`<div class="answers">${R.schema.lists[f.list].map((w, i) => html`<button class="btn" data-do="banswer" data-v="${w}">${w}${i < 9 ? html`<kbd>${i + 1}</kbd>` : ''}</button>`)}</div>` : html`<form data-form="blank">${Form.field('blank', B.draft, f, J)}<div class="acts end"><button class="btn main">Save</button></div></form>`}
+      ${R.needsSource(r.type) && f.kind !== 'link' ? html`<div class="look">${site ? html`<p>Look here: <a href="${site}" target="_blank" rel="noopener noreferrer">${Kit.site(site)}⁠${icon('out')}</a></p>` : ''}${Form.source('blank', B.draft, J)}</div>` : site && !long ? html`<p>Look here: <a href="${site}" target="_blank" rel="noopener noreferrer">${Kit.site(site)}⁠${icon('out')}</a></p>` : ''}
+      <footer>${App.who('blank-me')}<span class="hint">${B.done ? `${B.done} filled in just now` : ''}</span><button class="btn" data-do="bskip">Skip<kbd>S</kbd></button></footer></section></div>`;
+  }
+  screen('blanks', draw, { enter: () => { B.done = 0; B.key = '' } });
+  function save(v) {
+    const d = B.draft, n = d.open[0]; if (v !== undefined) { d.raw[n] = v; d.touched.push(n) } d.tried = true; const J = Form.judge(d); if (Object.keys(J.problems).length || !J.changes.length) { render(); return J.changes.length || Object.keys(J.problems).length ? Form.focusProblem('blank', J) : document.getElementById(Form.idOf('blank', n))?.focus() }
+    if (!App.signed('blank-me')) return render(); const r = App.rec(d.record);
+    App.save(() => Data.add(Form.toItems(d, J), { approve: !J.waits }), results => { B.done++; B.key = ''; const ids = results.flatMap(x => x.changes || []); App.toast(results[0]?.result === 'waiting' ? 'Sent to Updates for someone to check' : `${R.titleOf(r)}: ${J.out[n].length > 60 ? 'saved' : App.plain(R.fieldOf(r.type, n), J.out[n])}`, ids.length ? 'Undo' : '', () => { B.done--; App.undo(ids) }); setTimeout(() => (list => list || document.getElementById('blankq'))(document.querySelector('.question textarea, .question form input'))?.focus({ preventScroll: true }), 0) });
+  }
+  on({
+    bkind: e => { B.kind = e.dataset.to; B.key = ''; render() }, banswer: e => save(e.dataset.v), unskip: () => { B.skip = []; Kit.store.set('skips', []); render() },
+    bskip: () => { const [r, f] = gaps()[0], k = r.id + f.name; B.skip.push(k); Kit.store.set('skips', B.skip); render(); document.getElementById('blankq')?.focus({ preventScroll: true }) },
+  });
+  App.onSubmit({ blank: () => save() });
+  App.keys.push((e, typing) => { if (typing || S.dialog || S.at.name !== 'blanks' || e.metaKey || e.ctrlKey) return; if (e.key === 's') { document.querySelector('[data-do="bskip"]')?.click(); return true } const b = document.querySelectorAll('.answers .btn')[+e.key - 1]; if (b) { b.click(); return true } });
+}

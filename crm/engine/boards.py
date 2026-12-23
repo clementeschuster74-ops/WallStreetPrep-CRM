@@ -254,13 +254,32 @@ def country(text):
     return out if CITIES_ABROAD.search(text) else ''
 
 
+CODE = {name: code for code, name in feeds.STATES.items()}
+CITY = {'new york city': 'New York, NY', **{c.split(',')[0].lower(): c for c in ('New York, NY', 'San Francisco, CA', 'Los Angeles, CA', 'Chicago, IL', 'Boston, MA', 'Houston, TX', 'Dallas, TX', 'Austin, TX', 'Atlanta, GA', 'Charlotte, NC', 'Philadelphia, PA', 'Minneapolis, MN', 'Washington, DC')}}
+
+
+def tidy(place):
+    """['Houston, TX'] from 'HOUSTON, Texas, United States of America': one wording for a US place, however a board writes it."""
+    out = []
+    for part in re.split(r'\b(?:United States(?: of America)?|USA|US)\b', place):
+        part = re.sub(r'\s*#\d+|\s+-\s+HQ\b', '', part).strip(' ,-')
+        part = re.sub(rf'^({CODES})-\s*(.+)$', r'\2, \1', part)
+        part = re.sub(rf'^([^,]+) ({CODES})$', r'\1, \2', part)
+        if not part or re.fullmatch(r'\d+ locations?', part, I):
+            continue
+        words = [w.strip().title() if w.isupper() and len(w.strip()) > 3 else w.strip() for w in part.split(',')]
+        state = feeds.state_of(words[-1]) if len(words) > 1 else None
+        out.append(', '.join([*words[:-1], CODE[state]]) if state else CITY.get(part.lower(), ', '.join(words)))
+    return out or ['United States']
+
+
 def where(place, title):
     """(region, the places in it). The title is asked only when the board gives no place, or one that names nothing."""
     parts = [p.strip() for p in re.split(r'[;|]', place) if p.strip()]
     kinds = [country(p) for p in parts]
     for region in ('US', 'UK'):
         if region in kinds:
-            return region, '; '.join(dict.fromkeys(p for p, k in zip(parts, kinds) if k == region))
+            return region, '; '.join(dict.fromkeys(x for p, k in zip(parts, kinds) if k == region for x in (tidy(p) if region == 'US' else [p])))
     if 'abroad' in kinds:
         return 'abroad', place
     return country(title), ''

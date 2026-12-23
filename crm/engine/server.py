@@ -8,16 +8,20 @@ import json
 import re
 import socket
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import ask
 import intake
 from intake import Refused
 from store import HERE, PRIVATE, Store
 
 PORT, UI = 4310, HERE / 'ui'
+FETCH = 15 * 60  # seconds between looks for what the scheduled updater pushed
 MOST, FILE_MOST = 5_000_000, 50_000_000
 TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'}
 POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
@@ -107,7 +111,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/data':
             return self.reply(200, self.store.view())
         if path == '/schema.json':
-            return self.reply(200, (HERE / 'schema.json').read_bytes())
+            return self.reply(200, intake.SCHEMA)
+        if path == '/api/ask':
+            return self.reply(200, ask.load(self.store))
         root, name = (self.files, path[7:]) if path.startswith('/files/') else (UI, path.lstrip('/') or 'index.html')
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():
@@ -115,6 +121,36 @@ class Handler(BaseHTTPRequestHandler):
         if root is self.files:  # someone's upload: saved to disk, never run as a page of this app
             return self.reply(200, file.read_bytes(), 'application/octet-stream', **{'Content-Disposition': 'attachment'})
         self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'))
+
+    def do_DELETE(self):
+        if not self.ours():
+            return self.reply(403, {'error': 'Open the CRM from its own address.'})
+        what, _, id_ = urlsplit(self.path).path.removeprefix('/api/ask/').partition('/')
+        if what == 'memory':
+            ask.forget(self.store, [unquote(id_)])
+        elif what == 'thread':
+            ask.drop_thread(self.store, unquote(id_))
+        else:
+            return self.reply(404, {'error': 'There is nothing at that address.'})
+        self.reply(200, {})
+
+    def answer(self, given):
+        """One JSON object on each line, as it goes. An empty line only finds out whether the page is still there."""
+        started = False
+
+        def emit(part):
+            nonlocal started
+            if not started:
+                started = True
+                self.send_response(200)
+                for k, v in {'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}.items():
+                    self.send_header(k, v)
+                self.end_headers()
+            self.wfile.write((json.dumps(part, ensure_ascii=False) + '\n' if part else '\n').encode())
+        try:
+            ask.answer(self.store, given, emit)
+        except ConnectionError:
+            pass
 
     def do_POST(self):
         path, size = urlsplit(self.path).path, self.headers.get('Content-Length', '')
@@ -138,11 +174,21 @@ class Handler(BaseHTTPRequestHandler):
                 items = intake.read_message(given['message']) if isinstance(given.get('message'), str) else given.get('items')
                 results = self.store.add(items, approve=given.get('approve') is True and 'message' not in given)
             elif path == '/api/decide':
-                results = self.store.decide(str(given.get('id')), given.get('answer'))
+                results = self.store.decide(str(given.get('id')), given.get('answer'), str(given.get('url') or ''))
             elif path == '/api/undo':
                 results = self.store.undo(str(given.get('id')))
             elif path == '/api/read':
                 return self.reply(200, read_link(str(given.get('url', ''))))
+            elif path == '/api/check':
+                self.store.latest()
+                results = []
+            elif path == '/api/schema':
+                self.store.alter(given)
+                return self.reply(200, {'schema': intake.SCHEMA})
+            elif path == '/api/ask':
+                return self.answer(given)
+            elif path == '/api/ask/memory':
+                return self.reply(200, ask.remember(self.store, given.get('text')))
             else:
                 return self.reply(404, {'error': 'There is nothing at that address.'})
             self.reply(200, {'results': results, 'data': self.store.view()})
@@ -153,7 +199,18 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def keep_fresh(store):
+    while True:
+        try:
+            store.latest()
+        except Refused:  # no internet just now
+            pass
+        time.sleep(FETCH)
+
+
 if __name__ == '__main__':
+    Handler.store.fields()
+    threading.Thread(target=keep_fresh, args=(Handler.store,), daemon=True).start()
     port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
     with ThreadingHTTPServer(('127.0.0.1', port), Handler) as server:
         print(f'The CRM is at http://127.0.0.1:{port}  (Control-C stops it)')

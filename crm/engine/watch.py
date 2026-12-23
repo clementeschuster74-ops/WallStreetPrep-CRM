@@ -11,12 +11,12 @@ board does not say where it is.
 Closed needs the posting to be missing from a board that was read in full, twice, at least 20 minutes apart. A board
 that suddenly lists nothing has to do so three times. A board that cannot be read changes nothing at all.
 """
+import argparse
 import concurrent.futures
 import datetime as dt
 import json
 import re
 import subprocess
-import sys
 import time
 from urllib.parse import urlsplit
 
@@ -109,10 +109,10 @@ class Book:
         self.firm = {r['values']['Firm']: r['id'] for r in public['records'] if r['type'] == 'firm'}
         self.count = {'new': 0, 'changed': 0, 'closed': 0, 'review': 0}
 
-    def note(self, r, field, old, value, source, quote, drop=''):
+    def note(self, r, field, old, value, source, why='', drop=''):
         v = r['values']
         self.public['activity'].append(dict(id=digest(r['id'], field, value, self.at), at=self.at, by='watcher', record=r['id'], label=f'{v["Firm"]}, {v["Program name"]}', field=field, old=old, value=value,
-                                            source=source, quote=quote[:400], **({'drop': drop} if drop else {})))
+                                            source=source, quote='', **({'why': why} if why else {}), **({'drop': drop} if drop else {})))
 
     def place(self, firm, row, src):
         """(program, posting) this row belongs to. Either may be None."""
@@ -195,11 +195,11 @@ class Book:
                 self.note(r, field, old['Status'], value, source, f'Applications closed on {last["due"]}.' if not last.get('closed') else 'The firm’s job board no longer lists it.', 'closed')
             else:
                 self.count['changed'] += 1
-                said = {'Status': 'The firm’s job board lists it again.', 'Deadline': f'The posting gives {value} as its last day.'}.get(field, 'From the firm’s job board.')
+                said = 'The firm’s job board lists it again.' if field == 'Status' else ''
                 self.note(r, field, old.get(field, ''), value, source, said, {'Status': 'opened again', 'Deadline': 'changed its deadline' if old.get('Deadline') else ''}.get(field, ''))
         if fresh:
             self.count['new'] += 1
-            self.note(r, '', '', r['values']['Program name'], r['values'].get('Application link') or last['link'], f'Listed on {r["values"]["Firm"]}’s own job board.', drop)
+            self.note(r, '', '', r['values']['Program name'], r['values'].get('Application link') or last['link'], drop=drop)
 
     def ask(self, src, row, why, by='watcher', how='job board', quote=''):
         """A person decides this one."""
@@ -307,11 +307,15 @@ def push():
 
 
 if __name__ == '__main__':
-    args = sys.argv[1:]
-    if '--leads' in args:
-        for title, what in leads(json.load(open(args[args.index('--leads') + 1], encoding='utf-8'))):
+    ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ask.add_argument('--all', action='store_true', help='read every board, not only those that are due')
+    ask.add_argument('--push', action='store_true', help='commit crm/data and push this branch')
+    ask.add_argument('--leads', metavar='FILE', help='programs found by search, as JSON')
+    args = ask.parse_args()
+    if args.leads:
+        for title, what in leads(json.load(open(args.leads, encoding='utf-8'))):
             print(f'{what:<40} {title}')
     else:
-        print(json.dumps(run(every=0 if '--all' in args else EVERY), ensure_ascii=False, indent=1))
-    if '--push' in args:
+        print(json.dumps(run(every=0 if args.all else EVERY), ensure_ascii=False, indent=1))
+    if args.push:
         print(push())
