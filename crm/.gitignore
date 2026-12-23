@@ -3,3 +3,4 @@ __pycache__/
 .lock
 *.tmp
 ui/preview.html
+server.env

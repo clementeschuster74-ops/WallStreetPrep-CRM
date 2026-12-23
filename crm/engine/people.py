@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import time
 from urllib.error import URLError
 from urllib.parse import urlencode, urlsplit
@@ -30,6 +31,17 @@ MAY = {'save': ('owner', 'editor'), 'rule': ('owner',)}
 
 b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip('=')
 unb64 = lambda s: base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
+
+
+def make_owner(kept, email, by=None):
+    p = next((p for p in kept['people'] if p['email'] == email), None)
+    if p:
+        p['role'] = 'owner'
+    else:
+        by, taken = by or (re.sub(r'[^A-Z]', '', email.upper()) + 'XX')[:2], {p['by'] for p in kept['people']}
+        while by in taken:
+            by += 'X'
+        kept['people'].append(dict(id=secrets.token_hex(6), email=email, by=by, role='owner', at=now()))
 
 
 class Door:
@@ -57,7 +69,7 @@ class Door:
             kept = load(store.private, PEOPLE)
             owner = env['CRM_OWNER'].strip().lower()
             if not any(p['role'] == 'owner' for p in kept['people']):
-                kept['people'].append(dict(id=secrets.token_hex(6), email=owner, by=env.get('CRM_OWNER_INITIALS', re.sub(r'[^A-Z]', '', owner.upper())[:2]), role='owner', at=now()))
+                make_owner(kept, owner, env.get('CRM_OWNER_INITIALS'))
                 save(store.private, PEOPLE, kept)
 
     # ---- Cookies nobody else can write
@@ -162,3 +174,14 @@ class Door:
                 p.update(by=by, role=role)
             save(self.store.private, PEOPLE, kept)
         return self.list()
+
+
+if __name__ == '__main__':  # python3 crm/engine/people.py EMAIL: makes that account an owner, for when no owner is left
+    from store import PRIVATE
+    if len(sys.argv) != 2 or '@' not in sys.argv[1]:
+        raise SystemExit('Give one email address.')
+    with locked(PRIVATE):
+        kept = load(PRIVATE, PEOPLE)
+        make_owner(kept, sys.argv[1].strip().lower())
+        save(PRIVATE, PEOPLE, kept)
+    print('That account is an owner now.')

@@ -24,6 +24,7 @@ firm that is about to open every minute, and a board that turned it away in the 
 | `engine/intake.py` | Checks everything a person adds, and the fields they make |
 | `engine/ask.py` | Ask: one Codex run for each question, its memory, and the checks on what it answers |
 | `engine/server.py` | The server and its calls |
+| `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it |
 | `engine/people.py` | Only when shared: who may use it, and signing them in |
 | `data/` | Written by the updater. **Public**: job postings only |
 | `private/` | Written by the app: what people add, uploaded files, conversations and memory. Not in git, only on this computer, so back it up |
@@ -48,7 +49,8 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 
 ## Shared
 
-One copy can serve several people, on a machine that is always on. Set these in its environment and start `server.py`:
+One copy can serve several people, on a machine that is always on. `MAINTAINING.md` says how to start it there, keep it
+running and hand it over. These settings go in `server.env`:
 
 | Name | What |
 | --- | --- |
@@ -73,5 +75,5 @@ on a disk that stays, with a backup. To move a CRM from a Mac to the server, mov
 
 `GET /api/data` gives `{records, queue, drops, activity, sources, checkedAt, openings}`. POST, JSON in and out:
 `/api/add {items, approve}` or `{message}`, `/api/decide {id, answer: approved|rejected, url?}`, `/api/undo {id}`,
-`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`), `/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`. `GET
-/api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. The three before the last are described in `ui/README.md`. Errors are `{error}`, in plain words.
+`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`), `/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`, `/api/mine {stars, views}` (one person's own, back as `mine` in the data). `GET
+/api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. Schema, Ask and People are described in `ui/README.md`. Errors are `{error}`, in plain words.

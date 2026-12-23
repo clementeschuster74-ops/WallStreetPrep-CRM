@@ -134,6 +134,14 @@ class Watching(Base):
             self.assertEqual(go(1)['changed'], 1)  # a minute later, and its page was opened again
         self.assertEqual((self.programs()[0]['values']['Status'], self.store.view()['drops'][0]['what']), ('Opened', 'opened'))
 
+    def test_a_new_season_is_one_new_choice(self):
+        with own_schema():
+            title = '2030 Investment Banking Summer Analyst'
+            self.assertIsNone(boards.program(title))
+            intake.alter({'list': 'Cycle', 'term': 'Summer 2030'})
+            self.assertEqual(boards.program(title), ('Summer 2030', 'Summer analyst'))
+            self.assertIn('2029', next(s for s in boards.sources() if s['id'] == 'jp-morgan-analysts')['search'])
+
     def test_one_program_with_two_offices_stays_open_until_both_close(self):
         two = [row(1), row(2, place='Chicago, IL', due='2027-01-20')]
         self.run_(T.format(1, 0), a=two)
@@ -739,6 +747,13 @@ class Shared(Base):
         self.assertEqual(self.call('/api/ask/memory', {'text': 'I cover energy'}, ed)[0], 200)
         kept = [json.loads(self.call('/api/ask', cookie=c)[2])['memory'] for c in (ed, self.owner)]
         self.assertEqual(([m['text'] for m in kept[0]], kept[1]), (['I cover energy'], []))
+
+    def test_each_person_has_their_own_stars_and_views(self):
+        self.call('/api/people', {'email': 'ed@prep.example', 'by': 'ED', 'role': 'adder'}, self.owner)
+        ed, mine = self.sign_in('ed@prep.example'), {'stars': ['PRG-0001'], 'views': {'program': [{'name': 'Mine', 'where': {}}]}}
+        self.assertEqual(self.call('/api/mine', mine, ed)[0], 200)
+        self.assertEqual(self.call('/api/mine', {'stars': 'all'}, ed)[0], 400)
+        self.assertEqual([json.loads(self.call('/api/data', cookie=who)[2])['mine'] for who in (ed, self.owner)], [mine, {'stars': [], 'views': {}}])
 
     def test_questions_have_a_daily_most_and_codex_gets_no_secrets(self):
         path = self.private.parent / 'codex'

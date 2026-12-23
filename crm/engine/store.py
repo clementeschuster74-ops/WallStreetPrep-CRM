@@ -24,9 +24,9 @@ from intake import Refused, TYPES, field_of, fold, name_of, title_of
 
 HERE = Path(__file__).resolve().parents[1]
 DATA, PRIVATE = HERE / 'data', HERE / 'private'
-PUBLIC, OWN, SOURCES, OPENINGS, FIELDS, ASK, PEOPLE = 'crm.json', 'own.json', 'sources.json', 'openings.json', 'schema.json', 'ask.json', 'people.json'
+PUBLIC, OWN, SOURCES, OPENINGS, FIELDS, ASK, PEOPLE, MINE = 'crm.json', 'own.json', 'sources.json', 'openings.json', 'schema.json', 'ask.json', 'people.json', 'mine.json'
 EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}, OPENINGS: [], PEOPLE: {'version': 1, 'people': []}, FIELDS: {'version': 1, 'changes': []},
-         ASK: {'version': 1, 'threads': [], 'memory': []}}
+         ASK: {'version': 1, 'threads': [], 'memory': []}, MINE: {}}
 
 
 def now():
@@ -131,7 +131,7 @@ def view(public, own, sources=None, openings=()):
 
 
 class Store:
-    who, ask = '', ASK  # with sign-in: the initials every change is signed with, and that person's own conversations
+    who, id, ask = '', 'me', ASK  # with sign-in: the initials every change is signed with, that person's ID, and that person's own conversations
 
     def __init__(self, data=DATA, private=PRIVATE, clock=now):
         self.shipped, self.private, self.clock = Path(data), Path(private), clock
@@ -139,7 +139,7 @@ class Store:
     def signed(self, person):
         """The same store, in one person's hands."""
         mine = copy.copy(self)
-        mine.who, mine.ask = person['by'], f'ask-{person["id"]}.json'
+        mine.who, mine.id, mine.ask = person['by'], person['id'], f'ask-{person["id"]}.json'
         return mine
 
     @property
@@ -160,6 +160,17 @@ class Store:
         """Changes whenever something the page shows has. When the boards were last read is not part of it."""
         files = [self.data / PUBLIC, self.data / OPENINGS, self.private / OWN, self.private / FIELDS]
         return digest(*((f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else '' for f in files))
+
+    # ---- What each person starred, and the views they saved
+    def mine(self):
+        return load(self.private, MINE).get(self.id, {'stars': [], 'views': {}})
+
+    def keep_mine(self, given):
+        stars, views = given.get('stars'), given.get('views')
+        if not isinstance(stars, list) or not all(isinstance(x, str) for x in stars) or not isinstance(views, dict) or not all(isinstance(v, list) for v in views.values()) or len(json.dumps(given)) > 200_000:
+            raise Refused('Your stars and views could not be saved.')
+        with locked(self.private):
+            save(self.private, MINE, {**load(self.private, MINE), self.id: {'stars': stars, 'views': views}})
 
     # ---- Fields
     def fields(self):

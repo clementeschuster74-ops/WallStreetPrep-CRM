@@ -179,8 +179,8 @@ def sources():
     for s in more:
         if s['id'] in have or s['provider'] not in feeds.ADAPTERS:
             raise ValueError(f'Bad entry in boards.json: {s["id"]}')
-    # A board that is searched for one summer is searched for the next one too.
-    wide = lambda s: {**s, 'search': list(dict.fromkeys([*feeds.terms(s), *(t.replace('2027', '2028') for t in feeds.terms(s))]))} if 'search' in s else s
+    # A search that names a year is made for the two summers that recruit now, whichever year the entry was written in.
+    wide = lambda s: {**s, 'search': list(dict.fromkeys(re.sub(r'20\d\d', y, t) for t in feeds.terms(s) for y in years('Summer')[-3:-1]))} if 'search' in s else s
     return [wide(s) for s in out + more if s.get('audience') != 'experienced' or 'mirror' in s]
 
 
@@ -312,7 +312,11 @@ CLASS_OF = re.compile(r'\bclass of\s*(20\d\d)\b', I)
 # "Technology" after "Summer Analyst" is the group a banker covers, and "Campus Recruiting" is only how a title starts.
 COVERED = re.compile(r'(\b(?:summer analyst|investment bank\w*|m&a)\b.*?)\b(?:technology|hospitality|healthcare it|data cent(?:er|re)s?)\b', I)
 WORDING = re.compile(r'\bcampus recruiting\b|\bemerging talent\b', I)
-SUMMERS, STARTS = ('2027', '2028', '2029'), ('2027', '2028')
+
+
+def years(kind):
+    """The years the Cycle choices have for "Summer", "Full-time" or "Spring". A new season is a new choice, nothing else."""
+    return sorted(c.split()[-1] for c in intake.SCHEMA['lists']['Cycle'] if re.fullmatch(rf'{kind} 20\d\d', c))
 
 
 def covering(title):
@@ -321,19 +325,19 @@ def covering(title):
 
 def nearly(title):
     """(cycle, program type) a title may stand for when program() is not sure. Only for a person to judge."""
-    years = set(re.findall(r'\b20\d\d\b', title))
-    if len(years) != 1 or not feeds.INVESTMENT_BANKING.search(title) or not re.search(r'\b(?:analyst|intern(?:ship)?)s?\b', title, I) or NOT_NEAR.search(title):
+    said = set(re.findall(r'\b20\d\d\b', title))
+    if len(said) != 1 or not feeds.INVESTMENT_BANKING.search(title) or not re.search(r'\b(?:analyst|intern(?:ship)?)s?\b', title, I) or NOT_NEAR.search(title):
         return None
-    summer, year = bool(SUMMER.search(title) or INTERN.search(title)), years.pop()
-    return (f'Summer {year}', 'Summer analyst') if summer and year in SUMMERS else (f'Full-time {year}', 'Full-time analyst') if not summer and year in STARTS else None
+    summer, year = bool(SUMMER.search(title) or INTERN.search(title)), said.pop()
+    return (f'Summer {year}', 'Summer analyst') if summer and year in years('Summer') else (f'Full-time {year}', 'Full-time analyst') if not summer and year in years('Full-time') else None
 
 
 def program(title, bank=True):
     """(cycle, program type) or None. A year is never guessed."""
-    years = set(re.findall(r'\b20\d\d\b', CLASS_OF.sub('', title)))
+    said = set(re.findall(r'\b20\d\d\b', CLASS_OF.sub('', title)))
     if INSIGHT.search(title):
         kind = 'Sophomore program' if re.search(r'sophomore', title, I) else 'Diversity program' if re.search(r'diversity', title, I) else 'Spring week or insight'
-        return ('Spring 2027' if years == {'2027'} and re.search(r'spring', title, I) else 'Early insight'), kind
+        return (f'Spring {min(said)}' if len(said) == 1 and said <= set(years('Spring')) and re.search(r'spring', title, I) else 'Early insight'), kind
     plain = covering(title)
     if not bank:
         plain = re.sub(r'\binvestment associate intern', 'intern', plain, flags=I)  # an undergraduate role at a fund
@@ -343,12 +347,12 @@ def program(title, bank=True):
     if not summer and not FULL_TIME.search(title):
         return None
     graduates = CLASS_OF.findall(title)
-    if not years and len(graduates) == 1:
-        years = {str(int(graduates[0]) - summer)}
-    year = years.pop() if len(years) == 1 else ''
+    if not said and len(graduates) == 1:
+        said = {str(int(graduates[0]) - summer)}
+    year = said.pop() if len(said) == 1 else ''
     if summer:
-        return (f'Summer {year}', 'Summer analyst') if year in SUMMERS else None
-    return (f'Full-time {year}', 'Full-time analyst') if year in STARTS else None
+        return (f'Summer {year}', 'Summer analyst') if year in years('Summer') else None
+    return (f'Full-time {year}', 'Full-time analyst') if year in years('Full-time') else None
 
 
 # ---- Where a posting is. The same rules as src/data/usLocations.ts, which also tells the UK apart. ----
