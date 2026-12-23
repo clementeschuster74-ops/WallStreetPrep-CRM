@@ -6,6 +6,8 @@ imported from ../../resume-builder/tracker_feeds.py and not changed. What is dif
 - It reads robots.txt first and keeps to it, for itself and for ClaudeBot, because Claude may be the one running it.
 - It waits between requests to one site: 1.2 seconds, or longer when the site asks.
 """
+import datetime as dt
+import html
 import json
 import re
 import sys
@@ -17,6 +19,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / 'resume-builder'))  # last, because that folder has a store.py too
+import intake  # noqa: E402
 import tracker_feeds as feeds  # noqa: E402
 
 AGENT = 'recruiting-watcher/1.0'
@@ -144,7 +147,13 @@ def asked_wait(error):
 class Client(feeds.Client):
     def __init__(self, sites, budget=BUDGET):
         super().__init__(time.monotonic() + budget)
-        self.sites = sites
+        self.sites, self.kept = sites, {}
+
+    def once(self, url):
+        """One answer that holds every posting is asked for once."""
+        if url not in self.kept:
+            self.kept[url] = self.json(url)
+        return self.kept[url]
 
     def raw(self, url, body=None, headers=None):
         self.sites.turn(url)
@@ -169,22 +178,116 @@ def sources():
     for s in more:
         if s['id'] in have or s['provider'] not in feeds.ADAPTERS:
             raise ValueError(f'Bad entry in boards.json: {s["id"]}')
-    return [s for s in out + more if s.get('audience') != 'experienced' or 'mirror' in s]
+    # A board that is searched for one summer is searched for the next one too.
+    wide = lambda s: {**s, 'search': list(dict.fromkeys([*feeds.terms(s), *(t.replace('2027', '2028') for t in feeds.terms(s))]))} if 'search' in s else s
+    return [wide(s) for s in out + more if s.get('audience') != 'experienced' or 'mirror' in s]
 
 
 def read(src, client):
-    return feeds.collect(src, client)
+    """feeds.collect, but the group a banker covers ("Hospitality") does not make a title another team's."""
+    found, hosts = {}, feeds.link_hosts(src)
+    for r in feeds.ADAPTERS[src['provider']](src, client):
+        if not feeds.wanted(src, covering(r['role'])):
+            continue
+        parts = urlsplit(r['url'])
+        if parts.scheme != 'https' or parts.netloc not in hosts or parts.username or len(r['url']) > 2000:
+            raise feeds.FeedError('The board sent an unexpected link.')
+        found[r['key']] = r
+    return list(found.values())
+
+
+def plain(markup):
+    """The words of a page or a description, one line for each block."""
+    x = html.unescape(str(markup or ''))
+    x = re.sub(r'<(script|style|noscript|svg)\b.*?</\1\s*>', ' ', x, flags=re.S | re.I)
+    x = re.sub(r'</?(?:p|div|li|ul|ol|br|h\d|tr|td|section|article|header|footer)\b[^>]*>', '\n', x, flags=re.I)
+    return re.sub(r'\s*\n\s*', '\n', re.sub(r'[^\S\n]+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', x)))).strip()
+
+
+def told(page):
+    """The description a page carries for search engines. Its validThrough is not used: many sites fill it in by themselves."""
+    for found in re.findall(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', page, re.S | re.I):
+        try:
+            data = json.loads(found)
+        except ValueError:
+            continue
+        for x in data if isinstance(data, list) else [data]:
+            if isinstance(x, dict) and x.get('@type') == 'JobPosting':
+                return plain(x.get('description'))
+    return ''
 
 
 def detail(src, url, client):
-    """{'due', 'place'} from a Workday posting's own page data. Its list has no deadlines and says only '2 Locations'."""
-    base = f'https://{src["host"]}/recruiting/{src["tenant"]}/{src["site"]}' if src['host'].endswith('myworkdaysite.com') else f'https://{src["host"]}/{src["site"]}'
-    if src['provider'] != 'workday' or not url.startswith(base + '/'):
-        return {}
-    info = client.json(f'https://{src["host"]}/wday/cxs/{src["tenant"]}/{src["site"]}{url[len(base):]}').get('jobPostingInfo') or {}
-    country = ((info.get('country') or {}).get('descriptor') or '')
-    places = [p for p in [info.get('location'), *(info.get('additionalLocations') or [])] if isinstance(p, str)]
-    return {'due': feeds.iso_day(info.get('endDate')), 'place': '; '.join(dict.fromkeys(places))[:300], 'country': country}
+    """{'text', 'due', 'place', 'country'} from a posting's own page. Lists leave out most deadlines."""
+    kind, ident = src['provider'], url.rstrip('/').rsplit('/', 1)[-1]
+    if kind == 'workday':
+        base = f'https://{src["host"]}/recruiting/{src["tenant"]}/{src["site"]}' if src['host'].endswith('myworkdaysite.com') else f'https://{src["host"]}/{src["site"]}'
+        info = client.json(f'https://{src["host"]}/wday/cxs/{src["tenant"]}/{src["site"]}{url[len(base):]}')['jobPostingInfo']
+        places = [p for p in [info.get('location'), *(info.get('additionalLocations') or [])] if isinstance(p, str)]
+        return {'text': plain(info.get('jobDescription')), 'due': feeds.iso_day(info.get('endDate')), 'place': '; '.join(dict.fromkeys(places))[:300], 'country': (info.get('country') or {}).get('descriptor') or ''}
+    if kind == 'greenhouse':
+        info = client.json(f'https://boards-api.greenhouse.io/v1/boards/{src["board"]}/jobs/{ident}')
+        return {'text': plain(info.get('content')), 'due': feeds.iso_day(info.get('application_deadline'))}
+    if kind == 'oracle':
+        info = client.json(f'https://{src["host"]}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22{ident}%22,siteNumber={src["site"]}')['items'][0]
+        return {'text': plain('\n'.join(v for k, v in info.items() if isinstance(v, str) and ('Str' in k or 'Description' in k))), 'due': last_day(info.get('ExternalPostedEndDate'))}
+    if kind == 'ashby':
+        jobs = client.once(f'https://api.ashbyhq.com/posting-api/job-board/{src["board"]}')['jobs']
+        return {'text': plain(next(j for j in jobs if j['id'] == ident).get('descriptionHtml'))}
+    page = client.text(url)
+    return {'text': told(page) + '\n' + plain(page)}
+
+
+def last_day(moment):
+    """The last full day to apply, from the moment a posting ends. Midnight at the start of Jan 15, in the US or the UK, is Jan 14."""
+    try:
+        return (dt.datetime.fromisoformat(moment).astimezone(dt.timezone.utc) - dt.timedelta(hours=12)).date().isoformat()
+    except (TypeError, ValueError):
+        return ''
+
+
+# ---- What a posting says about its deadline ----
+_MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?'
+_DAY = rf'(?P<day>{_MONTH} \d{{1,2}}(?!\d)(?:st|nd|rd|th)?(?:,? 20\d\d)?|\d{{1,2}}(?:st|nd|rd|th)? {_MONTH}(?:,? 20\d\d)?|\d{{1,2}}/\d{{1,2}}/20\d\d|20\d\d-\d\d-\d\d)'
+_SOME = r"(?:[\w’'()-]+ ){0,8}?"
+DEADLINE = re.compile(rf"\b(?:deadline|posting end date|clos(?:ing date|es?|ing)|(?:appl(?:y|ied|ications?)|submit(?:ted)?|submissions?) {_SOME}(?:by|before|until|no later than|due))\b(?P<gap>:?\s{{0,3}}|[^.\n]{{0,60}}?)\b{_DAY}", re.I)
+NOT_THAT = re.compile(r'\b(?:start|begin|graduat|commenc|interview|event|session|scholarship)\w*', re.I)
+FORM = re.compile(r'\bnot (?:a|an) (?:formal |official )?application\b', re.I)  # it takes no applications yet, and says so
+FORM_TITLE = re.compile(r'\b(?:interest form|expressions? of interest|register your interest)\b', re.I)
+
+
+def sentence(text, start, end):
+    """The page's own words around a match."""
+    a = max(text.rfind('\n', 0, start) + 1, text.rfind('. ', 0, start) + 1)
+    b = min(x for x in (text.find('\n', end), text.find('. ', end) + 1 or -1, len(text)) if x >= end)
+    return re.sub(r'\s+', ' ', text[a:b]).strip()[:300]
+
+
+def not_yet(title, text):
+    """The posting's own words, when it only collects interest."""
+    m = FORM.search(text)
+    return sentence(text, m.start(), m.end()) if m else title if FORM_TITLE.search(title) else ''
+
+
+def deadline(text, today):
+    """(day, the page's own words, sure). Not sure: it gives no year, it could be read two ways, or it gives several days."""
+    found = {}
+    for m in DEADLINE.finditer(text):
+        given = m['day'].replace('.', '')
+        value, wrong = intake.read_date(given)
+        if NOT_THAT.search(m['gap']) or value and not today <= value <= f'{int(today[:4]) + 1}{today[4:]}':
+            continue  # another date, or one that is over
+        if not value and 'year' in wrong:
+            value = min((v for y in (0, 1) if (v := intake.read_date(f'{given}, {int(today[:4]) + y}')[0]) >= today), default='')
+        elif not value:  # 1/3/2027 on a US board
+            value = feeds.us_day(given)
+        if value:
+            sure, words = not wrong, sentence(text, m.start(), m.end())
+            found[value] = (value, words, sure or found.get(value, ('', '', False))[2])
+    if not found:
+        return '', '', False
+    day, words, sure = found[min(found)]
+    return day, words, sure and len(found) == 1
 
 
 # ---- Which program a title is for. The rules of src/data/jobFeeds.ts, and COVERED for what they missed on 23 Dec 2026. ----
@@ -192,15 +295,29 @@ I = re.I
 INSIGHT = re.compile(r'\binsights? (?:days?|week|program(?:me)?|event|series|session)s?\b|\bearly insights?\b|\bdiscovery (?:days?|program(?:me)?|series)\b|\b(?:sophomore|freshman|first[- ]year)s? (?:program(?:me)?|insight|summit|series|day|leadership)\b|\bspring (?:insight|week|program(?:me)?)\b', I)
 OTHER = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|(?<!rising )senior|experienced|lateral|attorney|legal|counsel|recruit\w*|talent|consultant|operations|compliance|technology(?!,? (?:(?:&|and) )?media| investment banking)|software|engineer\w*|it|data|marketing|hr|hospitality|conference|graphic|facilities|accounting|controller|audit|business development|business transformation|continuous improvement|coordinator|public relations|design|client services|shadow|mba|phd)\b', I)
 NOT_BANKING = re.compile(r'\b(?:wealth|asset management|research|trading|strats?|quant\w*)\b', I)  # other teams at a bank, the work itself at a fund
+NOT_NEAR = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|senior|experienced|lateral|attorney|counsel|mba|phd|wealth|asset management|operations|software|engineer\w*|technology|audit|marketing|research|trading)\b', I)
 SUMMER = re.compile(r'\bsummer\b', I)
-FULL_TIME = re.compile(r'\bfull[- ]?time\b|\bnew analyst\b|\bgraduate (?:program(?:me)?|analyst)\b|\bcampus analyst\b|\bfinancial analyst\b.*\bclass of\b', I)
+FULL_TIME = re.compile(r'\bfull[- ]?time\b|\bnew analyst\b|\bclass of 20\d\d\b.*\banalyst\b|\bgraduate (?:program(?:me)?|analyst)\b|\bcampus analyst\b|\bfinancial analyst\b.*\bclass of\b', I)
 INTERN = re.compile(r'\bintern(?:ship)?s?\b', I)
 OFF_CYCLE = re.compile(r'off[- ]?cycle|seasonal|placement|long[- ]term|year[- ]round|\d+\s*[-–]?\s*months?|\bq[1-4]\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b', I)
 CLASS_OF = re.compile(r'\bclass of\s*(20\d\d)\b', I)
 # "Technology" after "Summer Analyst" is the group a banker covers, and "Campus Recruiting" is only how a title starts.
-COVERED = re.compile(r'(\b(?:summer analyst|investment bank\w*|m&a)\b.*?)\btechnology\b', I)
+COVERED = re.compile(r'(\b(?:summer analyst|investment bank\w*|m&a)\b.*?)\b(?:technology|hospitality|healthcare it|data cent(?:er|re)s?)\b', I)
 WORDING = re.compile(r'\bcampus recruiting\b|\bemerging talent\b', I)
 SUMMERS, STARTS = ('2027', '2028', '2029'), ('2027', '2028')
+
+
+def covering(title):
+    return COVERED.sub(r'\1', WORDING.sub('', title))
+
+
+def nearly(title):
+    """(cycle, program type) a title may stand for when program() is not sure. Only for a person to judge."""
+    years = set(re.findall(r'\b20\d\d\b', title))
+    if len(years) != 1 or not feeds.INVESTMENT_BANKING.search(title) or not re.search(r'\b(?:analyst|intern(?:ship)?)s?\b', title, I) or NOT_NEAR.search(title):
+        return None
+    summer, year = bool(SUMMER.search(title) or INTERN.search(title)), years.pop()
+    return (f'Summer {year}', 'Summer analyst') if summer and year in SUMMERS else (f'Full-time {year}', 'Full-time analyst') if not summer and year in STARTS else None
 
 
 def program(title, bank=True):
@@ -209,7 +326,7 @@ def program(title, bank=True):
     if INSIGHT.search(title):
         kind = 'Sophomore program' if re.search(r'sophomore', title, I) else 'Diversity program' if re.search(r'diversity', title, I) else 'Spring week or insight'
         return ('Spring 2027' if years == {'2027'} and re.search(r'spring', title, I) else 'Early insight'), kind
-    plain = COVERED.sub(r'\1', WORDING.sub('', title))
+    plain = covering(title)
     if not bank:
         plain = re.sub(r'\binvestment associate intern', 'intern', plain, flags=I)  # an undergraduate role at a fund
     if OTHER.search(plain) or bank and NOT_BANKING.search(plain):

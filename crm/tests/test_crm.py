@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import ask  # noqa: E402
@@ -130,6 +131,78 @@ class Watching(Base):
         x = self.store.view()['activity'][0]
         self.assertEqual((x['field'], x['old'], x['value'], x['by']), ('Deadline', '2027-01-10', '2027-01-20', 'watcher'))
 
+    def test_a_deadline_without_a_year_waits_and_a_form_is_not_open(self):
+        page, words = self.page, 'Apply by January 23rd to be considered.'
+        self.run_(T.format(1, 0), a=[row(1), row(2, 'Interested in our 2028 Summer Analyst Program?')])
+        self.run_(T.format(2, 0), a=[row(1, **{**page, 'maybe': ['2027-01-23', words]}), row(2, 'Interested in our 2028 Summer Analyst Program?', **{**page, 'form': 'This is not a formal application.'})])
+        v = self.store.view()
+        self.assertEqual([(q['column'], q['new'], q['quote'], q['record']) for q in v['queue']], [('Deadline', '2027-01-23', words, 'PRG-0001')])
+        self.assertEqual([(x['value'], x['quote']) for x in v['activity'] if x['field'] == 'Status'], [('Expected', 'This is not a formal application.')])
+        self.store.decide(v['queue'][0]['id'], 'approved')
+        self.run_(T.format(3, 0), a=[row(1), row(2, 'Interested in our 2028 Summer Analyst Program?', **page)])
+        v = self.store.view()
+        self.assertEqual((v['queue'], [p['values']['Status'] for p in self.programs()], v['drops'][0]['what']), ([], ['Opened', 'Opened'], 'opened'))
+        self.run_(T.format(4, 0), a=[row(1, due='2027-01-20', **page), row(2, 'Interested in our 2028 Summer Analyst Program?')])  # the posting now gives the year: another day than the person's is asked about
+        self.assertEqual([(q['old'], q['new']) for q in self.store.view()['queue']], [('2027-01-23', '2027-01-20')])
+
+    page = dict(page=True, words='', ends=False, maybe=[], form='')
+
+    def deadline(self):
+        return self.programs()[0]['values'].get('Deadline', '')
+
+    def test_a_deadline_passes_even_when_the_board_cannot_be_read(self):
+        self.run_(T.format(1, 0), a=[row(1, due='2027-01-10')])
+        self.run_(T.format(11, 0), a='showed a bot check')
+        self.assertEqual(self.programs()[0]['values']['Status'], 'Closed')
+
+    def test_a_deadline_goes_with_its_posting_or_when_the_page_drops_it(self):
+        two = row(2, place='Chicago, IL')
+        self.run_(T.format(1, 0), a=[row(1, due='2027-01-20'), two])
+        for hour in (3, 6):
+            self.run_(T.format(1, hour), a=[two])
+        self.assertEqual((self.deadline(), self.programs()[0]['values']['Status']), ('', 'Opened'))
+        self.run_(T.format(2, 0), a=[dict(two, due='2027-01-25', **self.page)])
+        self.run_(T.format(2, 6), a=[two])  # the list alone says nothing about it
+        self.assertEqual(self.deadline(), '2027-01-25')
+        self.run_(T.format(3, 0), a=[dict(two, **self.page)])
+        self.assertEqual((self.deadline(), self.store.view()['activity'][0]['why']), ('', 'The posting gives no deadline any more.'))
+
+    def test_two_boards_with_two_deadlines_settle_on_the_earlier(self):
+        self.run_(T.format(1, 0), sources=(A, B), a=[row(1, due='2027-01-20')], b=[row(1, due='2027-01-18')])
+        n = len(self.store.view()['activity'])
+        self.run_(T.format(1, 6), sources=(A, B), a=[row(1, due='2027-01-20')], b=[row(1, due='2027-01-18')])
+        self.run_(T.format(1, 12), a=[row(1, due='2027-01-20')])
+        self.assertEqual((self.deadline(), len(self.store.view()['activity'])), ('2027-01-18', n))
+
+    def test_a_link_used_again_for_the_next_year_is_another_program(self):
+        self.run_(T.format(1, 0), a=[row(1)])
+        self.run_(T.format(2, 0), a=[row(1, '2029 Investment Banking Summer Analyst', cycle='Summer 2029')])
+        self.assertEqual([(p['values']['Cycle'], p['values']['Status']) for p in self.programs()], [('Summer 2028', 'Closed'), ('Summer 2029', 'Opened')])
+        self.run_(T.format(3, 0), a=[row(1, '2029 Investment Banking Summer Analyst, New York', cycle='Summer 2029')])
+        self.assertEqual([p['values']['Program name'] for p in self.programs()][1:], ['2029 Investment Banking Summer Analyst, New York'])
+
+    def test_a_near_miss_waits_for_a_person(self):
+        self.run_(T.format(1, 0), a=[row(1, '2028 M&A Seasonal Analyst Team', near=True)])
+        self.assertEqual((self.programs(), len(self.store.view()['queue'])), ([], 1))
+
+    def test_a_page_that_will_not_open_is_asked_again_and_ends_the_asking(self):
+        asked, answers = [], [boards.Blocked('no'), {'text': 'The application deadline is January 9, 2027.'}]
+        found = [dict(role=f'2028 Summer Analyst {n}', url=f'https://pell.example/{n}', location='New York, NY', posted='', deadline='') for n in (1, 2)]
+
+        def detail(src, url, client):
+            asked.append(url)
+            if isinstance(answers[0], Exception):
+                raise answers.pop(0)
+            return answers[0]
+        with mock.patch.object(boards, 'read', lambda src, client: found), mock.patch.object(boards, 'detail', detail):
+            seen = {}
+            rows, _ = watch.read(A, seen, None, T.format(1, 0))
+            self.assertEqual((len(asked), seen['unread'], [r.get('page') for r in rows]), (1, 2, [None, None]))
+            rows, _ = watch.read(A, seen, None, T.format(1, 3))
+            self.assertEqual((seen['unread'], [r['due'] for r in rows]), (0, ['2027-01-09'] * 2))
+            watch.read(A, seen, None, T.format(1, 6))
+            self.assertEqual(len(asked), 3)  # once a day is enough
+
     def test_no_country_means_a_person_decides_and_abroad_is_left_out(self):
         self.run_(T.format(1, 0), a=[row(1, region='', place=''), row(2, 'London 2028 Summer Analyst', region='abroad')])
         v = self.store.view()
@@ -161,9 +234,12 @@ class Rules(unittest.TestCase):
             'Campus Recruiting – 2028 Investment Banking Summer Analyst – Chicago, IL': 'Summer 2028', '2027 Technology Intern': None, '2028 Technology Summer Analyst': None,
             '2027 Investment Banking Summer Associate Program': None, 'July 2027 - M&A Internship - Generalist team': None, 'Investment Banking Summer Analyst': None,
             '2028 IB Summer Analyst (for class of 2029)': 'Summer 2028', '2027 Full Time Analyst - Governance': 'Full-time 2027', 'Sophomore Insight Series': 'Early insight',
+            'Class of 2027 - Financial Sponsors Group, Investment Banking - Analyst': 'Full-time 2027', '2028 Investment Banking Summer Analyst - Gaming, Lodging & Hospitality': 'Summer 2028', '2028 Investment Banking Summer Analyst, Healthcare IT': 'Summer 2028',
         }.items():
             got = boards.program(title)
             self.assertEqual(got and got[0], want, title)
+        self.assertEqual(boards.nearly('2028 Analyst Program, M&A'), ('Full-time 2028', 'Full-time analyst'))
+        self.assertIsNone(boards.nearly('2028 Investment Banking Summer Associate'))
         self.assertIsNone(boards.program('2028 Quantitative Research Summer Intern'))
         self.assertEqual(boards.program('2028 Research Summer Intern', bank=False)[0], 'Summer 2028')
 
@@ -171,6 +247,20 @@ class Rules(unittest.TestCase):
         for place, title, want in [('New York, NY', '', 'US'), ('Toronto, ON', '', 'abroad'), ('', '2028 Summer Analyst Program – Toronto', 'abroad'), ('London, UK; New York, NY', '', 'US'), ('London, United Kingdom', '', 'UK'),
                                    ('Frankfurt, DE', '', 'abroad'), ('2 Locations', '2028 Summer Analyst', ''), ('Dublin, CA', '', 'US')]:
             self.assertEqual(boards.where(place, title)[0], want, (place, title))
+
+    def test_deadlines_in_a_posting(self):
+        for text, want in {
+            'The application deadline for this role is December 28, 2026 at 9AM EST. More.': ('2026-12-28', True), 'Apply by January 3rd to be considered for this opportunity.': ('2027-01-03', False),
+            'Posting End Date: \n24 Jan 2027': ('2027-01-24', True), 'Application Deadline:\n01/03/2027\nAddress': ('2027-01-03', False), 'Applications will be accepted until 15 January 2027.': ('2027-01-15', True),
+            'Apply by January 5, 2027 for New York. Apply by January 9, 2027 for Chicago.': ('2027-01-05', False), 'Ability to meet deadlines. The program starts June 7, 2027.': ('', False), 'Apply before the program begins June 7, 2027.': ('', False),
+            'Applicants graduating by May 2028 may apply.': ('', False), 'The deadline was December 1, 2026.': ('', False), 'Programs will close once positions are filled.': ('', False),
+        }.items():
+            day, words, sure = boards.deadline(text, '2026-12-23')
+            self.assertEqual((day, sure), want, text)
+            self.assertTrue(not day or words.replace(' ', '') in text.replace('\n', '').replace(' ', ''))
+        self.assertEqual([boards.last_day(x) for x in ('2027-01-15T05:00:00+00:00', '2027-01-01T06:00:00+00:00', '2027-01-16T04:59:00+00:00', '2027-01-15T23:59:00+00:00', None)], ['2027-01-14', '2026-12-31', '2027-01-15', '2027-01-15', ''])
+        self.assertEqual(boards.not_yet('2028 Internship', 'Hello. Submitting your information is not a formal application, so wait. Bye.'), 'Submitting your information is not a formal application, so wait.')
+        self.assertEqual(boards.told('<script type="application/ld+json">{"@type": "JobPosting", "validThrough": "2027-05-26", "description": "&lt;p&gt;Apply&lt;/p&gt;now"}</script>'), 'Apply\nnow')
 
     def test_one_wording_for_a_place(self):
         for given, want in {
@@ -241,6 +331,22 @@ class People(Base):
         self.at = T.format(3, 1)
         self.store.decide(q['id'], 'approved')
         self.assertEqual((self.programs()[0]['values']['Deadline'], self.store.view()['queue']), ('2027-02-05', []))
+
+    def test_what_a_person_added_first_wins_and_the_board_is_asked_about(self):
+        new = self.item('program', {'Firm': 'Pell River', 'Program name': '2028 Restructuring Summer Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened', 'Deadline': '2027-01-31'}, source='https://pell.example/dates')
+        self.store.add([new], approve=True)
+        find = lambda: next(p for p in self.programs() if 'Restructuring' in p['values']['Program name'])['values']
+        self.run_(T.format(3, 0), a=[row(1), row(2, '2028 Restructuring Summer Analyst', due='2027-01-10')])
+        self.assertEqual((find()['Deadline'], [(q['old'], q['new']) for q in self.store.view()['queue']]), ('2027-01-31', [('2027-01-31', '2027-01-10')]))
+        self.run_(T.format(4, 0), a=[row(1), row(2, '2028 Restructuring Summer Analyst', due='2027-01-12')])
+        q, = self.store.view()['queue']
+        self.assertEqual(q['new'], '2027-01-12')
+        self.at = T.format(4, 1)
+        self.store.decide(q['id'], 'rejected')
+        self.assertEqual((find()['Deadline'], self.store.view()['queue']), ('2027-01-31', []))
+        for hour in (3, 6):
+            self.run_(T.format(5, hour), a=[row(1)])
+        self.assertEqual(find()['Status'], 'Closed')  # that part follows the board
 
     def test_undoing_an_approved_find_asks_again(self):
         watch.leads([dict(firm='Pell River', title='2028 Restructuring Summer Analyst', place='New York, NY', link='https://pell.example/jobs/7')], self.data, self.at)

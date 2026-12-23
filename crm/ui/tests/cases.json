@@ -40,5 +40,10 @@
 ["firm","Website domain","evergreen",null,"web address"],
 ["firm","HQ","New York","New York",""],
 ["school","Term system","semesters","Semester",""],
+["question","Question","If I ask Goldman Sachs for a fee, who pays?","If I ask Goldman Sachs for a fee, who pays?",""],
+["question","Question","Why did Dr Pepper merge with Keurig?","Why did Dr Pepper merge with Keurig?",""],
+["question","Question","A company sells 100-200-3000 units a year. What is its margin?","A company sells 100-200-3000 units a year. What is its margin?",""],
+["question","Question","Ask for Jordan Smith at the desk",null,"person"],
+["question","Question","Why did Dr Smith resign?",null,"person"],
 ["club","Placed at","x",null,"cannot"]
 ]}

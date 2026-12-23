@@ -5,8 +5,8 @@
     python3 -B crm/engine/watch.py --leads FILE   puts programs found by search in the review queue
 
 What saves by itself: a program the firm's own board lists, its deadline, its places, and that it closed. Each change
-keeps its link, the old value and an undo. What waits for a person: anything found by search, and any posting whose
-board does not say where it is.
+keeps its link, the old value and an undo. What waits for a person: anything found by search, any posting whose board
+does not say where it is, and any deadline the posting gives without a year or gives in two ways.
 
 Closed needs the posting to be missing from a board that was read in full, twice, at least 20 minutes apart. A board
 that suddenly lists nothing has to do so three times. A board that cannot be read changes nothing at all.
@@ -76,26 +76,36 @@ def read(src, seen, sites, at):
         return None, f'answered with error {e.code}'
     except Exception as e:  # one odd board never stops the others
         return None, str(e) if isinstance(e, boards.feeds.FeedError) else f'could not be read ({type(e).__name__})'
-    rows, looked, today = [], seen.setdefault('looked', {}), at[:10]
+    rows, looked, today, shut, unread = [], seen.setdefault('looked', {}), at[:10], False, 0
     for r in found:
         program = boards.program(r['role'], src.get('type') in (None, *KINDS.values()))
-        if not program:
+        near = not program and src.get('type') in (None, *KINDS.values()) and boards.nearly(r['role'])
+        if not program and not near:
             continue
-        due, place = r['deadline'], r['location']
-        if src['provider'] == 'workday' and looked.get(r['url']) != today:
+        program, near = program or near, bool(near)
+        due, place, page = r['deadline'], r['location'], {}
+        if boards.where(place, r['role'])[0] == 'abroad':
+            continue
+        if looked.get(r['url']) != today and not shut:
             try:
                 more = boards.detail(src, r['url'], client)
-                due, place = more.get('due') or due, more.get('place') or place
+                place = more.get('place') or place
                 if boards.where(place, r['role'])[0] == '' and more.get('country'):
                     place = f'{place}, {more["country"]}'.strip(', ')
+                day, words, sure = boards.deadline(more['text'], today)
+                due = min(filter(None, [more.get('due') or due, sure and day]), default='')  # when a page gives two, the earlier is safe
+                page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']))
                 looked[r['url']] = today
-            except Exception:  # the list alone is enough; the page is asked again next time
+            except (boards.Blocked, boards.HTTPError):  # the site has had enough: the rest are asked for on a later run
+                shut = True
+            except Exception:  # one odd page; the list still counts
                 pass
+        unread += looked.get(r['url']) != today
         region, places = boards.where(place, r['role'])
-        rows.append(dict(title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due))
+        rows.append(dict(title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **page))
     links = {r['link'] for r in rows}
     seen['looked'] = {k: v for k, v in looked.items() if k in links}
-    seen['listed'] = len(found)
+    seen.update(listed=len(found), unread=unread)
     return rows, ''
 
 
@@ -109,10 +119,10 @@ class Book:
         self.firm = {r['values']['Firm']: r['id'] for r in public['records'] if r['type'] == 'firm'}
         self.count = {'new': 0, 'changed': 0, 'closed': 0, 'review': 0}
 
-    def note(self, r, field, old, value, source, why='', drop=''):
+    def note(self, r, field, old, value, source, why='', drop='', quote=''):
         v = r['values']
         self.public['activity'].append(dict(id=digest(r['id'], field, value, self.at), at=self.at, by='watcher', record=r['id'], label=f'{v["Firm"]}, {v["Program name"]}', field=field, old=old, value=value,
-                                            source=source, quote='', **({'why': why} if why else {}), **({'drop': drop} if drop else {})))
+                                            source=source, quote=quote, **({'why': why} if why else {}), **({'drop': drop} if drop else {})))
 
     def place(self, firm, row, src):
         """(program, posting) this row belongs to. Either may be None."""
@@ -120,7 +130,9 @@ class Book:
         for r in own:
             for p in r['postings']:
                 if p['link'] == row['link']:
-                    return r, p
+                    if r['values']['Cycle'] == row['cycle']:
+                        return r, p
+                    p.update(closed=p.get('closed') or self.today, src=[])  # the firm put next year's program behind the same link
         r = next((r for r in own if r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(row['title'])), None)
         # The same posting on the firm's other board has another link, and may word its place differently.
         twin = r and next((p for p in r['postings'] if src not in p['src'] and not p.get('closed') and boards.feeds.same_place(p['place'], row['place'])), None)
@@ -134,9 +146,9 @@ class Book:
                 continue
             r, p = self.place(firm, row, sid)
             over = row['due'] and row['due'] < self.today
-            if not r and (over or not row['region']):
+            if not r and (over or not row['region'] or row.get('near')):
                 if not over:
-                    self.ask(src, row, 'The board does not say which country this is in.')
+                    self.ask(src, row, 'The title does not say for certain that this is a program for students.' if row.get('near') else 'The board does not say which country this is in.')
                 continue
             if not r:
                 r = dict(id=next_id('program', self.public['records']), type='program', postings=[], values={'Firm': firm, 'Program name': row['title'], 'Cycle': row['cycle'], 'Region': row['region'], 'Program type': row['kind']})
@@ -149,9 +161,21 @@ class Book:
             p['src'] = sorted({*p['src'], sid})
             for k in ('missing', 'closed'):
                 p.pop(k, None)
-            for k in ('place', 'opened', 'due'):
+            for k in ('place', 'opened'):
                 if row[k]:
                     p[k] = row[k] if k != 'opened' or not p[k] else min(p[k], row[k])
+            if sid == p['src'][0]:
+                p['title'] = row['title']
+            # What the posting's own page says goes before the list, and a deadline the page dropped is dropped. Of two boards, the earlier day counts.
+            if row.get('page') or row['due'] and not p.get('read'):
+                p['dues'] = {k: v for k, v in {**p.get('dues', {}), sid: row['due']}.items() if v and k in p['src']}
+                was, p['due'] = p['due'], min(p['dues'].values(), default='')
+                if row.get('page'):  # `maybe` is a deadline for a person to confirm, `form` says it takes no applications yet
+                    p.update(read=p.get('read') or self.today, maybe=row['maybe'], form=row['form'])
+                    if p['due'] == row['due']:
+                        p.update(words=row['words'], ends=row['ends'])
+                elif p['due'] != was:
+                    p.update(words='', ends=False)
             seen.add(id(p))
         if not empty:
             for r in self.programs:
@@ -162,31 +186,40 @@ class Book:
                         elif seconds(self.at) - seconds(p['missing']) >= AGAIN:
                             p['src'].remove(sid)
                             p.pop('missing')
+                            p.get('dues', {}).pop(sid, None)
+                            p['due'] = min(p['dues'].values()) if p.get('dues') else p['due']
                             if not p['src']:
                                 p['closed'] = self.today
+
+    def settle_all(self):
+        """Once every board is in, and also when none could be read: a deadline passes all the same."""
         for r in self.programs:
-            if r['values']['Firm'] == firm:
-                self.settle(r)
+            self.settle(r)
 
     def settle(self, r):
         """A program's own values, worked out from its postings."""
         up = [p for p in r['postings'] if not p.get('closed') and not (p['due'] and p['due'] < self.today)]
         best = min(up, key=lambda p: (p['due'] or '9999', p['link'])) if up else None
         last = max(r['postings'], key=lambda p: (p.get('closed', ''), p['due']))
-        want = {'Status': 'Opened' if up else 'Closed'}
+        form = up and all(p.get('form') for p in up) and up[0]['form']
+        want = {'Status': 'Expected' if form else 'Opened' if up else 'Closed'}
         if up:
             want.update({'Application link': best['link'], 'Deadline': best['due'], 'Location': '; '.join(dict.fromkeys(x for p in up for x in p['place'].split('; ') if x))[:300], 'Opened on': min((p['opened'] for p in up if p['opened']), default='')})
         old, fresh = dict(r['values']), 'new' in r
         drop = r.pop('new', '')
+        if len(up) == 1 and fold(up[0].get('title', '')) not in ('', fold(old['Program name'])):
+            want['Program name'] = up[0]['title']
         # The link and dates it had stay as they are while one of its offices still has them.
         if up and old.get('Application link') in [p['link'] for p in up]:
             want.pop('Application link')
         if old.get('Opened on'):
             want.pop('Opened on', '')
         for field, value in want.items():
-            if not value or old.get(field, '') == value:
+            if old.get(field, '') == value or not value and field != 'Deadline':
                 continue
             r['values'][field] = value
+            if not value:
+                del r['values'][field]
             if fresh:
                 continue
             source = (best or last)['link']
@@ -195,8 +228,13 @@ class Book:
                 self.note(r, field, old['Status'], value, source, f'Applications closed on {last["due"]}.' if not last.get('closed') else 'The firm’s job board no longer lists it.', 'closed')
             else:
                 self.count['changed'] += 1
-                said = 'The firm’s job board lists it again.' if field == 'Status' else ''
-                self.note(r, field, old.get(field, ''), value, source, said, {'Status': 'opened again', 'Deadline': 'changed its deadline' if old.get('Deadline') else ''}.get(field, ''))
+                said = 'The posting takes no applications yet.' if value == 'Expected' else 'The firm’s job board lists it again.' if field == 'Status' and old['Status'] == 'Closed' else 'It takes applications now.' if field == 'Status' else ''
+                if field == 'Deadline' and not value:
+                    said = 'The posting gives no deadline any more.'
+                elif field == 'Deadline' and best.get('ends'):  # some firms' last day is the day before this one
+                    said = 'The day the firm’s board takes the posting down. Apply before it.'
+                quote = form if value == 'Expected' else best.get('words', '') if field == 'Deadline' and value else ''
+                self.note(r, field, old.get(field, ''), value, source, said, {'Status': '' if form else 'opened again' if old.get('Status') == 'Closed' else 'opened', 'Deadline': 'changed its deadline' if old.get('Deadline') and value else ''}.get(field, ''), quote)
         if fresh:
             self.count['new'] += 1
             self.note(r, '', '', r['values']['Program name'], r['values'].get('Application link') or last['link'], drop=drop)
@@ -216,7 +254,18 @@ class Book:
     def tidy(self):
         """A question the boards have since answered needs no person."""
         links = {p['link'] for r in self.programs for p in r['postings']}
-        self.public['queue'] = [q for q in self.public['queue'] if q['url'] not in links and not (q['row'].get('Deadline') and q['row']['Deadline'] < self.today)]
+        known, kept = {q['id']: q for q in self.public['queue']}, [q for q in self.public['queue'] if q['kind'] == 'new' and q['url'] not in links and not (q['row'].get('Deadline') and q['row']['Deadline'] < self.today)]
+        for r in self.programs:
+            maybe = [(p['maybe'], p['link']) for p in r['postings'] if p.get('maybe') and not p.get('closed') and p['maybe'][0] >= self.today]
+            if r['values'].get('Deadline') or r['values']['Status'] == 'Closed' or not maybe:
+                continue
+            (day, words), link = min(maybe)
+            id_ = digest('deadline', r['id'], day)
+            if id_ not in known:
+                self.count['review'] += 1
+            kept.append(known.get(id_) or dict(id=id_, kind='change', type='program', record=r['id'], label=f'{r["values"]["Firm"]}, {r["values"]["Program name"]}', column='Deadline', old='', new=day, row={}, url=link, quote=words,
+                                               why='The posting gives a day, but not one clear date. This is the next one it can mean.', how='job board', by='watcher', state='open', found=self.at))
+        self.public['queue'] = kept
 
 
 # ---- One run ----
@@ -257,6 +306,7 @@ def _run(sources, reader, data, at, every, clock):
         book.take(src, rows, first=not st.get('read'), empty=0 < st['empty'] < EMPTY_READS)
         good += 1
         st.update(read=at, problem='', fails=0, next=0)
+    book.settle_all()
     book.tidy()
     if json.dumps(public, ensure_ascii=False) != before:
         save(data, PUBLIC, public)

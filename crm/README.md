@@ -33,7 +33,8 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 
 - This repository is public. Workbooks, internal records and reviews, and anything people add stay out of git.
 - Saves by itself: what a firm's own board says. Waits for a person: anything found by search, any posting with no
-  country, and any answer that clashes with one a person gave. Every change keeps its link, old value and an undo.
+  country, a deadline the posting gives without a year or in two ways, a title that may not be a program, and any answer
+  that clashes with one a person gave. A blank deadline says whether the posting gave none or could not be opened yet. Every change keeps its link, old value and an undo.
 - A person's answer always wins over the updater's.
 - robots.txt is followed, for this program and for ClaudeBot. A bot check is a no: the board is left alone for 3 hours,
   doubling to 2 days, and never worked around. The program says what it is and never poses as a browser.

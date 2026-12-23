@@ -139,11 +139,13 @@ def person(text):
     """Why a text may not be saved: it holds a way to reach someone, or names them."""
     if re.search(r'[\w.+-]+@[\w-]+\.\w+', text, A):
         return 'Take out the email address. Contact details are never saved.'
-    if re.search(r'(?:\+\d{1,3}[ .-]?)?\(?\b\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}', text, A):
+    if re.search(r'(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}', text, A):
         return 'Take out the phone number. Contact details are never saved.'
     if re.search(r'linkedin\.com/in/', text, re.I):
         return 'Take out the profile link. People are never saved.'
-    if re.search(r'\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+', text, A) or re.search(r'\b(?:[Cc]ontact|[Aa]sk for|[Aa]sk|[Ss]peak to|[Tt]alk to|[Ee]mail|[Rr]each out to|[Pp]resident|[Cc]aptain|[Rr]ecruiter)(?: is)?:? [A-Z][a-z]+ [A-Z][a-z]+\b', text, A):
+    for known in SCHEMA['notPeople']:  # firms and brands that read like a name
+        text = text.replace(known, 'it')
+    if re.search(r'\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+', text, A) or re.search(r'\b(?:[Cc]ontact|[Aa]sk for|[Ss]peak to|[Tt]alk to|[Ee]mail|[Rr]each out to|[Pp]resident|[Cc]aptain|[Rr]ecruiter)(?: is)?:? [A-Z][a-z]+ [A-Z][a-z]+\b', text, A):
         return 'This looks like it names a person. Take the name out.'
     return ''
 

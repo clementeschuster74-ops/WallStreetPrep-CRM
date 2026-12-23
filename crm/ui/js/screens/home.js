@@ -5,8 +5,6 @@
   /* The day the firm opened it. The day it was saved here only counts when the check saw it open. */
   const opened = r => r.values['Opened on'] || (D.drops.find(d => d.record === r.id)?.at && Kit.dayOf(D.drops.find(d => d.record === r.id).at)) || '';
   const drops = days => programs().filter(r => isOpen(r) && opened(r) >= Kit.plus(Kit.today(), -days) && opened(r) <= Kit.today()).sort((a, b) => opened(a) < opened(b) ? 1 : -1);
-  /* A firm that gives no deadline is not the same as a posting nobody has read yet. The updater marks each one it reads. */
-  const none = l => l.every(r => r.postings?.length && r.postings.every(p => p.closed || p.read)) ? 'No deadline given' : 'Deadline not known yet';
   const Count = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][n] || String(n);
   function headline() {
     const o = drops(7).length, soon = programs().filter(r => isOpen(r) && left(r) !== null && left(r) >= 0 && left(r) <= 7).length;
@@ -16,9 +14,9 @@
   /* The season: a row for each firm and closing day, from the day it opened to the day it closes. Many firms never say when
      they close. Those come after, one row for each firm, with a bar that runs on without an end. */
   function lanes(start, end) {
-    const m = new Map(), put = (key, r, off) => m.has(key) ? m.get(key).l.push(r) : m.set(key, { key, l: [r], off, sort: off || '9' });
+    const m = new Map(), put = (key, r, off) => m.has(key) ? m.get(key).l.push(r) : m.set(key, { key, l: [r], off, sort: off || '9' }), asked = r => App.waiting().find(q => q.record === r.id && q.column === 'Deadline')?.new;
     for (const r of programs().filter(isOpen)) if (!r.values.Deadline) put(r.values.Firm, r, ''); else if (left(r) >= 0) put(r.values.Firm + '|' + r.values.Deadline, r, r.values.Deadline);
-    const rows = [...m.values()].map(x => { const l = x.l.sort((a, b) => opened(a) < opened(b) ? 1 : -1); return { ...x, l, r: l[0], firm: l[0].values.Firm, on: x.off ? opened(l.at(-1)) : opened(l[0]) } });
+    const rows = [...m.values()].map(x => { const l = x.l.sort((a, b) => opened(a) < opened(b) ? 1 : -1); const maybe = x.off ? '' : l.map(asked).filter(Boolean).sort()[0] || ''; return { ...x, sort: maybe || x.sort, maybe, unread: l.some(App.unread), l, r: l[0], firm: l[0].values.Firm, on: x.off ? opened(l.at(-1)) : opened(l[0]) } });
     for (const o of D.openings) if (o.on >= Kit.today() && o.on < end) rows.push({ key: 'o-' + o.firm, l: [], r: App.rec(o.record), firm: o.firm, on: o.on, off: '', will: true, sort: o.on });
     const starred = x => x.l.some(r => S.stars.includes(r.id));
     return rows.sort((a, b) => starred(b) - starred(a) || (a.sort !== b.sort ? a.sort < b.sort ? -1 : 1 : a.on < b.on ? 1 : -1));
@@ -28,9 +26,9 @@
     const rows = lanes(start, end), shown = rows.slice(0, S.allSeason ? 200 : 14), weeks = Array.from({ length: WEEKS }, (_, i) => Kit.plus(start, i * 7)), name = r => R.titleOf(r).replace(/^\d{4} /, '');
     return html`<section class="season tile" aria-labelledby="seasonh"><header><h2 id="seasonh">What closes next</h2><p class="key">${shown.some(x => x.off && Kit.between(Kit.today(), x.off) <= 7) ? html`<span><i class="k hot"></i>Closes within a week</span>` : ''}<span><i class="k"></i>Open</span>${shown.some(x => x.will) ? html`<span><i class="k will"></i>Opens on an announced day</span>` : ''}</p></header>
       <div class="lanes" style="--today:${at(Kit.today())}%"><div class="axis" aria-hidden="true"><span></span><div>${weeks.map((w, i) => html`<i style="left:${at(w)}%">${i === 1 ? 'Today' : Kit.day(w)}</i>`)}</div></div>
-      <ul data-fit>${shown.map(({ key, l, r, firm, on, off, will }) => {
+      <ul data-fit>${shown.map(({ key, l, r, firm, on, off, will, maybe, unread }) => {
         const n = off && Kit.between(Kit.today(), off), a = on ? at(on) : 0, b = off ? at(off) : will ? a : 100, hot = off && n <= 7, never = !off && !will, inside = !never && b > 82, one = l.length < 2;
-        const words = will ? `Opens ${Kit.day(on)}` : off ? Kit.day(off) : none(l), small = will ? '' : off ? n <= 21 ? Kit.away(off) : '' : on ? `opened ${Kit.day(on)}` : '', to = one && (r || D.records.find(x => x.type === 'firm' && R.titleOf(x) === firm));
+        const words = will ? `Opens ${Kit.day(on)}` : off ? Kit.day(off) : maybe ? `May close ${Kit.day(maybe)}` : unread ? 'Deadline not read' : l.every(x => x.postings?.length) ? 'No deadline given' : 'No deadline saved', small = will ? '' : maybe ? 'needs your yes' : off ? n <= 21 ? Kit.away(off) : '' : on ? `opened ${Kit.day(on)}` : '', to = one && (r || D.records.find(x => x.type === 'firm' && R.titleOf(x) === firm));
         return html`<li data-key="s-${key}"><a href="#${to ? to.id : 'programs'}" ${to ? html`data-do="open" data-id="${to.id}"` : html`data-do="firmopen" data-firm="${firm}" data-due="${off}"`}><span class="lane-name"><b>${firm}</b><small>${one ? r ? name(r) : '' : `${l.length} programs`}</small></span>
           <span class="track"><i class="bar ${hot ? 'hot' : ''} ${will ? 'will' : ''} ${never ? 'never' : ''} ${!on || on < start ? 'before' : ''}" style="left:${a}%;width:${will ? 0 : Math.max(1.2, b - a)}%"></i><em class="${inside ? 'inside' : ''}" style="${inside ? `right:${100 - b + (will ? 2 : 0)}%` : `left:${never ? Math.max(a, at(Kit.today())) + 2 : b}%`}">${words}${never && small ? ',' : ''}${small ? html` <small>${small}</small>` : ''}</em></span></a></li>` })}</ul></div>
       ${!rows.length ? html`<p class="blank">No program is open right now.</p>` : ''}<footer>${S.allSeason ? html`<button class="btn small quiet" data-do="allseason">Show fewer</button>` : rows.length > 3 ? html`<button class="btn small quiet" data-do="allseason">Show all ${rows.length}</button>` : ''}<button class="btn small quiet" data-do="calendar">${icon('calendar')}Open the calendar</button></footer></section>`;

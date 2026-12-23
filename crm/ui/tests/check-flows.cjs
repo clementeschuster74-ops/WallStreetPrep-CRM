@@ -150,6 +150,6 @@ flow('a program past its deadline is closed on every screen', 'home', async (p) 
 });
 flow('no deadline given, or a posting nobody has read', 'home', async (p) => {
   await p.evaluate(l => { App.D.records.filter(r => r.type === 'program').forEach(r => { r.values.Status = 'Closed' }); const read = x => ({ postings: [{ link: 'https://pellriver.example/jobs/1', due: '', ...x }] }); App.take({ ...App.D, openings: [], records: [...App.D.records, { ...l[0], ...read({ read: '2026-12-23' }) }, { ...l[1], values: { ...l[1].values, Firm: 'Stonevale Bank' }, ...read({}) }] }); App.render() }, [program(1, {}), program(2, {})]);
-  const row = f => p.locator('.lanes li', { hasText: f }).textContent(); A.match(await row('Pell River Capital'), /No deadline given/); A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/);
+  const row = f => p.locator('.lanes li', { hasText: f }).textContent(); A.match(await row('Pell River Capital'), /No deadline given/); A.match(await row('Stonevale Bank'), /Deadline not read/);
 });
 });
