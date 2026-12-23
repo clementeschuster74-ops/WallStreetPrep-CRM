@@ -9,7 +9,10 @@ Needs a Linux server that is always on, with Docker and its Compose plugin, abou
 an https address that only this app uses.
 
 1. Copy `crm/server.env.example` to `crm/server.env` and fill it in. `README.md`, "Shared", says what each line means.
-2. At Google or Microsoft, register a web application with the redirect address `https://YOUR-ADDRESS/auth/back`.
+2. For Microsoft accounts (Outlook at work): in the Microsoft Entra admin center, App registrations, New registration.
+   Choose the single-tenant account type, and add the redirect address `https://YOUR-ADDRESS/auth/back` for the platform
+   Web. Its Overview page has the client ID and the tenant ID; make a client secret there too. With Google accounts,
+   register a web application with the same redirect address.
 3. From the top folder of the repository: `docker compose -f crm/compose.yaml up -d --build`
 4. Have your web server pass that https address to `http://127.0.0.1:4310`, with the `Host` header unchanged and no
    buffering (Ask answers as it goes), and allow 6 minutes for an answer. In nginx: `proxy_set_header Host $host;

@@ -23,7 +23,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from intake import Refused
-from store import PEOPLE, load, locked, now, save
+from store import KEPT_FROM_ASK, PEOPLE, load, locked, now, save
 
 STAY, TRY = 14 * 86400, 600  # seconds a sign-in lasts, and how long the trip to the account page may take
 ROLES = ('owner', 'editor', 'adder')  # an adder's additions wait in Updates; an editor saves, approves and undoes; an owner also keeps people and fields
@@ -165,7 +165,7 @@ class Door:
                     p = dict(id=secrets.token_hex(6), email=email, at=now())
                     kept['people'].append(p)
                 by, role = str(given.get('by', p.get('by', ''))).strip().upper(), given.get('role', p.get('role', 'editor'))
-                if not re.fullmatch(r'[A-Z]{2,4}', by) or by == 'AI':
+                if not re.fullmatch(r'[A-Z]{2,4}', by) or by in {'AI', *KEPT_FROM_ASK}:
                     raise Refused('Give them two to four letters to sign with.')
                 if any(x is not p and x.get('by') == by for x in kept['people']):
                     raise Refused(f'{by} is someone else already. Use other letters.')

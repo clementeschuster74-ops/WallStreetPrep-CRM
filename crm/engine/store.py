@@ -28,6 +28,9 @@ PUBLIC, OWN, SOURCES, OPENINGS, FIELDS, ASK, PEOPLE, MINE = 'crm.json', 'own.jso
 EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}, OPENINGS: [], PEOPLE: {'version': 1, 'people': []}, FIELDS: {'version': 1, 'changes': []},
          ASK: {'version': 1, 'threads': [], 'memory': []}, MINE: {}}
 
+# Ask sends what it reads to OpenAI. What these letters sign stays out of it: XLSX is the load of the original workbooks.
+KEPT_FROM_ASK = set(filter(None, os.environ.get('CRM_KEPT_FROM_ASK', 'XLSX').split(',')))
+
 
 def now():
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
@@ -153,7 +156,11 @@ class Store:
         own = self.private / 'data'
         if self.data != own:
             save(own, PUBLIC, load(self.shipped, PUBLIC))
-            save(own, SOURCES, {**load(self.shipped, SOURCES), 'own': True})  # last: it says that the copy is whole
+            first = load(self.shipped, SOURCES)
+            for s in first['sources'].values():  # a board that turned another machine away may well answer this one
+                for k in ('next', 'refused', 'fails'):
+                    s.pop(k, None)
+            save(own, SOURCES, {**first, 'own': True})  # last: it says that the copy is whole
         save(own, OPENINGS, load(self.shipped, OPENINGS))  # written by hand, so it always comes from there
 
     def version(self):
@@ -192,6 +199,22 @@ class Store:
     def view(self):
         version = self.version()  # before reading: what changes meanwhile is then fetched again
         return dict(view(load(self.data, PUBLIC), load(self.private, OWN), load(self.data, SOURCES), load(self.data, OPENINGS)), version=version)
+
+    def for_ask(self):
+        """What Ask may read, which is what goes to OpenAI: nothing signed with letters in KEPT_FROM_ASK, and no trace of it."""
+        own = load(self.private, OWN)
+        kept = lambda x: bool(KEPT_FROM_ASK & set(x.get('by', '').split(', ')))
+        hidden = [x for x in own['activity'] if kept(x)]
+        told = {(x['record'], x['field'], x.get('value')) for x in hidden} | {(x['record'], k, v) for x in hidden for k, v in (x.get('values') or {}).items()}
+        ids = {x['id'] for x in hidden}
+        blank = lambda x, field, *names: {**x, **{n: '' for n in names if (x.get('record'), x.get(field), x.get(n)) in told}}
+        own = {**own, 'activity': [blank(x, 'field', 'old') for x in own['activity'] if not kept(x) and x.get('undoes') not in ids],
+               'queue': [blank(q, 'column', 'old', 'told') for q in own['queue'] if not kept(q)]}
+        seen = view(load(self.data, PUBLIC), own, load(self.data, SOURCES), load(self.data, OPENINGS))
+        known = {r['id'] for r in seen['records']}
+        for part in ('activity', 'queue', 'drops'):  # lines about a record that is kept back would name it
+            seen[part] = [x for x in seen[part] if not x.get('record') or x['record'] in known]
+        return dict(seen, held=len(hidden))
 
     @contextlib.contextmanager
     def change(self):

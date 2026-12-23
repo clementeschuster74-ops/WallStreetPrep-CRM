@@ -349,6 +349,17 @@ class People(Base):
         self.assertEqual({x['result'] for x in said}, {'waiting'})
         self.assertEqual(len(self.store.view()['queue']), 2)
 
+    def test_what_the_workbooks_brought_is_kept_from_ask(self):
+        add = lambda by, *items: self.store.add([dict(x, by=by) for x in items], approve=True)
+        change = lambda value, old, record='PRG-0001', n=1: dict(id=f'c{n}{value[:3]}', kind='change', type='program', record=record, label='x', field='Division', old=old, value=value, source='', at=self.at)
+        add('XLSX', self.item('firm', {'Firm': 'Hidden Harbor', 'Website domain': 'hidden.example'}), change('Secret division', ''))
+        hidden = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Hidden Harbor')
+        add('CS', change('Mergers', 'Secret division', n=2), dict(change('Oslo', '', hidden, 3), type='firm', field='HQ'))
+        self.assertEqual(self.store.view()['records'][-1]['values']['HQ'], 'Oslo')
+        seen = self.store.for_ask()
+        self.assertNotRegex(json.dumps(seen), 'Hidden|hidden|Secret|Oslo|XLSX')
+        self.assertEqual((next(r['values']['Division'] for r in seen['records'] if r['id'] == 'PRG-0001'), seen['held']), ('Mergers', 2))
+
     def test_a_firm_and_its_program_together(self):
         firm = self.item('firm', {'Firm': 'Harbor Field', 'Website domain': 'harbor.example'}, id='f1', source='https://harbor.example')
         prog = self.item('program', {'Firm': 'Harbor Field', 'Program name': 'Summer Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened'}, id='p1', needs='f1', source='https://harbor.example/jobs/77')
