@@ -9,16 +9,17 @@ const Query = (() => {
       return value === w;
     });
   }
-  const matches = (r, where, but) => Object.entries(where || {}).every(([f, w]) => f === but || !w.length || fits(r.values[f] || '', w));
-  function order(type, sort) {
+  const matches = (r, where, but, records) => Object.entries(where || {}).every(([f, w]) => f === but || !w.length || fits(Worked.raw(r, f, records), w));
+  function order(type, sort, records) {
+    if (Worked.of(type, sort)) return r => { const v = Worked.get(r, sort, records).sort; return typeof v === 'number' ? String(v).padStart(6, '0') : v.toLowerCase() };
     const f = R.fieldOf(type, sort), list = f?.kind === 'list' && R.schema.lists[f.list];
     return r => { const v = r.values[sort] || ''; return list && v ? String(list.indexOf(v)).padStart(3, '0') : v.toLowerCase() };
   }
   function run(records, { type, where, sort, dir = 1, q, stars }) {
-    let list = records.filter(r => r.type === type && matches(r, where) && (!stars || stars.includes(r.id)));
+    let list = records.filter(r => r.type === type && matches(r, where, '', records) && (!stars || stars.includes(r.id)));
     if (q?.trim()) { const words = R.fold(q).split(' '); list = list.filter(r => { const all = ' ' + R.fold(Object.values(r.values).join(' ')); return words.every(w => all.includes(' ' + w)) }) }
     if (!sort) return [...list].sort((a, b) => a.id < b.id ? dir : -dir); // newest first
-    const by = order(type, sort), late = v => Kit.isDay(v) && v < Kit.today();
+    const by = order(type, sort, records), late = v => Kit.isDay(v) && v < Kit.today();
     return [...list].sort((a, b) => { const x = by(a), y = by(b); if (!x !== !y) return x ? -1 : 1; if (late(x) !== late(y)) return late(x) ? 1 : -1; return x < y ? -dir : x > y ? dir : (a.values['Opened on'] || '') < (b.values['Opened on'] || '') ? 1 : -1 });
   }
   const say = w => w === '' ? 'Blank' : w === 'any' ? 'Filled in' : Kit.isDay(w) ? Kit.day(w) : w[0].toUpperCase() + w.slice(1);

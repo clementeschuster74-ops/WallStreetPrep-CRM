@@ -75,6 +75,7 @@
     "Material kind": {"pdf": "File", "doc": "File", "document": "File", "link": "Article", "cheat sheet": "Guide", "primer": "Guide", "questions": "Practice set"}
   },
   "notPeople": ["Goldman Sachs", "Morgan Stanley", "Deutsche Bank", "Centerview Partners", "Qatalyst Partners", "Perella Weinberg", "Raine Group", "Houlihan Lokey", "Wells Fargo", "Guggenheim Securities", "William Blair", "Harris Williams", "Ardea Partners", "Solomon Partners", "Lincoln International", "Piper Sandler", "Ducera Partners", "Leerink Partners", "Union Square", "Raymond James", "Cantor Fitzgerald", "Eastdil Secured", "Canaccord Genuity", "Truist Securities", "Fifth Third", "Huntington Capital", "Regions Securities", "Capital One", "Brown Gibbons", "Texas Capital", "Wedbush Securities", "Warburg Pincus", "General Atlantic", "Alpine Investors", "Investor Relations", "Human Resources", "Career Services", "Campus Recruiting", "Investment Banking", "Private Equity", "Dr Pepper", "Dr Martens"],
+  "groups": [{"name": "Look up", "types": ["firm", "school", "club"]}, {"name": "Prepare", "types": ["question", "material"]}],
   "types": {
     "program": {
       "about": "Internships and analyst programs, with when they open, when they close, and the page that says so.",
@@ -118,8 +119,12 @@
         {"name": "Checked on", "kind": "date", "also": ["Last checked"]}
       ],
       "icon": "case",
-      "columns": ["Firm", "Cycle", "Region", "Status", "Deadline"],
-      "filters": ["Status", "Cycle", "Region", "Program type", "Visa sponsorship", "Review type"],
+      "columns": ["Deadline", "Firm", "Program name", "Status", "Program type", "Location"],
+      "worked": [{"name": "Firm type", "from": "firm", "through": "Firm", "show": "field"}],
+      "seasons": "Cycle",
+      "by": "Deadline",
+      "tags": ["Program type", "Firm type"],
+      "filters": ["Deadline", "Status", "Firm type", "Region", "Program type", "Visa sponsorship", "Review type", "Cycle"],
       "sort": "Deadline",
       "group": "Status",
       "views": [
@@ -154,11 +159,20 @@
         {"name": "Office rule", "kind": "list", "list": "Office rule", "ask": "How many offices can one person apply to?"}
       ],
       "icon": "firm",
-      "columns": ["Firm type", "HQ", "Sector focus", "Visa sponsorship stated"],
+      "columns": ["Programs", "Next deadline", "US summer 2028", "UK summer 2027", "HQ", "How fast to apply", "Firm type"],
+      "worked": [
+        {"name": "Programs", "from": "program", "show": "count"},
+        {"name": "Next deadline", "from": "program", "show": "next"},
+        {"name": "US summer 2028", "from": "program", "where": {"Region": ["US"], "Cycle": ["Summer 2028"]}, "show": "opening"},
+        {"name": "UK summer 2027", "from": "program", "where": {"Region": ["UK"], "Cycle": ["Summer 2027"]}, "show": "opening"}
+      ],
+      "tags": ["Firm type"],
       "filters": ["Firm type", "Sector focus", "Visa sponsorship stated", "Office rule"],
       "sort": "Firm",
       "group": "Firm type",
-      "views": [{"name": "No student page", "where": {"Early careers page": [""]}}]
+      "views": [{"name": "Deadline ahead", "where": {"Next deadline": ["any"]}},
+        {"name": "No programs saved", "where": {"Programs": ["0"]}},
+        {"name": "No student page", "where": {"Early careers page": [""]}}]
     },
     "school": {
       "about": "Where students apply from: the career office, the term system and the recruiting platform.",
@@ -224,6 +238,8 @@
       "filters": ["Type", "Takes new members", "How it selects", "Class years it recruits", "Status"],
       "sort": "Club",
       "group": "Type",
+      "by": "School",
+      "tags": ["Type"],
       "views": [
         {"name": "Recruits in the fall", "where": {"Takes new members": ["Fall", "Fall and spring"]}},
         {"name": "Open to all", "where": {"How it selects": ["Open to all"]}},
@@ -250,6 +266,7 @@
       "filters": ["Topic", "Question type", "Difficulty", "Round"],
       "sort": "",
       "group": "Topic",
+      "tags": ["Topic"],
       "views": [{"name": "No answer yet", "where": {"Good answer": [""]}}, {"name": "Heard at a firm", "where": {"Firm": ["any"]}}],
       "fields": [
         {"name": "Question", "kind": "long", "need": true, "first": true, "hint": "As it was asked", "also": ["Q", "Prompt", "Interview question"]},
@@ -285,6 +302,7 @@
       "filters": ["Kind", "Topic", "Round"],
       "sort": "",
       "group": "Kind",
+      "tags": ["Kind"],
       "views": [{"name": "Guides", "where": {"Kind": ["Guide"]}}, {"name": "Tied to a firm", "where": {"Firm": ["any"]}}],
       "fields": [
         {"name": "Title", "kind": "text", "need": true, "first": true, "also": ["Name", "Material"]},
