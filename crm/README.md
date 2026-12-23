@@ -1,0 +1,48 @@
+# Recruiting CRM
+
+Firms, programs, clubs, universities, interview questions and prep material. Programs keep themselves up to date from
+the firms' own job boards. It lives in this folder, on its own branch, and never goes to `main`.
+
+    python3 -B crm/engine/server.py                      the app, at http://127.0.0.1:4310
+    python3 -B crm/engine/watch.py                       read the job boards that are due (add --push to commit and push)
+    python3 -B crm/engine/watch.py --leads FILE          put programs found by search in the review queue
+    python3 -B -m unittest discover -s crm/tests         the tests; no network
+
+Needs Python 3.12 or later and nothing else.
+
+| Where | What |
+| --- | --- |
+| `schema.json` | Every kind of record, its fields and its lists. The forms, checks and imports read this one file |
+| `ui/` | The page |
+| `engine/boards.py` | Reads job boards politely, and says which program and country a posting is for |
+| `engine/boards.json` | Boards of firms the Applications tracker does not cover. Same format as `resume-builder/tracker_sources.json` |
+| `engine/watch.py` | The updater: compares, saves, asks when unsure |
+| `engine/store.py` | What people add, approve and undo |
+| `engine/intake.py` | Checks everything a person adds |
+| `engine/server.py` | The local server and its calls |
+| `data/` | Written by the updater. **Public**: job postings only |
+| `private/` | Written by the app: what people add, and uploaded files. Not in git, only on this computer |
+
+It reads three things outside this folder and changes none: `resume-builder/tracker_feeds.py` and
+`tracker_sources.json` (the board adapters and list), `src/data/firms.ts` (the firms) and `src/data/usLocations.ts`.
+
+## Rules
+
+- This repository is public. Workbooks, internal records and reviews, and anything people add stay out of git.
+- Saves by itself: what a firm's own board says. Waits for a person: anything found by search, any posting with no
+  country, and any answer that clashes with one a person gave. Every change keeps its link, old value and an undo.
+- A person's answer always wins over the updater's.
+- robots.txt is followed, for this program and for ClaudeBot. A bot check is a no: the board is left alone for 3 hours,
+  doubling to 2 days, and never worked around. The program says what it is and never poses as a browser.
+- No names or contact details of people.
+
+## To add
+
+- **A field, a list term or a kind of record**: a line in `schema.json`.
+- **A firm's job board**: an entry in `engine/boards.json`. `provider` is one of the adapters in `tracker_feeds.py`.
+
+## Calls
+
+`GET /api/data` gives `{records, queue, drops, activity, sources, checkedAt, openings}`. POST, JSON in and out:
+`/api/add {items, approve}` or `{message}`, `/api/decide {id, answer: approved|rejected}`, `/api/undo {id}`,
+`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`). Errors are `{error}`, in plain words.

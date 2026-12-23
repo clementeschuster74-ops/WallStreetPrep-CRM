@@ -1,0 +1,222 @@
+"""Where the CRM's records live, and every way they can change.
+
+data/crm.json       written only by the updater: firms, programs, what it changed, what it is unsure about. In git, so public.
+private/own.json    written only by this app: what people added, corrected, approved or undid. Never in git.
+
+The page sees both as one (view). A person's value always wins over the updater's. When the firm's board later says
+something else, the page is told, and the person decides. Nothing is ever lost: undo adds a line, it removes none.
+"""
+import contextlib
+import copy
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+
+import intake
+from intake import Refused, TYPES, field_of, fold, name_of, title_of
+
+HERE = Path(__file__).resolve().parents[1]
+DATA, PRIVATE = HERE / 'data', HERE / 'private'
+PUBLIC, OWN, SOURCES = 'crm.json', 'own.json', 'sources.json'
+EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}}
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+
+
+def load(folder, name):
+    """A missing file is an empty one. A damaged file is an error: it is never replaced with an empty one."""
+    try:
+        return json.loads((folder / name).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return copy.deepcopy(EMPTY[name])
+
+
+def save(folder, name, value):
+    """Whole or not at all."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8') as out:
+        json.dump(value, out, ensure_ascii=False, indent=1)
+        out.write('\n')
+        out.flush()
+        os.fsync(out.fileno())
+    os.chmod(out.name, 0o600 if folder.name == 'private' else 0o644)
+    os.replace(out.name, folder / name)
+
+
+@contextlib.contextmanager
+def locked(folder):
+    """One writer at a time, across programs."""
+    import fcntl
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / '.lock', 'w') as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def digest(*parts):
+    return hashlib.sha256('|'.join(map(str, parts)).encode()).hexdigest()[:16]
+
+
+def next_id(type_, records, own=False):
+    """PRG-0001. What people add here is PRG-A0001, so it never meets a number the updater gives out."""
+    t = TYPES[type_]
+    head = t['prefix'] + ('A' if own else '')
+    last = max((int(m[1]) for r in records if (m := re.fullmatch(re.escape(head) + r'(\d+)', r['id']))), default=0)
+    return f'{head}{last + 1:0{t["digits"]}d}'
+
+
+# ---- What the page sees ----
+def view(public, own, sources=None, openings=()):
+    records = copy.deepcopy(public['records'])
+    by = {r['id']: r for r in records}
+    undone = {x['undoes'] for x in own['activity'] if x.get('undoes') and not x.get('undone')}
+    mine, clashes, same = {}, [], {}
+    for x in own['activity']:  # oldest first
+        if x.get('undone'):
+            continue
+        if x['field'] == '':
+            if x.get('values') is not None:
+                r = dict(id=x['record'], type=x['type'], values=dict(x['values']))
+                twin = intake.twin(r['type'], r['values'], records)
+                if twin:  # the updater found it too, later: one record, and what the person wrote fills its blanks
+                    twin['values'].update({k: v for k, v in r['values'].items() if not twin['values'].get(k)})
+                    r, same[r['id']] = twin, twin['id']
+                else:
+                    records.append(r)
+                by[x['record']] = r
+            elif x['record'] in by:  # a record the updater added and a person took out
+                records.remove(by.pop(x['record']))
+        elif x['record'] in by:
+            by[x['record']]['values'][x['field']] = x['value']
+            mine[x['record'], x['field']] = x
+    for x in public['activity']:  # what the updater learned after a person gave their own answer
+        his = mine.get((x['record'], x['field']))
+        if his and not his.get('undoes') and x['at'] > his['at'] and x['value'] != his['value']:
+            clashes = [c for c in clashes if (c['record'], c['column']) != (x['record'], x['field'])]
+            clashes.append(dict(id=digest('clash', x['id'], his['id']), kind='change', type=by[x['record']]['type'], record=x['record'], label=x['label'], column=x['field'], old=his['value'], new=x['value'],
+                                url=x['source'], quote=x['quote'], why=f'{his["by"]} saved another answer on {his["at"][:10]}. The firm’s board now says this.', by='watcher', state='open', found=x['at']))
+    queue = [dict(q, state=own['decided'].get(q['id'], q['state'])) for q in [*public['queue'], *clashes]] + own['queue']
+    activity = [dict({k: v for k, v in x.items() if k not in ('values', 'type')}, undone=bool(x.get('undone')) or x['id'] in undone) for x in [*public['activity'], *own['activity']]]
+    for x in activity:
+        x['record'] = same.get(x['record'], x['record'])
+    activity.reverse()  # so that of two changes in the same second, the later one still comes first
+    activity.sort(key=lambda x: x['at'], reverse=True)
+    values = lambda x: by.get(x['record'], {}).get('values', {})
+    drops = [dict(at=x['at'], what=x['drop'], firm=values(x).get('Firm', ''), title=values(x).get('Program name', x['label']), link=x['source'], due=values(x).get('Deadline', ''), record=x['record']) for x in activity if x.get('drop') and not x['undone']]
+    out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], activity=activity, drops=drops[:200], openings=list(openings))
+    if sources is not None:
+        out.update(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed')}) for k, s in sources['sources'].items()])
+    return out
+
+
+class Store:
+    def __init__(self, data=DATA, private=PRIVATE, clock=now):
+        self.data, self.private, self.clock = Path(data), Path(private), clock
+
+    def view(self):
+        try:
+            openings = json.loads((self.data / 'openings.json').read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            openings = []
+        return view(load(self.data, PUBLIC), load(self.private, OWN), load(self.data, SOURCES), openings)
+
+    @contextlib.contextmanager
+    def change(self):
+        """(own, what the page sees). Saved only when nothing went wrong."""
+        with locked(self.private):
+            own = load(self.private, OWN)
+            yield own, lambda: view(load(self.data, PUBLIC), own)
+            save(self.private, OWN, own)
+
+    # ---- What people do
+    def add(self, items, approve=False):
+        """Checks every item and puts it in the queue. With approve, the person at the app saves it in the same step."""
+        if not isinstance(items, list) or not items or len(items) > 2000 or not all(isinstance(x, dict) for x in items):
+            raise Refused('There is nothing to add in that.')
+        with self.change() as (own, seen):
+            said = intake.receive(items, seen()['records'], own['queue'], self.clock())
+            if approve:
+                sent = {s: q for q in own['queue'] if q['state'] == 'open' for s in q['sent']}
+                for line in sorted(said, key=lambda s: sent.get(s['id'], {}).get('kind') != 'new' or bool(TYPES[sent[s['id']]['type']].get('parent'))):
+                    q = sent.get(line['id'])
+                    if q and line['result'] in ('added', 'known') and q['state'] == 'open':
+                        try:
+                            line.update(result='saved', record=self.apply(own, seen(), q))
+                        except Refused as e:
+                            line.update(result='waiting', why=str(e))
+        return said
+
+    def decide(self, id_, answer):
+        if answer not in ('approved', 'rejected'):
+            raise Refused('Approve it or say no.')
+        with self.change() as (own, seen):
+            q = next((q for q in seen()['queue'] if q['id'] == id_), None)
+            if not q:
+                raise Refused('That one was already decided.')
+            record = self.apply(own, seen(), q) if answer == 'approved' else ''
+            mine = next((x for x in own['queue'] if x['id'] == id_), None)
+            if mine:
+                mine.update(state='applied' if record else 'rejected', decided=self.clock())
+            else:
+                own['decided'][id_] = 'applied' if record else 'rejected'
+        return [dict(id=id_, result='saved' if record else 'rejected', record=record)]
+
+    def apply(self, own, seen, q):
+        """Turns one queue item into saved values. Returns the record's ID."""
+        t, records, today = TYPES[q['type']], seen['records'], self.clock()[:10]
+        row = dict(q['row']) if q['kind'] == 'new' else {q['column']: q['new']}
+        for name, value in row.items():
+            good, wrong = intake.check(q['type'], name, value, today)
+            if wrong or good != value:
+                raise Refused(f'{name}: {wrong or "it is not written the way it is saved here."}')
+            f = field_of(q['type'], name)
+            if f['kind'] == 'ref' and value and not any(r['type'] == f['to'] and value in (r['id'], title_of(r)) for r in records):
+                raise Refused(f'{value} is not saved yet. Save that {TYPES[f["to"]]["one"]} first.')
+        source = q.get('url') or row.get(t['link'], '')
+        if not source and t.get('source') != 'optional':
+            raise Refused('Add the public page this comes from.')
+        base = dict(at=self.clock(), by=q.get('by') or 'watcher', source=source, quote=q.get('quote', ''), label=q['label'])
+        if q['kind'] == 'new':
+            missing = [f['name'] for f in t['fields'] if f.get('need') and not row.get(f['name'])]
+            if missing:
+                raise Refused(f'It still needs: {", ".join(missing)}.')
+            if t.get('needsOneOf') and not any(row.get(n) for n in t['needsOneOf']):
+                raise Refused(f'Add one of these: {", ".join(t["needsOneOf"])}.')
+            same = intake.twin(q['type'], row, records)
+            if same:
+                raise Refused(f'{name_of(same)} is saved already.')
+            record = next_id(q['type'], [*records, *({'id': x['record']} for x in own['activity'])], own=True)
+            own['activity'].append(dict(base, id=digest(record, base['at']), record=record, type=q['type'], field='', old='', value=title_of(dict(type=q['type'], values=row)), values=row))
+        else:
+            r = next((r for r in records if r['id'] == q['record']), None)
+            if not r:
+                raise Refused('That record is not saved here any more.')
+            if r['values'].get(q['column'], '') != q['old']:
+                raise Refused('The saved value changed since. Look again.')
+            record = r['id']
+            own['activity'].append(dict(base, id=digest(record, q['column'], base['at'], len(own['activity'])), record=record, field=q['column'], old=q['old'], value=q['new']))
+        q['state'] = 'applied'
+        return record
+
+    def undo(self, id_):
+        """Takes back one change, whoever made it. The line stays and is marked."""
+        with self.change() as (own, seen):
+            rows = seen()['activity']  # newest first
+            x = next((x for x in rows if x['id'] == id_), None)
+            if not x or x['undone']:
+                raise Refused('That was already undone.')
+            newer = [y for y in rows if y['record'] == x['record'] and not y['undone'] and y['at'] >= x['at'] and y['id'] != id_ and not y.get('undoes') and (y['field'] == x['field'] or not x['field'])]
+            if any(y['at'] > x['at'] or rows.index(y) < rows.index(x) for y in newer):
+                raise Refused('Something newer was saved there. Undo that first.')
+            mine = next((y for y in own['activity'] if y['id'] == id_), None)
+            if mine:
+                mine['undone'] = True
+            else:
+                own['activity'].append(dict(id=digest('undo', id_, self.clock()), undoes=id_, at=self.clock(), by='you', record=x['record'], label=x['label'], field=x['field'], old=x['value'], value=x['old'], source='', quote=''))
+        return [dict(id=id_, result='undone', record=x['record'])]

@@ -1,0 +1,163 @@
+"""The CRM on this computer:  python3 -B crm/engine/server.py [port]      then open http://127.0.0.1:4310
+
+Only this computer can reach it, and only its own page may write. The page is crm/ui/; see README.md for the calls.
+"""
+import html
+import ipaddress
+import json
+import re
+import socket
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+import intake
+from intake import Refused
+from store import HERE, PRIVATE, Store
+
+PORT, UI = 4310, HERE / 'ui'
+MOST, FILE_MOST = 5_000_000, 50_000_000
+TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'}
+POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
+# ---- Reading a link someone pasted. The server fetches it, so it may only reach public sites. ----
+def public_host(url):
+    u = urlsplit(url)
+    if u.scheme != 'https' or not u.hostname or u.username or u.port not in (None, 443):
+        raise Refused('Only an https link to a public page can be read.')
+    try:
+        found = {a[4][0] for a in socket.getaddrinfo(u.hostname, 443, proto=socket.IPPROTO_TCP)}
+    except OSError:
+        raise Refused('That site could not be found.') from None
+    if not found or not all(ipaddress.ip_address(a.split('%')[0]).is_global for a in found):
+        raise Refused('Only an https link to a public page can be read.')
+
+
+class Public(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        public_host(urljoin(req.full_url, newurl))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def read_link(url):
+    """{'title', 'text'} of a public page, or {'unread': True} when it has nothing a program can read."""
+    url, wrong = intake.read_link(url)
+    if wrong:
+        raise Refused(wrong)
+    public_host(url)
+    try:
+        with build_opener(Public).open(Request(url, headers={'User-Agent': 'recruiting-watcher/1.0', 'Accept': 'text/html'}), timeout=15) as r:
+            if 'html' not in r.headers.get('Content-Type', ''):
+                return {'unread': True}
+            page = r.read(3_000_000).decode('utf-8', 'replace')
+    except (OSError, ValueError):
+        return {'unread': True}
+    title = re.search(r'<title[^>]*>(.*?)</title>', page, re.S | re.I)
+    plain = lambda x: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', re.sub(r'<(script|style|noscript|svg)\b.*?</\1>', ' ', x, flags=re.S | re.I)))).strip()
+    text = plain(re.sub(r'<title.*?</title>', ' ', page, flags=re.S | re.I))
+    return {'title': plain(title[1])[:300] if title else '', 'text': text[:20_000]} if len(text) > 40 else {'unread': True}
+
+
+# ---- Files for materials ----
+def keep_file(folder, name, body):
+    name = re.sub(r'[^\w .()-]+', '_', Path(name.replace('\\', '/')).name).strip(' .')[:120]
+    if not name or not body:
+        raise Refused('Choose a file.')
+    folder.mkdir(parents=True, exist_ok=True)
+    stem, dot, end = name.rpartition('.') if '.' in name else (name, '', '')
+    for n in range(1, 1000):
+        path = folder / (name if n == 1 else f'{stem} ({n}){dot}{end}')
+        try:
+            with open(path, 'xb') as f:  # never over another file
+                f.write(body)
+            return path.name
+        except FileExistsError:
+            if path.read_bytes() == body:
+                return path.name
+    raise Refused('There are too many files with that name.')
+
+
+class Handler(BaseHTTPRequestHandler):
+    store, files = Store(), PRIVATE / 'files'
+    server_version, sys_version = 'CRM', ''
+
+    def reply(self, code, body, kind='application/json', **headers):
+        body = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        for k, v in {'Content-Type': f'{kind}; charset=utf-8' if kind.startswith(('text/', 'application/json')) else kind, 'Content-Length': len(body), 'Cache-Control': 'no-store',
+                     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': POLICY, **headers}.items():
+            self.send_header(k, str(v))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def ours(self):
+        """Another site open in the browser must not be able to read or write here."""
+        port = self.server.server_address[1]
+        hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
+        origin = self.headers.get('Origin')
+        return self.headers.get('Host') in hosts and (origin is None and self.command == 'GET' or origin in {f'http://{h}' for h in hosts})
+
+    def do_GET(self):
+        path = unquote(urlsplit(self.path).path)
+        if not self.ours():
+            return self.reply(403, {'error': 'Open the CRM from its own address.'})
+        if path == '/api/data':
+            return self.reply(200, self.store.view())
+        if path == '/schema.json':
+            return self.reply(200, (HERE / 'schema.json').read_bytes())
+        root, name = (self.files, path[7:]) if path.startswith('/files/') else (UI, path.lstrip('/') or 'index.html')
+        file = (root / name).resolve()
+        if not file.is_relative_to(root.resolve()) or not file.is_file():
+            return self.reply(404, {'error': 'There is nothing at that address.'})
+        if root is self.files:  # someone's upload: saved to disk, never run as a page of this app
+            return self.reply(200, file.read_bytes(), 'application/octet-stream', **{'Content-Disposition': 'attachment'})
+        self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'))
+
+    def do_POST(self):
+        path, size = urlsplit(self.path).path, self.headers.get('Content-Length', '')
+        if not self.ours():
+            return self.reply(403, {'error': 'Open the CRM from its own address.'})
+        most = FILE_MOST if path == '/api/file' else MOST
+        if not size.isdigit() or int(size) > most:
+            self.close_connection = True
+            return self.reply(413, {'error': f'That is over {most // 1_000_000} MB.'})
+        body = self.rfile.read(int(size))
+        try:
+            if path == '/api/file':
+                return self.reply(200, {'name': keep_file(self.files, unquote(self.headers.get('X-File-Name', '')), body)})
+            try:
+                given = json.loads(body)
+            except ValueError:
+                given = None
+            if not isinstance(given, dict):
+                raise Refused('That could not be read.')
+            if path == '/api/add':
+                items = intake.read_message(given['message']) if isinstance(given.get('message'), str) else given.get('items')
+                results = self.store.add(items, approve=given.get('approve') is True and 'message' not in given)
+            elif path == '/api/decide':
+                results = self.store.decide(str(given.get('id')), given.get('answer'))
+            elif path == '/api/undo':
+                results = self.store.undo(str(given.get('id')))
+            elif path == '/api/read':
+                return self.reply(200, read_link(str(given.get('url', ''))))
+            else:
+                return self.reply(404, {'error': 'There is nothing at that address.'})
+            self.reply(200, {'results': results, 'data': self.store.view()})
+        except Refused as e:
+            self.reply(400, {'error': str(e)})
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == '__main__':
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
+    with ThreadingHTTPServer(('127.0.0.1', port), Handler) as server:
+        print(f'The CRM is at http://127.0.0.1:{port}  (Control-C stops it)')
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

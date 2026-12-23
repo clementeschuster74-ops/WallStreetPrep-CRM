@@ -1,0 +1,895 @@
+{
+  "version": 1,
+  "about": "Every record people can add to or correct, and every field in it. The forms, the checks, the quick questions, the sheet importer and the Python side all read this one file. To offer a new field, add a line here. To offer a new kind of record, add a type.",
+  "lists": {
+    "Status": [
+      "Opened",
+      "Expected",
+      "Estimated",
+      "Closed"
+    ],
+    "Cycle": [
+      "Summer 2028",
+      "Summer 2027",
+      "Spring 2027",
+      "Summer 2029",
+      "Full-time 2028",
+      "Full-time 2027",
+      "Early insight"
+    ],
+    "Region": [
+      "US",
+      "UK",
+      "Other"
+    ],
+    "Program type": [
+      "Summer analyst",
+      "Sophomore program",
+      "Diversity program",
+      "Spring week or insight",
+      "Full-time analyst"
+    ],
+    "Visa sponsorship": [
+      "Yes",
+      "No",
+      "Case by case"
+    ],
+    "Requirement": [
+      "Required",
+      "Optional",
+      "Not asked"
+    ],
+    "Review type": [
+      "Rolling",
+      "Fixed window",
+      "Not stated"
+    ],
+    "Yes / No": [
+      "Yes",
+      "No"
+    ],
+    "Club types": [
+      "IB",
+      "Investing/Fund",
+      "General finance",
+      "PE/VC"
+    ],
+    "Club status": [
+      "Active",
+      "Inactive",
+      "Merged"
+    ],
+    "Takes new members": [
+      "Fall",
+      "Spring",
+      "Fall and spring",
+      "Rolling",
+      "Not stated"
+    ],
+    "How it selects": [
+      "Open to all",
+      "Application",
+      "Application and interview",
+      "Not stated"
+    ],
+    "Class years it recruits": [
+      "First years",
+      "First and second years",
+      "Any year"
+    ],
+    "Firm type": [
+      "Bulge bracket",
+      "Elite boutique",
+      "Middle market bank",
+      "Regional bank",
+      "Private equity",
+      "Hedge fund",
+      "Asset manager"
+    ],
+    "Sector focus": [
+      "Generalist",
+      "Technology",
+      "Healthcare"
+    ],
+    "Office rule": [
+      "One office only",
+      "Several offices allowed",
+      "Not stated"
+    ],
+    "Country": [
+      "United States",
+      "United Kingdom",
+      "Canada"
+    ],
+    "Term system": [
+      "Semester",
+      "Quarter",
+      "Trimester"
+    ],
+    "Public or private": [
+      "Public",
+      "Private"
+    ],
+    "Recruiting platform": [
+      "Handshake",
+      "12twenty",
+      "Symplicity"
+    ],
+    "Topic": [
+      "Accounting",
+      "Valuation",
+      "Enterprise value",
+      "DCF",
+      "LBO",
+      "M&A",
+      "Capital markets",
+      "Restructuring",
+      "Markets",
+      "Behavioral",
+      "Firm and deal knowledge",
+      "Brain teasers",
+      "Resume and networking",
+      "Other"
+    ],
+    "Question type": [
+      "Technical",
+      "Behavioral",
+      "Fit",
+      "Case",
+      "Brain teaser"
+    ],
+    "Difficulty": [
+      "Easy",
+      "Medium",
+      "Hard"
+    ],
+    "Material kind": [
+      "Guide",
+      "File",
+      "Link",
+      "Video",
+      "Template"
+    ],
+    "Best for": [
+      "Applying",
+      "Networking",
+      "First round",
+      "Superday",
+      "After an offer"
+    ]
+  },
+  "also": {
+    "Status": {
+      "open": "Opened",
+      "now open": "Opened",
+      "not open yet": "Expected",
+      "shut": "Closed",
+      "taken down": "Closed"
+    },
+    "Region": {
+      "usa": "US",
+      "united states": "US",
+      "america": "US",
+      "united kingdom": "UK",
+      "england": "UK"
+    },
+    "Takes new members": {
+      "both": "Fall and spring",
+      "both semesters": "Fall and spring",
+      "every semester": "Fall and spring",
+      "each semester": "Fall and spring",
+      "autumn": "Fall",
+      "any time": "Rolling",
+      "year round": "Rolling"
+    },
+    "How it selects": {
+      "no application": "Open to all",
+      "anyone can join": "Open to all",
+      "apply": "Application",
+      "interview": "Application and interview"
+    },
+    "Class years it recruits": {
+      "freshmen": "First years",
+      "first year": "First years",
+      "freshmen and sophomores": "First and second years",
+      "all years": "Any year"
+    },
+    "Yes / No": {
+      "y": "Yes",
+      "n": "No",
+      "true": "Yes",
+      "false": "No"
+    },
+    "Country": {
+      "us": "United States",
+      "usa": "United States",
+      "uk": "United Kingdom"
+    },
+    "Term system": {
+      "semesters": "Semester",
+      "quarters": "Quarter"
+    }
+  },
+  "types": {
+    "program": {
+      "one": "program",
+      "many": "programs",
+      "menu": "Programs",
+      "book": 0,
+      "sheet": "Programs and dates",
+      "id": "Program ID",
+      "prefix": "PRG-",
+      "digits": 4,
+      "title": "Program name",
+      "parent": "Firm",
+      "same": [
+        "Firm",
+        "Program name",
+        "Cycle"
+      ],
+      "link": "Application link",
+      "stamp": {
+        "Status": {
+          "Opened": "Last seen open on",
+          "Closed": "First seen closed on"
+        }
+      },
+      "fields": [
+        {
+          "name": "Firm",
+          "kind": "ref",
+          "to": "firm",
+          "idColumn": "Firm ID",
+          "need": true,
+          "first": true,
+          "fixed": true
+        },
+        {
+          "name": "Program name",
+          "kind": "text",
+          "need": true,
+          "first": true,
+          "hint": "As the firm writes it",
+          "also": [
+            "Program",
+            "Title",
+            "Role",
+            "Job title"
+          ]
+        },
+        {
+          "name": "Cycle",
+          "kind": "list",
+          "list": "Cycle",
+          "need": true,
+          "first": true,
+          "also": [
+            "Year",
+            "Season"
+          ]
+        },
+        {
+          "name": "Region",
+          "kind": "list",
+          "list": "Region",
+          "need": true,
+          "first": true,
+          "also": [
+            "Country"
+          ]
+        },
+        {
+          "name": "Location",
+          "kind": "text",
+          "also": [
+            "City",
+            "Office",
+            "Offices"
+          ]
+        },
+        {
+          "name": "Status",
+          "kind": "list",
+          "list": "Status",
+          "need": true,
+          "first": true,
+          "ask": "Is this program open?"
+        },
+        {
+          "name": "Deadline",
+          "kind": "date",
+          "first": true,
+          "also": [
+            "Due",
+            "Due date",
+            "Closes",
+            "Close date"
+          ],
+          "ask": "When do applications close?",
+          "askWhen": [
+            "Status",
+            "Opened"
+          ]
+        },
+        {
+          "name": "Application link",
+          "kind": "link",
+          "first": true,
+          "also": [
+            "Link",
+            "URL",
+            "Apply",
+            "Posting"
+          ],
+          "ask": "Where do people apply?",
+          "askWhen": [
+            "Status",
+            "Opened"
+          ]
+        },
+        {
+          "name": "Program type",
+          "kind": "list",
+          "list": "Program type"
+        },
+        {
+          "name": "Opened on",
+          "kind": "date",
+          "also": [
+            "Open date",
+            "Opens"
+          ]
+        },
+        {
+          "name": "Review type",
+          "kind": "list",
+          "list": "Review type"
+        },
+        {
+          "name": "Visa sponsorship",
+          "kind": "list",
+          "list": "Visa sponsorship"
+        },
+        {
+          "name": "Cover letter",
+          "kind": "list",
+          "list": "Requirement"
+        },
+        {
+          "name": "Transcript",
+          "kind": "list",
+          "list": "Requirement"
+        }
+      ]
+    },
+    "club": {
+      "one": "club",
+      "many": "clubs",
+      "menu": "Clubs",
+      "book": 1,
+      "sheet": "Clubs",
+      "id": "Club ID",
+      "prefix": "CLB-",
+      "digits": 4,
+      "title": "Club",
+      "parent": "School",
+      "same": [
+        "School",
+        "Club"
+      ],
+      "link": "Website",
+      "fields": [
+        {
+          "name": "School",
+          "kind": "ref",
+          "to": "school",
+          "idColumn": "School ID",
+          "need": true,
+          "first": true,
+          "fixed": true,
+          "also": [
+            "University",
+            "College"
+          ]
+        },
+        {
+          "name": "Club",
+          "kind": "text",
+          "need": true,
+          "first": true,
+          "hint": "As the club writes it",
+          "also": [
+            "Club name",
+            "Name",
+            "Organization"
+          ]
+        },
+        {
+          "name": "Type",
+          "kind": "list",
+          "list": "Club types",
+          "first": true
+        },
+        {
+          "name": "Website",
+          "kind": "link",
+          "first": true,
+          "also": [
+            "Site",
+            "Link",
+            "URL"
+          ],
+          "ask": "What is the club's own website?"
+        },
+        {
+          "name": "Takes new members",
+          "kind": "list",
+          "list": "Takes new members",
+          "first": true,
+          "also": [
+            "Recruits",
+            "Recruiting"
+          ],
+          "ask": "When does it take new members?"
+        },
+        {
+          "name": "How it selects",
+          "kind": "list",
+          "list": "How it selects",
+          "first": true,
+          "also": [
+            "Selection"
+          ],
+          "ask": "How do students get in?"
+        },
+        {
+          "name": "Class years it recruits",
+          "kind": "list",
+          "list": "Class years it recruits",
+          "also": [
+            "Class years"
+          ],
+          "ask": "Which class years can join?"
+        },
+        {
+          "name": "Runs a student investment fund?",
+          "kind": "list",
+          "list": "Yes / No",
+          "also": [
+            "Fund"
+          ],
+          "ask": "Does it run a student investment fund?"
+        },
+        {
+          "name": "Year founded",
+          "kind": "year",
+          "also": [
+            "Founded"
+          ]
+        },
+        {
+          "name": "Status",
+          "kind": "list",
+          "list": "Club status"
+        }
+      ]
+    },
+    "firm": {
+      "one": "firm",
+      "many": "firms",
+      "menu": "Firms",
+      "book": 0,
+      "sheet": "Firms",
+      "id": "Firm ID",
+      "prefix": "FRM-",
+      "digits": 3,
+      "title": "Firm",
+      "same": [
+        "Firm"
+      ],
+      "link": "Early careers page",
+      "fields": [
+        {
+          "name": "Firm",
+          "kind": "text",
+          "need": true,
+          "first": true,
+          "hint": "The name students know",
+          "also": [
+            "Firm name",
+            "Company",
+            "Name"
+          ]
+        },
+        {
+          "name": "Firm type",
+          "kind": "list",
+          "list": "Firm type",
+          "first": true
+        },
+        {
+          "name": "Website domain",
+          "kind": "domain",
+          "need": true,
+          "first": true,
+          "hint": "Like evergreen.com",
+          "also": [
+            "Website",
+            "Domain"
+          ]
+        },
+        {
+          "name": "HQ",
+          "kind": "text",
+          "first": true,
+          "hint": "City",
+          "also": [
+            "Headquarters",
+            "City"
+          ]
+        },
+        {
+          "name": "Early careers page",
+          "kind": "link",
+          "first": true,
+          "also": [
+            "Careers page",
+            "Student page"
+          ],
+          "ask": "Where is its page for students?"
+        },
+        {
+          "name": "Sector focus",
+          "kind": "list",
+          "list": "Sector focus"
+        },
+        {
+          "name": "Visa sponsorship stated",
+          "kind": "list",
+          "list": "Visa sponsorship",
+          "ask": "Does it say it sponsors visas?"
+        },
+        {
+          "name": "Office rule",
+          "kind": "list",
+          "list": "Office rule",
+          "ask": "How many offices can one person apply to?"
+        }
+      ]
+    },
+    "school": {
+      "one": "university",
+      "many": "universities",
+      "menu": "Universities",
+      "book": 1,
+      "sheet": "Schools",
+      "id": "School ID",
+      "prefix": "SCH-",
+      "digits": 3,
+      "title": "School",
+      "same": [
+        "School"
+      ],
+      "link": "Career office page",
+      "fields": [
+        {
+          "name": "School",
+          "kind": "text",
+          "need": true,
+          "first": true,
+          "also": [
+            "University",
+            "College",
+            "Name"
+          ]
+        },
+        {
+          "name": "Country",
+          "kind": "list",
+          "list": "Country",
+          "need": true,
+          "first": true
+        },
+        {
+          "name": "City",
+          "kind": "text",
+          "first": true
+        },
+        {
+          "name": "Website domain",
+          "kind": "domain",
+          "need": true,
+          "first": true,
+          "hint": "Like college.edu",
+          "also": [
+            "Website",
+            "Domain"
+          ]
+        },
+        {
+          "name": "Term system",
+          "kind": "list",
+          "list": "Term system",
+          "ask": "Does it run on semesters or quarters?"
+        },
+        {
+          "name": "Public or private",
+          "kind": "list",
+          "list": "Public or private"
+        },
+        {
+          "name": "Career office page",
+          "kind": "link",
+          "ask": "Where is its career office page?"
+        },
+        {
+          "name": "Recruiting platform",
+          "kind": "list",
+          "list": "Recruiting platform",
+          "ask": "Which site does it use for job postings?"
+        }
+      ]
+    },
+    "question": {
+      "one": "question",
+      "many": "questions",
+      "menu": "Questions",
+      "book": 2,
+      "sheet": "Questions",
+      "id": "Question ID",
+      "prefix": "QST-",
+      "digits": 4,
+      "title": "Question",
+      "same": [
+        "Question"
+      ],
+      "link": "Source",
+      "fields": [
+        {
+          "name": "Question",
+          "kind": "long",
+          "need": true,
+          "first": true,
+          "hint": "As it was asked"
+        },
+        {
+          "name": "Good answer",
+          "kind": "long",
+          "first": true,
+          "also": [
+            "Answer"
+          ],
+          "ask": "What does a good answer cover?"
+        },
+        {
+          "name": "Topic",
+          "kind": "list",
+          "list": "Topic",
+          "first": true,
+          "ask": "Which topic is it?"
+        },
+        {
+          "name": "Type",
+          "kind": "list",
+          "list": "Question type",
+          "first": true
+        },
+        {
+          "name": "Difficulty",
+          "kind": "list",
+          "list": "Difficulty"
+        },
+        {
+          "name": "Firm",
+          "kind": "ref",
+          "to": "firm",
+          "idColumn": "Firm ID",
+          "first": true
+        },
+        {
+          "name": "Program",
+          "kind": "ref",
+          "to": "program",
+          "idColumn": "Program ID"
+        },
+        {
+          "name": "Heard on",
+          "kind": "date",
+          "also": [
+            "Asked on",
+            "Date"
+          ]
+        },
+        {
+          "name": "Source",
+          "kind": "link",
+          "also": [
+            "Link",
+            "URL"
+          ]
+        }
+      ],
+      "source": "optional"
+    },
+    "material": {
+      "one": "material",
+      "many": "materials",
+      "menu": "Materials",
+      "book": 2,
+      "sheet": "Materials",
+      "id": "Material ID",
+      "prefix": "MAT-",
+      "digits": 4,
+      "title": "Title",
+      "same": [
+        "Title"
+      ],
+      "link": "Link",
+      "fields": [
+        {
+          "name": "Title",
+          "kind": "text",
+          "need": true,
+          "first": true,
+          "also": [
+            "Name"
+          ]
+        },
+        {
+          "name": "Kind",
+          "kind": "list",
+          "list": "Material kind",
+          "need": true,
+          "first": true
+        },
+        {
+          "name": "Link",
+          "kind": "link",
+          "first": true,
+          "also": [
+            "URL"
+          ]
+        },
+        {
+          "name": "File name",
+          "kind": "text"
+        },
+        {
+          "name": "What it covers",
+          "kind": "long",
+          "first": true,
+          "also": [
+            "Summary",
+            "Description"
+          ]
+        },
+        {
+          "name": "Topic",
+          "kind": "list",
+          "list": "Topic",
+          "first": true
+        },
+        {
+          "name": "Firm",
+          "kind": "ref",
+          "to": "firm",
+          "idColumn": "Firm ID",
+          "first": false
+        },
+        {
+          "name": "Program",
+          "kind": "ref",
+          "to": "program",
+          "idColumn": "Program ID"
+        },
+        {
+          "name": "Best for",
+          "kind": "list",
+          "list": "Best for"
+        }
+      ],
+      "source": "optional",
+      "needsOneOf": [
+        "Link",
+        "File name",
+        "What it covers"
+      ]
+    }
+  },
+  "hear": {
+    "club": [
+      [
+        "Takes new members",
+        "(?:take|recruit|new members?|join|applications?|accept|admit)[^.\\n]{0,60}?\\b(fall and spring|spring and fall|both semesters|every semester|each semester|fall|autumn|spring|rolling|year[- ]round)\\b"
+      ],
+      [
+        "Takes new members",
+        "\\b(fall and spring|fall|autumn|spring)\\b recruit"
+      ],
+      [
+        "How it selects",
+        "\\b(application and interview|open to all|open to everyone|anyone can join|no application)\\b"
+      ],
+      [
+        "Class years it recruits",
+        "\\b(freshmen and sophomores|first and second years|first years|freshmen|any year|all years)\\b"
+      ],
+      [
+        "Year founded",
+        "(?:founded|established|started|since)(?: in)? ((?:18|19|20)\\d\\d)"
+      ],
+      [
+        "Runs a student investment fund?",
+        "(?:runs?|manages?|has) (?:a|its own|the) (?:student )?(?:investment )?fund"
+      ],
+      [
+        "Status",
+        "\\b(inactive|no longer active|shut down|disbanded)\\b"
+      ]
+    ],
+    "program": [
+      [
+        "Deadline",
+        "(?:deadline|due|clos(?:es?|ing)|apply by|applications? close|apply before)[^.\\n]{0,40}?(@date)"
+      ],
+      [
+        "Opened on",
+        "(?:opened|posted|applications? open(?:ed)?)[^.\\n]{0,20}?(@date)"
+      ],
+      [
+        "Status",
+        "\\b(?:is|are|has|now|applications?|roles?|posting)\\b[^.\\n]{0,20}?\\b(now open|closed|taken down|not open yet)\\b"
+      ],
+      [
+        "Status",
+        "\\b(now accepting applications|accepting applications)\\b"
+      ],
+      [
+        "Status",
+        "\\b(opened)(?: on)? @date"
+      ],
+      [
+        "Review type",
+        "\\b(rolling) (?:basis|review|admissions)"
+      ],
+      [
+        "Visa sponsorship",
+        "(?:not|unable to|cannot|does not|do not|will not)[^.\\n]{0,25}(?:sponsor|provide visa)"
+      ],
+      [
+        "Cover letter",
+        "cover letter[^.\\n]{0,20}\\b(required|optional)\\b"
+      ],
+      [
+        "Transcript",
+        "transcript[^.\\n]{0,20}\\b(required|optional)\\b"
+      ]
+    ],
+    "firm": [
+      [
+        "HQ",
+        "(?:headquartered|based) in ([A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+)?)"
+      ]
+    ],
+    "school": [
+      [
+        "Term system",
+        "\\b(semesters?|quarters?|trimesters?)\\b"
+      ]
+    ]
+  },
+  "heard": {
+    "Runs a student investment fund?": "Yes",
+    "Visa sponsorship": "No",
+    "How it selects": {
+      "open to everyone": "Open to all"
+    },
+    "Status": {
+      "no longer active": "Inactive",
+      "shut down": "Inactive",
+      "disbanded": "Inactive",
+      "now accepting applications": "Opened",
+      "accepting applications": "Opened"
+    }
+  }
+}
