@@ -440,12 +440,12 @@ class People(Base):
         with own_schema():
             self.store.alter({'list': 'Dress code', 'terms': ['Formal', 'Casual', 'formal']})
             self.store.alter({'type': 'program', 'field': {'name': 'Dress code', 'kind': 'list', 'list': 'Dress code', 'need': True, 'junk': 1}})
-            self.store.alter({'type': 'event', 'make': {'one': 'event', 'many': 'events', 'menu': 'Events', 'prefix': 'EVE-', 'title': 'Name', 'link': 'Link', 'columns': ['Link'], 'fields': [{'name': 'Name', 'kind': 'text', 'need': True}, {'name': 'Link', 'kind': 'link'}]}})
-            self.assertEqual(self.store.add([self.item('event', {'Name': 'Superday week'})], approve=True)[0]['record'], 'EVE-A0001')
+            self.store.alter({'type': 'visit', 'make': {'one': 'visit', 'many': 'visits', 'menu': 'Visits', 'prefix': 'VIS-', 'title': 'Name', 'link': 'Link', 'columns': ['Link'], 'fields': [{'name': 'Name', 'kind': 'text', 'need': True}, {'name': 'Link', 'kind': 'link'}]}})
+            self.assertEqual(self.store.add([self.item('visit', {'Name': 'Superday week'})], approve=True)[0]['record'], 'VIS-A0001')
             for bad in ({'type': 'program', 'field': {'name': 'deadline', 'kind': 'text'}}, {'type': 'program', 'field': {'name': 'X', 'kind': 'script'}}, {'type': 'program', 'field': {'name': '<b>', 'kind': 'text'}}, {'type': 'firm', 'make': {}}, {}):
                 self.assertRaises(Refused, self.store.alter, bad)
         with own_schema():
-            self.assertNotIn('event', intake.TYPES)
+            self.assertNotIn('visit', intake.TYPES)
             self.store.fields()  # the next time the app starts
             self.assertEqual((intake.SCHEMA['lists']['Dress code'], intake.TYPES['program']['fields'][-1]), (['Formal', 'Casual'], {'name': 'Dress code', 'kind': 'list', 'list': 'Dress code'}))
             self.assertIn('Superday week', [r['values'].get('Name') for r in self.store.view()['records']])

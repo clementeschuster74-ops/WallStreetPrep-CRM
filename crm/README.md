@@ -68,7 +68,8 @@ on a disk that stays, with a backup. To move a CRM from a Mac to the server, mov
 
 ## To add
 
-- **A field, a list term or a kind of record**: a line in `schema.json`.
+- **A field, a list term or a kind of record**: a line in `schema.json`. A column under `worked` is counted from the records
+  that point at it (programs, next deadline, a season's opening) and never typed. `groups` is the menu.
 - **A firm's job board**: an entry in `engine/boards.json`. `provider` is one of the adapters in `tracker_feeds.py`.
 
 ## Calls
