@@ -32,9 +32,17 @@
     else if (got.kind === 'link' && !got.record) {
       if (Data.can.read && !D.readOnly) {
         A.reading = Kit.site(got.url); render(); let page = {}; try { page = await Data.read(got.url) } catch { page = { unread: true } } if (me !== turn) return; A.reading = '';
-        const read = page.text && R.read(page.text, D.records, today()); if (read?.type && read.kind === 'text') { A.found = { ...read, kind: 'page', url: got.url }; A.draft = draftFrom({ ...read, source: got.url }) } else { A.found = { ...got, unread: true }; A.draft = draftFrom({ type: got.type, owner: got.owner, source: got.url }) }
+        const read = page.text && R.read([R.pageTitle(page.title, got.url), page.text].filter(Boolean).join('\n'), D.records, today(), got.owner); if (read?.type && read.kind === 'text') { A.found = { ...read, kind: 'page', url: got.url }; A.draft = draftFrom({ ...read, source: got.url }) } else { A.found = { ...got, unread: true }; A.draft = draftFrom({ type: got.type, owner: got.owner, source: got.url }) }
       } else A.draft = draftFrom({ type: got.type, owner: got.owner, source: got.url });
-    } else if (got.kind === 'text' && got.type && !got.maybe?.length && (Object.keys(got.facts).length || !got.record)) A.draft = draftFrom(got);
+    } else if (got.kind === 'text' && got.type && !got.maybe?.length && (Object.keys(got.facts).length || !got.record)) {
+      A.draft = draftFrom(got);
+      // A link to material on its own: its page says what it is called better than its address does.
+      const url = got.type === 'material' && !/\s/.test(A.text.trim()) && got.facts.Link?.value;
+      if (url && Data.can.read && !D.readOnly) {
+        A.reading = Kit.site(url); render(); let page = {}; try { page = await Data.read(url) } catch { } if (me !== turn) return; A.reading = '';
+        const title = R.pageTitle(page.title, url); if (title) A.draft = draftFrom({ ...got, facts: { ...R.readMaterial(title + '\n' + url, url, D.records) } });
+      }
+    }
     render();
   }
   let timer; onInput({ addbox: e => { A.text = e.value; clearTimeout(timer); timer = setTimeout(understand, 300) } });
@@ -107,7 +115,7 @@
   }
   function finished(d) {
     const ids = d.results.flatMap(r => r.changes || []), t = T[d.type], place = d.keep && (d.keep.Firm || d.keep.School);
-    return html`<section class="done" role="status" data-key="done"><span class="tick">${icon(d.known ? 'copy' : 'check')}</span><h3>${d.title}</h3><p>${d.known || (d.waits ? 'In Updates, waiting for someone to check it.' : d.many ? `Everyone sees ${d.results.length === 1 ? 'it' : 'them'} now.` : 'Saved. Everyone sees it now.')}</p>
+    return html`<section class="done" role="status" data-key="done"><span class="tick">${icon(d.known ? 'copy' : 'check')}</span><h3>${d.title}</h3><p>${d.known || (d.waits ? 'In Updates, waiting for someone to check it.' : 'Saved on this computer.')}</p>
       <div class="acts mid"><button class="btn main" id="addagain" data-do="again">${icon('plus')}Add ${d.many || !d.keep ? 'something else' : `another ${t.one === 'material' ? 'piece of material' : t.one}${place ? ` for ${place}` : ''}`}</button>${d.record ? html`<a class="btn" href="#${d.record}" data-do="open" data-id="${d.record}">Open it</a>` : d.many ? html`<a class="btn" href="#${t.many}">See ${t.many}</a>` : ''}${ids.length ? html`<button class="btn quiet" data-do="undoadd" data-ids="${ids.join(' ')}">${icon('undo')}Undo</button>` : ''}</div></section>`;
   }
 

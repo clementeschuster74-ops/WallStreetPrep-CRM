@@ -51,9 +51,13 @@
     for (const r of rows) { if (r.values.Deadline && r.values.Status !== 'Closed') put(r.values.Deadline, r, 'closes'); if (r.values['Opened on'] && r.values.Status !== 'Closed') put(r.values['Opened on'], r, 'opened') }
     for (const o of D.openings) { const r = App.rec(o.record); if (!r || rows.includes(r)) put(o.on, r || { id: '', values: {}, firm: o.firm }, 'opens') }
     const days = Array.from({ length: total }, (_, i) => Kit.plus(start, i)), none = rows.filter(r => r.values.Status === 'Opened' && !r.values.Deadline).length;
+    /* A firm that opens twelve programs on one day is one line, which opens the twelve. */
+    const VERB = { closes: ['close', 'Deadline'], opened: ['opened', 'Opened on'] };
+    const group = l => { const m = new Map(); for (const [r, what] of l) { const k = what === 'opens' ? r : r.values.Firm + '|' + what; m.has(k) ? m.get(k).push(r) : m.set(k, Object.assign([r], { what })) } return [...m.values()] };
+    const several = (g, day) => html`<li class="${g.what}"><a href="#${T[type].many}" data-do="sameday" data-firm="${g[0].values.Firm}" data-f="${VERB[g.what][1]}" data-day="${day}" data-status="${[...new Set(g.map(r => r.values.Status || ''))].join('|')}"><b>${g[0].values.Firm}</b>, <span>${g.length} ${VERB[g.what][0]}</span></a></li>`;
     const item = ([r, what]) => r.id ? html`<li class="${what}"><a href="#${r.id}" data-do="open" data-id="${r.id}"><b>${r.values.Firm}</b> <span>${what}</span><span class="sr">, ${R.titleOf(r)}</span></a></li>` : html`<li class="${what}"><b>${r.firm}</b> ${what}</li>`;
     return html`<div class="calhead"><h2>${Kit.show(first, { month: 'long', year: 'numeric' })}</h2><div class="acts"><button class="btn small" data-do="month" data-to="">Today</button><button class="iconbtn" data-do="month" data-to="${Kit.plus(first, -1).slice(0, 7)}" aria-label="Month before">${icon('left')}</button><button class="iconbtn" data-do="month" data-to="${next}" aria-label="Month after">${icon('right')}</button></div><span class="hint">${none ? `${plural(none, 'open program')} ${none === 1 ? 'has' : 'have'} no deadline saved` : ''}</span></div>
-      <div class="cal"><div class="dows" aria-hidden="true">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => html`<span>${d}</span>`)}</div><ol>${days.map(d => html`<li class="${d.slice(0, 7) !== m ? 'out' : ''} ${d === Kit.today() ? 'now' : ''} ${on[d] ? '' : 'free'}"><time datetime="${d}"><span class="n">${+d.slice(8)}</span><span class="dow">${Kit.show(d, { weekday: 'short', month: 'short' })}</span></time>${on[d] ? html`<ul>${on[d].map(item)}</ul>` : ''}</li>`)}</ol></div>`;
+      <div class="cal"><div class="dows" aria-hidden="true">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => html`<span>${d}</span>`)}</div><ol>${days.map(d => html`<li class="${d.slice(0, 7) !== m ? 'out' : ''} ${d === Kit.today() ? 'now' : ''} ${on[d] ? '' : 'free'}"><time datetime="${d}"><span class="n">${+d.slice(8)}</span><span class="dow">${Kit.show(d, { weekday: 'short', month: 'short' })}</span></time>${on[d] ? html`<ul>${group(on[d]).map(g => g.length > 1 ? several(g, d) : item([g[0], g.what]))}</ul>` : ''}</li>`)}</ol></div>`;
   }
   /* Say the answer aloud, then look. Nothing is scored. */
   function practice(L, rows) {
@@ -93,6 +97,7 @@
     unfilter: e => { const w = { ...state().where }; delete w[e.dataset.f]; S.pop = ''; alter({ where: w }) },
     morefilter: e => { const L = state(), f = R.fieldOf(S.at.arg, e.dataset.f); L.where = { ...L.where, [f.name]: ['any'] }; S.pop = 'f-' + Kit.id(f.name); L.where[f.name] = R.schema.lists[f.list].filter(v => D.records.some(r => r.type === S.at.arg && r.values[f.name] === v)); render(); document.querySelector(`#${S.pop}-pop input`)?.focus() },
     look: e => alter({ look: e.dataset.to, chosen: [] }), group: e => { S.pop = ''; alter({ group: e.dataset.f }) }, month: e => alter({ month: e.dataset.to }),
+    sameday: e => alter({ look: 'table', where: { ...state().where, Firm: [e.dataset.firm], [e.dataset.f]: [e.dataset.day], Status: e.dataset.status.split('|') } }),
     sort: e => { const L = state(); alter(L.sort === e.dataset.f ? L.dir > 0 ? { dir: -1 } : { sort: T[S.at.arg].sort || '', dir: 1 } : { sort: e.dataset.f, dir: 1 }) },
     moreof: () => { state().most += PAGE; render() }, addtype: e => App.openAdd({ type: e.dataset.type, raw: e.dataset.title ? { [T[e.dataset.type].title]: e.dataset.title } : {} }),
     fillin: e => App.openEdit(App.rec(e.dataset.id), e.dataset.f),

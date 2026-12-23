@@ -294,6 +294,8 @@
       ["Status", "\\b(?:is|are|has|now|applications?|roles?|posting)\\b[^.\\n]{0,20}?\\b(now open|closed|taken down|not open yet)\\b"],
       ["Status", "\\b(now accepting applications|accepting applications)\\b"],
       ["Status", "\\b(opened)(?: on)? @date"],
+      ["Status", "\\b(opens? now|just opened|now live|(?:is|are) open(?= ?(?:$|[.,;\\n]|now\\b|for applications)))"],
+      ["Location", "(?:^|\\n)[ \\t]*(?:office )?locations?[ \\t]*[:–-][ \\t]*([^\\n]{2,120})(?=\\n|$)"],
       ["Review type", "\\b(rolling) (?:basis|review|admissions)"],
       ["Visa sponsorship", "(?:not|unable to|cannot|does not|do not|will not)[^.\\n]{0,25}(?:sponsor|provide visa)"],
       ["Cover letter", "cover letter[^.\\n]{0,20}\\b(required|optional)\\b"],
@@ -311,7 +313,13 @@
       "shut down": "Inactive",
       "disbanded": "Inactive",
       "now accepting applications": "Opened",
-      "accepting applications": "Opened"
+      "accepting applications": "Opened",
+      "opens now": "Opened",
+      "open now": "Opened",
+      "just opened": "Opened",
+      "now live": "Opened",
+      "is open": "Opened",
+      "are open": "Opened"
     }
   },
   "guess": {

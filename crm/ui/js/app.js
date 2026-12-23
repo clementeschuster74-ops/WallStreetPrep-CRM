@@ -18,6 +18,8 @@ const App = (() => {
   function take(data) {
     const before = D.loaded && new Set(D.activity.map(a => a.id));
     Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], checkedAt: data.checkedAt || '', readOnly: !!data.readOnly, loaded: true, trouble: '' });
+    // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
+    D.records = D.records.map(r => R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r);
     D.byId = new Map(D.records.map(r => [r.id, r]));
     return before ? D.activity.filter(a => !before.has(a.id)) : [];
   }
