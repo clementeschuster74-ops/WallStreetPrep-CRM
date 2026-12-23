@@ -136,6 +136,7 @@
     unview: e => { S.pop = ''; const type = S.at.arg, was = S.saved[type]; S.saved[type] = was.filter(v => v.name !== e.dataset.name); store.set('views', S.saved); render(); App.toast('View removed.', 'Undo', () => { S.saved[type] = was; store.set('views', S.saved); render() }) },
     copyrows: () => copy(S.at.arg, state().chosen), copyall: () => { S.pop = ''; render(); copy(S.at.arg, found(S.at.arg, state()).map(r => r.id)) },
     download: () => {
+      if (Data.preview) return App.toast('This preview page cannot save files. In the app, the file downloads.');
       const type = S.at.arg, ids = found(type, state()).map(r => r.id), cell = v => { v = /^[=+\-@\t]/.test(v) ? "'" + v : v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v }, a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\ufeff' + sheet(type, ids).map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = `${T[type].many}-${Kit.today()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); S.pop = ''; render(); App.toast(`${plural(ids.length, 'row')} downloaded`);
     },
