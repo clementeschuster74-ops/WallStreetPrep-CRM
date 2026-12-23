@@ -234,6 +234,9 @@ def detail(src, url, client):
     if kind == 'ashby':
         jobs = client.once(f'https://api.ashbyhq.com/posting-api/job-board/{src["board"]}')['jobs']
         return {'text': plain(next(j for j in jobs if j['id'] == ident).get('descriptionHtml'))}
+    if kind == 'lever':  # its pages ask not to be read, its public list holds the same words
+        job = next(j for j in client.once(f'https://api.lever.co/v0/postings/{src["board"]}?mode=json') if j['id'] == ident)
+        return {'text': plain('\n'.join([job.get('description') or '', *(x.get('content') or '' for x in job.get('lists') or []), job.get('additional') or '']))}
     page = client.text(url)
     return {'text': told(page) + '\n' + plain(page)}
 
@@ -248,9 +251,10 @@ def last_day(moment):
 
 # ---- What a posting says about its deadline ----
 _MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?'
-_DAY = rf'(?P<day>{_MONTH} \d{{1,2}}(?!\d)(?:st|nd|rd|th)?(?:,? 20\d\d)?|\d{{1,2}}(?:st|nd|rd|th)? {_MONTH}(?:,? 20\d\d)?|\d{{1,2}}/\d{{1,2}}/20\d\d|20\d\d-\d\d-\d\d)'
+_DAY = rf'(?P<day>{_MONTH} \d{{1,2}}(?!\d)(?:st|nd|rd|th)?(?:,? 20\d\d)?|\d{{1,2}}(?:st|nd|rd|th)? {_MONTH}(?:,? 20\d\d)?|\d{{1,2}}/\d{{1,2}}/20\d\d|20\d\d-\d\d-\d\d|\d{{1,2}}-{_MONTH}-20\d\d)'
 _SOME = r"(?:[\w’'()-]+ ){0,8}?"
-DEADLINE = re.compile(rf"\b(?:deadline|posting end date|clos(?:ing date|es?|ing)|(?:appl(?:y|ied|ications?)|submit(?:ted)?|submissions?) {_SOME}(?:by|before|until|no later than|due))\b(?P<gap>:?\s{{0,3}}|[^.\n]{{0,60}}?)\b{_DAY}", re.I)
+DEADLINE = re.compile(rf"\b(?:deadline|posting end date|clos(?:ing date|es?|ing)|(?:appl(?:y|ied|ications?)|submit(?:ted)?|submissions?) {_SOME}(?:by|before|until|no later than|due|(?:accepted|open) through))\b(?P<gap>:?\s{{0,3}}|[^.\n]{{0,60}}?)\b{_DAY}", re.I)
+ANOTHER = re.compile(r'\b(?:transcripts?|offers?|references?|recommendations?|documents?|assessments?|tests?|visa|register|registration|enrol\w*|respond|responses?|housing)\b', re.I)  # a deadline, but maybe not the one to apply
 NOT_THAT = re.compile(r'\b(?:start|begin|graduat|commenc|interview|event|session|scholarship)\w*', re.I)
 FORM = re.compile(r'\bnot (?:a|an) (?:formal |official )?application\b', re.I)  # it takes no applications yet, and says so
 FORM_TITLE = re.compile(r'\b(?:interest form|expressions? of interest|register your interest)\b', re.I)
@@ -271,9 +275,9 @@ def not_yet(title, text):
 
 def deadline(text, today):
     """(day, the page's own words, sure). Not sure: it gives no year, it could be read two ways, or it gives several days."""
-    found = {}
+    found, doubts = {}, {}
     for m in DEADLINE.finditer(text):
-        given = m['day'].replace('.', '')
+        given = re.sub(r'-(?=[A-Za-z])|(?<=[A-Za-z])-', ' ', m['day'].replace('.', ''))
         value, wrong = intake.read_date(given)
         if NOT_THAT.search(m['gap']) or value and not today <= value <= f'{int(today[:4]) + 1}{today[4:]}':
             continue  # another date, or one that is over
@@ -283,7 +287,10 @@ def deadline(text, today):
             value = feeds.us_day(given)
         if value:
             sure, words = not wrong, sentence(text, m.start(), m.end())
-            found[value] = (value, words, sure or found.get(value, ('', '', False))[2])
+            other = ANOTHER.search(text[max(text.rfind('\n', 0, m.start()) + 1, m.start() - 25):m.end()])
+            kept = doubts if other else found
+            kept[value] = (value, words, sure and not other or kept.get(value, ('', '', False))[2])
+    found = found or doubts
     if not found:
         return '', '', False
     day, words, sure = found[min(found)]

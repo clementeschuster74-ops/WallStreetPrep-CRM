@@ -264,7 +264,7 @@ class Book:
             if id_ not in known:
                 self.count['review'] += 1
             kept.append(known.get(id_) or dict(id=id_, kind='change', type='program', record=r['id'], label=f'{r["values"]["Firm"]}, {r["values"]["Program name"]}', column='Deadline', old='', new=day, row={}, url=link, quote=words,
-                                               why='The posting gives a day, but not one clear date. This is the next one it can mean.', how='job board', by='watcher', state='open', found=self.at))
+                                               why='The posting gives this day, but it is not certain that it is the last day to apply, or of which year.', how='job board', by='watcher', state='open', found=self.at))
         self.public['queue'] = kept
 
 
