@@ -41,6 +41,12 @@ flow('pasting anywhere opens Add', 'programs', async (p) => {
   await p.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', 'Hollis Finance Society takes new members in the fall and spring. https://hollisfinance.example/join'); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) });
   await p.waitForSelector('.draft'); A.match(await p.textContent('.draft h3'), /Hollis Finance Society/); await p.click('[data-do=saveadd]'); await p.waitForSelector('.done');
 });
+flow('a page is named by its title: a program, and a guide', 'home', async (p) => {
+  await p.evaluate(() => { PreviewData.read = async u => /ashcombe/.test(u) ? { title: '2028 Summer Analyst Program | Ashcombe Capital', text: 'Insights Careers Spring week Apply now. 2028 Summer Analyst Program in New York. Harborfield & Co is another firm.' } : { title: 'DCF Model Training: 6 Steps | Prep', text: 'How to build one.' } });
+  await add(p, 'https://ashcombe.example/jobs/77120'); await p.waitForSelector('text=Filled in from'); A.equal(await p.inputValue('[id$="-program-name"]'), '2028 Summer Analyst Program'); const d = await p.evaluate(() => App.S.add.draft.raw); A.equal(d['Program type'], 'Summer analyst'); A.equal(d.Firm, 'Ashcombe Capital');
+  await p.fill('#addbox', 'https://prep.example/dcf-model-training-6-steps-guide'); await p.waitForFunction(() => App.S.add.draft?.type === 'material' && !App.S.add.reading); const m = await p.evaluate(() => App.S.add.draft.raw); A.equal(m.Title, 'DCF Model Training: 6 Steps'); A.equal(m.Topic, 'DCF'); A.equal(m.Link, 'https://prep.example/dcf-model-training-6-steps-guide');
+  await p.click('[data-do=saveadd]'); await p.waitForSelector('.done'); A.match(await p.textContent('.done'), /Saved on this computer/);
+});
 flow('files dropped anywhere become material', 'home', async (p, { data }) => {
   await p.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'LBO_practice-set.xlsx')); d.items.add(new File(['y'], 'Accounting guide.pdf')); dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) });
   await p.waitForSelector('.many'); await p.click('[data-do=saverows]'); await p.waitForSelector('.done'); const m = (await data()).records.filter(r => r.type === 'material' && r.values.File); A.equal(m.find(r => r.values.Title === 'LBO practice set').values.Topic, 'LBO'); A.ok(m.some(r => r.values.Title === 'Accounting guide'));
@@ -130,4 +136,20 @@ for (const [w, h, dark] of [[320, 640], [390, 844, true], [720, 450], [768, 1024
   A.deepEqual([...new Set(out)], []);
 }, { w, h, dark });
 for (const [w, h] of [[1440, 900], [1280, 720], [1920, 1080], [1100, 800]]) flow(`Home ends at the end of a section at ${w} by ${h}`, 'home', async p => { const b = await p.evaluate(() => [document.querySelector('.first').getBoundingClientRect().bottom, ...[...document.querySelectorAll('.first li')].filter(e => !e.hidden).map(e => e.getBoundingClientRect().bottom - e.closest('.tile').getBoundingClientRect().bottom)]); A.ok(b[0] <= h && b[0] > h - 60, String(b[0])); A.ok(b.slice(1).every(x => x < 0), b.join()) }, { w, h });
+/* What the updater can hand over: many openings on one day, and a deadline that passed since */
+const program = (n, v) => ({ id: 'PRG-9' + String(n).padStart(3, '0'), type: 'program', values: { Firm: 'Pell River Capital', 'Program name': `2028 Analyst ${n}`, Cycle: 'Summer 2028', Region: 'US', Status: 'Opened', 'Application link': `https://pellriver.example/jobs/9${n}`, ...v } });
+flow('twelve openings on one day are one line in the calendar, which opens the twelve', 'home', async (p) => {
+  await p.evaluate(l => { const day = Kit.today(); App.take({ ...App.D, records: [...App.D.records, ...l.map(r => ({ ...r, values: { ...r.values, 'Opened on': day } }))] }); App.openList('program', { look: 'calendar' }) }, Array.from({ length: 12 }, (_, i) => program(i, {})));
+  const one = p.locator('.cal a', { hasText: 'Pell River Capital' }).filter({ hasText: '12 opened' }); A.equal(await one.count(), 1); await one.click(); await p.waitForSelector('table.grid'); A.equal(await p.locator('table.grid tbody tr').count(), 12); A.match(await p.textContent('.filters'), /Pell River Capital/);
+});
+flow('a program past its deadline is closed on every screen', 'home', async (p) => {
+  const n = () => p.evaluate(() => Query.run(App.D.records, { type: 'program', where: { Status: ['Opened'] } }).length), was = await n();
+  await p.evaluate(l => { App.take({ ...App.D, records: [...App.D.records, { ...l[0], values: { ...l[0].values, Deadline: Kit.plus(Kit.today(), -1) } }, { ...l[1], values: { ...l[1].values, Deadline: Kit.today() } }] }); App.render() }, [program(1, {}), program(2, {})]);
+  A.equal(await n(), was + 1); await p.evaluate(() => App.go('PRG-9001')); await p.waitForSelector('text=Its deadline has passed'); A.match(await p.textContent('.top'), /Closed/); A.match(await p.textContent('.top'), /Open the posting/); A.doesNotMatch(await p.textContent('.top'), /Open the application/);
+  await p.evaluate(() => App.go('PRG-9002')); await p.waitForSelector('text=Open the application');
+});
+flow('no deadline given, or a posting nobody has read', 'home', async (p) => {
+  await p.evaluate(l => { App.D.records.filter(r => r.type === 'program').forEach(r => { r.values.Status = 'Closed' }); const read = x => ({ postings: [{ link: 'https://pellriver.example/jobs/1', due: '', ...x }] }); App.take({ ...App.D, openings: [], records: [...App.D.records, { ...l[0], ...read({ read: '2026-12-23' }) }, { ...l[1], values: { ...l[1].values, Firm: 'Stonevale Bank' }, ...read({}) }] }); App.render() }, [program(1, {}), program(2, {})]);
+  const row = f => p.locator('.lanes li', { hasText: f }).textContent(); A.match(await row('Pell River Capital'), /No deadline given/); A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/);
+});
 });

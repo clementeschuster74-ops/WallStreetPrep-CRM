@@ -159,7 +159,7 @@ const Rules = (schema => {
   }
 
   /* Facts that a text states about one kind of record, each with the words it came from. */
-  function facts(type, text, today) {
+  function facts(type, text, today, name = '') {
     const out = {};
     for (const [name, pattern] of schema.hear[type] || []) {
       if (out[name]) continue;
@@ -185,9 +185,9 @@ const Rules = (schema => {
       if (c) { const v = term('Cycle', `${c[1]} ${c[2]}`.replace(/full time/i, 'Full-time')); if (v) out.Cycle = { value: v, quote: c[0] } }
       const uk = /\b(London|Edinburgh|Manchester|United Kingdom|UK)\b/.exec(text), us = /\b(New York|Chicago|Boston|Houston|San Francisco|Los Angeles|Charlotte|Atlanta|Dallas|United States|US)\b/.exec(text);
       if (!uk !== !us) out.Region = { value: uk ? 'UK' : 'US', quote: (uk || us)[0] };
-      if (/spring week|insight/i.test(text)) out['Program type'] = { value: 'Spring week or insight', quote: '' };
-      else if (/sophomore/i.test(text)) out['Program type'] = { value: 'Sophomore program', quote: '' };
-      else if (/summer analyst/i.test(text)) out['Program type'] = { value: 'Summer analyst', quote: '' };
+      // Its name says it best. The rest of a page has menus, such as "Insights", and other programs.
+      const kind = x => /spring week|\binsight (?:week|day|program|series|event)/i.test(x) ? 'Spring week or insight' : /sophomore/i.test(x) ? 'Sophomore program' : /summer analyst/i.test(x) ? 'Summer analyst' : '', type = kind(name) || kind(text);
+      if (type) out['Program type'] = { value: type, quote: '' };
     }
     return out;
   }
@@ -198,6 +198,10 @@ const Rules = (schema => {
     const m = text.trim().match(/^((?:[A-Z][\w&.'’-]*)(?:\s+(?:[A-Z][\w&.'’-]*|&|and|of)){0,5}?)[\s,:|–-]+(?:(?:20\d\d|[Ss]ummer|[Ss]pring|[Ff]ull[- ][Tt]ime|[Aa]nalyst|[Ii]ntern(?:ship)?|[Pp]rogram|[Ss]ophomore|[Dd]iversity)\b)/);
     return m && !PLAIN.test(m[1]) && !/^(?:summer|spring|sophomore|analyst|intern|diversity|full)\b/i.test(m[1]) && !/\b(?:and|of)$/.test(m[1]) ? m[1] : '';
   }
+
+  /* The program's own name inside a sentence, only when it is written as one: "Jefferies 2028 Summer Analyst program opens now". */
+  const NAMED = /(?:\b20\d\d )?(?:\b[A-Z][\w&-]*,? (?:and |in |of )?){0,6}\b(?:Analyst|Internship|Intern|Spring Week|Insight (?:Week|Day|Program(?:me)?))\b(?: [Pp]rogram(?:me)?\b)?(?:,? 20\d\d\b)?/;
+  const nameWithin = (text, firm) => (firm ? text.replace(firm, ' ') : text).replace(/[^\S\n]+/g, ' ').match(NAMED)?.[0].trim() || '';
 
   /* ---- Interview questions: one, or a whole list with or without answers ---- */
   const ASKS = /^(?:walk me through|tell me|explain|describe|pitch|give me|name|what|what's|how|why|when|where|which|who|if|is|are|can|could|do|does|did|would|should|have you|suppose|imagine|say)\b/i;
@@ -250,7 +254,7 @@ const Rules = (schema => {
 
   const URLS = /\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)]/g;
   /* Whatever someone pastes or types into the one box. Nothing here is saved: it fills a form that a person checks. */
-  function read(text, records, today) {
+  function read(text, records, today, owner) { // owner: whose website the text came from, when that is known
     const t = String(text).trim();
     if (!t) return { kind: 'empty' };
     if (/^\S+$/.test(t) && /^(https?:\/\/|www\.|[\w-]+(\.[\w-]+)+\/)/i.test(t)) {
@@ -270,17 +274,18 @@ const Rules = (schema => {
     if (isQuestions(t) && !/\bhttps?:\/\//.test(t.split('\n')[0])) return readQuestions(t, records, today);
     const url = (t.match(URLS) || [])[0], source = url && readLink(url), f = fold(t.replace(URLS, ' '));
     const named = type => records.filter(r => r.type === type && (within(f, fold(titleOf(r))) || (type === 'firm' || type === 'school') && shortName(titleOf(r)).length > 4 && within(f, shortName(titleOf(r))))).sort((a, b) => titleOf(b).length - titleOf(a).length)[0];
-    const club = named('club'), firm = named('firm') || (url && ownerOfLink(url, records.filter(r => r.type === 'firm'))), school = named('school');
+    const club = named('club'), firm = owner?.type === 'firm' ? owner : named('firm') || (url && ownerOfLink(url, records.filter(r => r.type === 'firm'))), school = named('school');
     const base = { kind: 'text', source: source?.value || '', badSource: source?.problem || '' };
     const programish = /\b(analyst|intern|internship|summer 20|20\d\d summer|spring week|insight|full[- ]time|program|role|posting)\b/i.test(t);
     const about = t.replace(URLS, ' ');
     if (!club && /\b(guide|template|cheat ?sheet|primer|worksheet|handbook|practice (?:set|questions|test)|flash ?cards|study plan)\b/i.test(about.split('\n')[0]) || url && !club && !firm && !school && (kindOf(about, url) || !JOBISH.test(t))) return { ...base, source: '', type: 'material', facts: readMaterial(t, source?.value, records) };
     if (club) return { ...base, type: 'club', record: club, facts: facts('club', t, today) };
     if (firm && programish || !firm && !school && /summer analyst|internship/i.test(t)) {
-      const got = facts('program', t, today);
-      const line = lines.find(x => x.length < 140 && !/^https?:/.test(x) && /\b(analyst|intern|internship|spring week|insight|program)\b/i.test(x) && lines.length > 1);
+      const line = lines.find(x => x.length < 200 && !/^https?:/.test(x) && /\b(analyst|intern|internship|spring week|insight|program)\b/i.test(x) && lines.length > 1);
+      const got = facts('program', t, today, line);
       if (line) {
-        const name = line.replace(new RegExp(firm ? titleOf(firm).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '$^', 'i'), '').replace(/^[\s,:|–-]+|[\s,:|–-]+$/g, '');
+        // A page's title often goes on with the site's name: "2028 Summer Analyst Program | Careers".
+        const name = (line.split(/\s*[|•·]\s*/).find(x => /\b(analyst|intern|internship|spring week|insight|program)\b/i.test(x)) || line).replace(new RegExp(firm ? titleOf(firm).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '$^', 'i'), '').replace(/^[\s,:|–-]+|[\s,:|–-]+$/g, '');
         got['Program name'] = { value: name, quote: line };
       }
       const linked = source?.value && records.find(r => r.type === 'program' && r.values['Application link'] && linkKey(r.values['Application link']) === linkKey(source.value));
@@ -291,7 +296,9 @@ const Rules = (schema => {
       const wanted = got['Program name']?.value || t, has = tokens(wanted), scored = inCycle.map(r => { const w = tokens(titleOf(r)), both = [...w].filter(x => has.has(x)).length; return [both / (line ? Math.max(w.size, has.size) : w.size), r] }).sort((a, b) => b[0] - a[0]);
       const clear = scored[0] && scored[0][0] >= 0.75 && (!scored[1] || scored[1][0] < scored[0][0]) ? scored[0][1] : got.Cycle && inCycle.length === 1 && !line ? inCycle[0] : null;
       if (clear) return { ...base, type: 'program', record: clear, facts: got };
-      return { ...base, type: 'program', owner: firm, ...(!firm && { unsaved: unsavedFirm(t) }), facts: got, maybe: line ? [] : inCycle.slice(0, 5) };
+      const unsaved = firm ? '' : unsavedFirm(t), called = line ? '' : nameWithin(t.replace(URLS, ' '), firm ? titleOf(firm) : unsaved);
+      if (called) got['Program name'] = { value: called, quote: '' };
+      return { ...base, type: 'program', owner: firm, ...(!firm && { unsaved }), facts: got, maybe: line ? [] : inCycle.slice(0, 5) };
     }
     const called = t.match(/(?:called|named) ["“]?([A-Z][\w&' -]+?)["”]?(?:[.,;]|$| (?:takes|at|that|which|and)\b)/) || t.match(/\b((?:[A-Z][\w&']+ ){1,5}(?:Club|Society|Fund|Group|Association))\b/);
     if (school && called) return { ...base, type: 'club', owner: school, facts: { Club: { value: called[1].trim(), quote: '' }, ...facts('club', t, today) } };
@@ -456,5 +463,14 @@ const Rules = (schema => {
     return x.kind === 'new' && !!x.values && typeof x.values === 'object' && Object.entries(x.values).every(([k, v]) => fieldOf(x.type, k) && text(v, 10000));
   }
 
-  return { schema, T, fold, fieldOf, label, tidy, refValue, refRecord, needsSource, lacks, readQuestions, fileRow, readRows, shortName, check, person, readDate, readLink, linkKey, equal, host, say, days, titleOf, nameOf, twin, search, ownerOfLink, facts, read, judgeRow, items, cellKey, join, concerns, nextId, line, messages, pack, unpack, sound };
+  /* A page's title without the site's name at the end. */
+  function pageTitle(title, url) {
+    const site = fold(host(url)).replace(/ /g, ''); let t = String(title || '').trim(), m;
+    while ((m = t.match(/^(.+)\s+[|•·–—-]\s+(.+?)$/)) && (last => last.length > 3 && site.includes(last))(fold(m[2]).replace(/ /g, ''))) t = m[1];
+    return t;
+  }
+  /* A program is over once its deadline is past, whatever its status still says. */
+  const over = (r, today) => r.type === 'program' && r.values.Status === 'Opened' && /^\d{4}-/.test(r.values.Deadline || '') && r.values.Deadline < today;
+
+  return { pageTitle, over, schema, T, fold, fieldOf, label, tidy, refValue, refRecord, needsSource, lacks, readQuestions, readMaterial, fileRow, readRows, shortName, check, person, readDate, readLink, linkKey, equal, host, say, days, titleOf, nameOf, twin, search, ownerOfLink, facts, read, judgeRow, items, cellKey, join, concerns, nextId, line, messages, pack, unpack, sound };
 })(SCHEMA);

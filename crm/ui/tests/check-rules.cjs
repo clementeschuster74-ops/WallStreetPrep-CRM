@@ -99,3 +99,21 @@ test('a guide is material, with its topic', () => { const f = val(one('LBO prime
 test('a file becomes material named after it', () => { const r = R.fileRow('DCF_practice-set.xlsx', SAMPLE, day); A.equal(r.values.Title, 'DCF practice set'); A.equal(r.values.File, 'DCF_practice-set.xlsx'); A.equal(r.values.Topic, 'DCF') });
 test('an answer keeps its lines, and never a way to reach someone', () => { A.equal(R.check('question', 'Good answer', 'One.\n\n\n\nTwo.', day).value, 'One.\n\nTwo.'); A.ok(R.check('question', 'Good answer', 'Write to ab@firm.example', day).problem) });
 test('material needs something to open or read', () => A.ok(R.judgeRow('material', { given: { Title: 'Empty' }, source: '' }, SAMPLE, day).state === 'fix'));
+const value = (t, f, owner) => R.read(t, SAMPLE, day, owner).facts[f]?.value;
+test('a page: its title gives the name and the type, not the words in its menu', () => {
+  const page = '2028 Summer Analyst Program | Pell River Capital\nInsights Careers Our firm Spring week Events 2028 Summer Analyst Program Apply by January 29, 2027. Peers such as Harborfield & Co also hire.', r = R.read(page, SAMPLE, day, id('FRM-006'));
+  A.equal(r.owner.id, 'FRM-006'); A.equal(r.facts['Program name'].value, '2028 Summer Analyst Program'); A.equal(r.facts['Program type'].value, 'Summer analyst'); A.equal(r.facts.Deadline.value, '2027-01-29');
+  A.equal(value('Harborfield & Co\n2027 Spring Insight Week', 'Program type'), 'Spring week or insight'); A.equal(value('Our insights\nHarborfield & Co 2028 internship program', 'Program type'), undefined);
+});
+test('a sentence gives the name and says it is open', () => {
+  const t = 'Pell River Capital 2028 Summer Analyst program opens now, deadline Jan 20 2027';
+  A.equal(value(t, 'Program name'), '2028 Summer Analyst program'); A.equal(value(t, 'Status'), 'Opened'); A.equal(value(t, 'Deadline'), '2027-01-20'); A.equal(value(t, 'Cycle'), 'Summer 2028');
+  A.equal(value('Merritt Lane Capital 2028 Investment Banking Summer Analyst is open.', 'Program name'), '2028 Investment Banking Summer Analyst');
+  A.equal(value('Pell River Capital summer 2028 analyst program closes January 9, 2027', 'Program name'), undefined, 'not written as a name');
+  for (const no of ['is not open now', 'is open to sophomores', 'opens January 5, 2027']) A.equal(value(`Pell River Capital 2028 Summer Analyst program ${no}`, 'Status'), undefined, no);
+});
+test('a posting gives its locations', () => { A.equal(value('Pell River Capital\n2028 Summer Analyst\nLocations: New York, Los Angeles, Houston\nApply now', 'Location'), 'New York, Los Angeles, Houston'); A.equal(value('Pell River Capital\n2028 Summer Analyst\nThe location: is not said on this page', 'Location'), undefined) });
+test('a page title loses the name of its site, and nothing else', () => {
+  A.equal(R.pageTitle('DCF Model Training: 6 Steps | Wall Street Prep', 'https://www.wallstreetprep.com/x'), 'DCF Model Training: 6 Steps'); A.equal(R.pageTitle('LBO - Paper LBO', 'https://prep.example/x'), 'LBO - Paper LBO'); A.equal(R.pageTitle('', 'https://prep.example/x'), '');
+});
+test('a program is over the day after its deadline', () => { const p = d => ({ type: 'program', values: { Status: 'Opened', Deadline: d } }); A.ok(R.over(p('2026-12-22'), day)); A.ok(!R.over(p(day), day)); A.ok(!R.over(p(''), day)) });

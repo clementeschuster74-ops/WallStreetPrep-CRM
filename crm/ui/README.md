@@ -52,7 +52,7 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 
   `POST /api/ask/memory {text}` gives `{id, text}`. `DELETE /api/ask/memory/{id}` and `DELETE /api/ask/thread/{id}`.
 
-Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: [{link, place, opened, due, closed}]`. Without `from`,
+Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: [{link, place, opened, due, closed, read}]`; `read` is the day the posting itself was read, which is what lets Home say that a firm gave no deadline. Without `from`,
 `data.js` works it out from the activity list.
 
 ## Tests

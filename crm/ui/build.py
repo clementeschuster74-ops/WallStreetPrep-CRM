@@ -33,7 +33,7 @@ out = f'''<!DOCTYPE html>
 <script>
 {{
 {js}
-Object.assign(window, {{ App, Rules }}); // for the tests
+Object.assign(window, {{ App, Rules, Kit, Query }}); // for the tests
 }}
 </script>
 </body>

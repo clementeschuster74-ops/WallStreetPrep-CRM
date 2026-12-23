@@ -21,6 +21,6 @@ const Query = (() => {
     const by = order(type, sort), late = v => Kit.isDay(v) && v < Kit.today();
     return [...list].sort((a, b) => { const x = by(a), y = by(b); if (!x !== !y) return x ? -1 : 1; if (late(x) !== late(y)) return late(x) ? 1 : -1; return x < y ? -dir : x > y ? dir : (a.values['Opened on'] || '') < (b.values['Opened on'] || '') ? 1 : -1 });
   }
-  const say = w => w === '' ? 'Blank' : w === 'any' ? 'Filled in' : w[0].toUpperCase() + w.slice(1);
+  const say = w => w === '' ? 'Blank' : w === 'any' ? 'Filled in' : Kit.isDay(w) ? Kit.day(w) : w[0].toUpperCase() + w.slice(1);
   return { run, matches, fits, say };
 })();
