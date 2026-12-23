@@ -38,7 +38,10 @@ def make_owner(kept, email, by=None):
     if p:
         p['role'] = 'owner'
     else:
-        kept['people'].append(dict(id=secrets.token_hex(6), email=email, by=by or re.sub(r'[^A-Z]', '', email.upper())[:2], role='owner', at=now()))
+        by, taken = by or (re.sub(r'[^A-Z]', '', email.upper()) + 'XX')[:2], {p['by'] for p in kept['people']}
+        while by in taken:
+            by += 'X'
+        kept['people'].append(dict(id=secrets.token_hex(6), email=email, by=by, role='owner', at=now()))
 
 
 class Door:

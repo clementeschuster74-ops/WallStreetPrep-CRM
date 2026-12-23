@@ -748,6 +748,13 @@ class Shared(Base):
         kept = [json.loads(self.call('/api/ask', cookie=c)[2])['memory'] for c in (ed, self.owner)]
         self.assertEqual(([m['text'] for m in kept[0]], kept[1]), (['I cover energy'], []))
 
+    def test_each_person_has_their_own_stars_and_views(self):
+        self.call('/api/people', {'email': 'ed@prep.example', 'by': 'ED', 'role': 'adder'}, self.owner)
+        ed, mine = self.sign_in('ed@prep.example'), {'stars': ['PRG-0001'], 'views': {'program': [{'name': 'Mine', 'where': {}}]}}
+        self.assertEqual(self.call('/api/mine', mine, ed)[0], 200)
+        self.assertEqual(self.call('/api/mine', {'stars': 'all'}, ed)[0], 400)
+        self.assertEqual([json.loads(self.call('/api/data', cookie=who)[2])['mine'] for who in (ed, self.owner)], [mine, {'stars': [], 'views': {}}])
+
     def test_questions_have_a_daily_most_and_codex_gets_no_secrets(self):
         path = self.private.parent / 'codex'
         path.write_text(f'#!{sys.executable}\nimport os, sys\nsys.stdin.read()\nopen({str(path) + ".seen"!r}, "w").write(repr((sys.argv, dict(os.environ))))\nprint({json.dumps({"type": "error", "message": "You have hit your usage limit. Try again at Dec 26th, 2026 6:01 PM."})!r})\n')

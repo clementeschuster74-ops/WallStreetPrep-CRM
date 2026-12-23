@@ -165,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def view(self):
         me = {'me': {'by': self.me['by'], 'role': self.me['role']}} if self.me else {}
-        return {**self.store.view(), 'watching': True, **me}
+        return {**self.store.view(), 'watching': True, 'mine': self.store.mine(), **me}
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -265,6 +265,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/schema':
                 self.store.alter(given)
                 return self.reply(200, {'schema': intake.SCHEMA})
+            elif path == '/api/mine':
+                self.store.keep_mine(given)
+                return self.reply(200, {})
             elif path == '/api/ask':
                 return self.answer(given)
             elif path == '/api/ask/memory':
