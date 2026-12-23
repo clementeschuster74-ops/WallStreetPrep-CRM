@@ -70,6 +70,8 @@ const App = (() => {
   /* ---- Shared pieces ---- */
   const TONE = { Opened: 'open', Expected: 'soon', Estimated: 'soon', Closed: 'shut', Active: 'open', Inactive: 'shut', Merged: 'shut' };
   const pill = v => html`<span class="pill ${TONE[v] || ''}">${v}</span>`;
+  /* The updater has the posting, but its own page would not open so far. A blank deadline is then not the firm's answer. */
+  const unread = r => !!r.postings?.length && !r.values.Deadline && r.postings.some(p => !p.read && !p.closed);
   const near = (r, f) => f.name === 'Deadline' && r.values.Status === 'Opened' && K.isDay(r.values.Deadline) && K.between(K.today(), r.values.Deadline);
   /* A saved value, drawn by its kind. */
   function value(type, f, v, r) {
@@ -191,5 +193,5 @@ const App = (() => {
   if (!Data.preview) { setInterval(() => document.hidden || S.busy || refresh(true), 60e3); document.addEventListener('visibilitychange', () => document.hidden || refresh(true)) }
   function start() { S.at = read(location.hash); screens[S.at.name].enter?.(S.at.arg, {}); render(); return refresh() }
 
-  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pill, value, plain, star, under, row, menu, empty, who, signed, toast, render, show, hide, start, take };
+  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pill, value, plain, star, under, row, menu, empty, who, signed, toast, render, show, hide, start, take };
 })();

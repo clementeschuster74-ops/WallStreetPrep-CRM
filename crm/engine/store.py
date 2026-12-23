@@ -81,7 +81,7 @@ def view(public, own, sources=None, openings=()):
     records = copy.deepcopy(public['records'])
     by = {r['id']: r for r in records}
     undone = {x['undoes'] for x in own['activity'] if x.get('undoes') and not x.get('undone')}
-    mine, clashes, same = {}, [], {}
+    mine, clashes, same, learned = {}, [], {}, []
     for x in own['activity']:  # oldest first
         if x.get('undone'):
             continue
@@ -90,7 +90,16 @@ def view(public, own, sources=None, openings=()):
                 r = dict(id=x['record'], type=x['type'], values=dict(x['values']))
                 twin = intake.twin(r['type'], r['values'], records)
                 if twin:  # the updater found it too, later: one record, and what the person wrote fills its blanks
-                    twin['values'].update({k: v for k, v in r['values'].items() if not twin['values'].get(k)})
+                    # What they wrote stays, too. Only whether it is open follows the board, because that changes by itself.
+                    for k, v in r['values'].items():
+                        theirs = twin['values'].get(k, '')
+                        if k == 'Status' and theirs:
+                            continue
+                        if theirs and not intake.equal(r['type'], k, v, theirs) and field_of(r['type'], k)['kind'] in ('date', 'list'):
+                            found = next((a for a in reversed(public['activity']) if a['record'] == twin['id'] and a['field'] in ('', k)), None)
+                            learned.append(dict(found, id=digest(twin['id'], k, theirs), field=k, value=theirs, quote='') if found else {})
+                        twin['values'][k] = v
+                        mine[twin['id'], k] = dict(x, value=v)
                     r, same[r['id']] = twin, twin['id']
                 else:
                     records.append(r)
@@ -100,12 +109,14 @@ def view(public, own, sources=None, openings=()):
         elif x['record'] in by:
             by[x['record']]['values'][x['field']] = x['value']
             mine[x['record'], x['field']] = x
-    for x in public['activity']:  # what the updater learned after a person gave their own answer
+    for x in [*filter(None, learned), *public['activity']]:  # what the updater learned after a person gave their own answer
         his = mine.get((x['record'], x['field']))
-        if his and not his.get('undoes') and x['at'] > his['at'] and x['value'] != his['value']:
+        if his and not his.get('undoes') and x['at'] > his['at']:
             clashes = [c for c in clashes if (c['record'], c['column']) != (x['record'], x['field'])]
+            if x['value'] in ('', his['value']):  # it agrees, or says nothing any more
+                continue
             clashes.append(dict(id=digest('clash', x['id'], his['id']), kind='change', type=by[x['record']]['type'], record=x['record'], label=x['label'], column=x['field'], old=his['value'], new=x['value'],
-                                url=x['source'], quote=x['quote'], why=f'{his["by"]} saved another answer on {his["at"][:10]}. The firm’s board now says this.', by='watcher', state='open', found=x['at']))
+                                url=x['source'], quote=x['quote'], why=f'{his["by"].capitalize() if his["by"] == "you" else his["by"]} saved another answer on {his["at"][:10]}. The firm’s board now says this.', by='watcher', state='open', found=x['at']))
     queue = [dict(q, state=own['decided'].get(q['id'], q['state'])) for q in [*public['queue'], *clashes]] + own['queue']
     activity = [dict({k: v for k, v in x.items() if k not in ('values', 'type', 'finds')}, undone=bool(x.get('undone')) or x['id'] in undone) for x in [*public['activity'], *own['activity']]]
     for x in activity:
@@ -116,7 +127,7 @@ def view(public, own, sources=None, openings=()):
     drops = [dict(at=x['at'], what=x['drop'], firm=values(x).get('Firm', ''), title=values(x).get('Program name', x['label']), link=x['source'], due=values(x).get('Deadline', ''), record=x['record']) for x in activity if x.get('drop') and not x['undone']]
     out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], activity=activity, drops=drops[:200], openings=list(openings))
     if sources is not None:
-        out.update(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed')}) for k, s in sources['sources'].items()])
+        out.update(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed', 'unread')}) for k, s in sources['sources'].items()])
     return out
 
 

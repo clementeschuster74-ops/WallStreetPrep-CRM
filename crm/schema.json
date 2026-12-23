@@ -74,6 +74,7 @@
     },
     "Material kind": {"pdf": "File", "doc": "File", "document": "File", "link": "Article", "cheat sheet": "Guide", "primer": "Guide", "questions": "Practice set"}
   },
+  "notPeople": ["Goldman Sachs", "Morgan Stanley", "Deutsche Bank", "Centerview Partners", "Qatalyst Partners", "Perella Weinberg", "Raine Group", "Houlihan Lokey", "Wells Fargo", "Guggenheim Securities", "William Blair", "Harris Williams", "Ardea Partners", "Solomon Partners", "Lincoln International", "Piper Sandler", "Ducera Partners", "Leerink Partners", "Union Square", "Raymond James", "Cantor Fitzgerald", "Eastdil Secured", "Canaccord Genuity", "Truist Securities", "Fifth Third", "Huntington Capital", "Regions Securities", "Capital One", "Brown Gibbons", "Texas Capital", "Wedbush Securities", "Warburg Pincus", "General Atlantic", "Alpine Investors", "Investor Relations", "Human Resources", "Career Services", "Campus Recruiting", "Investment Banking", "Private Equity", "Dr Pepper", "Dr Martens"],
   "types": {
     "program": {
       "one": "program",

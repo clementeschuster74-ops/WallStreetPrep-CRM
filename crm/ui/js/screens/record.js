@@ -49,8 +49,8 @@
   function line(r, f, usual) {
     if (S.edit?.record === r.id && S.edit.open[0] === f.name) return editor(r, f);
     const v = r.values[f.name], from = r.from?.[f.name], wait = App.waiting().filter(q => q.record === r.id && q.column === f.name), can = !f.fixed && !D.readOnly;
-    return html`<div class="fact ${f.kind === 'long' && v ? 'tall' : ''}" data-key="fact-${f.name}"><dt>${R.label(f)}</dt><dd>${v ? value(r.type, f, v, r) : html`<span class="blank">Blank</span>`}
-      ${from?.at && v ? html`<small class="from">${origin(f, from) === usual ? '' : says(from, f.kind !== 'link')}${from.quote ? html`<q>${from.quote}</q>` : ''}</small>` : ''}
+    return html`<div class="fact ${f.kind === 'long' && v ? 'tall' : ''}" data-key="fact-${f.name}"><dt>${R.label(f)}</dt><dd>${v ? value(r.type, f, v, r) : html`<span class="blank">Blank</span>${f.name === 'Deadline' && App.unread(r) ? html`<small class="from">The posting itself could not be opened yet, so check it there.</small>` : ''}`}
+      ${from?.at && v ? html`<small class="from">${origin(f, from) === usual ? '' : says(from, f.kind !== 'link')}${from.why ? html` ${from.why}` : ''}${from.quote ? html`<q>${from.quote}</q>` : ''}</small>` : ''}
       ${wait.length ? html`<a class="note" href="#updates">${wait.length > 1 ? `${wait.length} answers wait for you: ${wait.map(q => plain(f, q.new)).join(' or ')}` : `Waiting for you: ${plain(f, wait[0].new)}`}</a>` : ''}</dd>
       ${can ? html`<button class="${v ? 'iconbtn' : 'btn small'}" data-do="edit" data-id="${r.id}" data-f="${f.name}" aria-label="${v ? 'Edit' : 'Add'} ${R.label(f)}">${v ? icon('edit') : 'Add'}</button>` : ''}</div>`;
   }

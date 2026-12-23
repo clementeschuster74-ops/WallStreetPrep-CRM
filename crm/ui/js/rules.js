@@ -57,11 +57,12 @@ const Rules = (schema => {
 
   /* No one's name, address, number or profile may be in the data. */
   function person(text) {
-    const t = String(text);
+    let t = String(text);
     if (/[\w.+-]+@[\w-]+\.\w+/.test(t)) return 'Take out the email address. Contact details are never saved.';
-    if (/(?:\+\d{1,3}[ .-]?)?\(?\b\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}/.test(t)) return 'Take out the phone number. Contact details are never saved.';
+    if (/(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}/.test(t)) return 'Take out the phone number. Contact details are never saved.';
     if (/linkedin\.com\/in\//i.test(t)) return 'Take out the profile link. People are never saved.';
-    if (/\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+/.test(t) || /\b(?:[Cc]ontact|[Aa]sk for|[Aa]sk|[Ss]peak to|[Tt]alk to|[Ee]mail|[Rr]each out to|[Pp]resident|[Cc]aptain|[Rr]ecruiter)(?: is)?:? [A-Z][a-z]+ [A-Z][a-z]+\b/.test(t)) return 'This looks like it names a person. Take the name out.';
+    for (const known of schema.notPeople) t = t.replaceAll(known, 'it'); // firms and brands that read like a name
+    if (/\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+/.test(t) || /\b(?:[Cc]ontact|[Aa]sk for|[Ss]peak to|[Tt]alk to|[Ee]mail|[Rr]each out to|[Pp]resident|[Cc]aptain|[Rr]ecruiter)(?: is)?:? [A-Z][a-z]+ [A-Z][a-z]+\b/.test(t)) return 'This looks like it names a person. Take the name out.';
     return '';
   }
 
