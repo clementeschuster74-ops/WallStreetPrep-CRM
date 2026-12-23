@@ -4,7 +4,7 @@ const App = (() => {
   const R = Rules, K = Kit, { html, icon, store } = K, $ = s => document.querySelector(s);
   /* D is what is saved. S is what you are doing. Only S changes while you type. */
   const D = { records: [], queue: [], activity: [], drops: [], sources: [], openings: [], checkedAt: '', loaded: false, trouble: '' };
-  const S = { at: { name: 'home', arg: '' }, me: store.get('me', ''), stars: store.get('stars', []), peek: '', pop: '', edit: null, busy: '', dialog: '', menu: false, lists: store.get('lists', {}), saved: store.get('views', {}), seen: store.get('seen', '') };
+  const S = { at: { name: 'home', arg: '' }, me: store.get('me', ''), stars: store.get('stars', []), peek: '', chat: null, pop: '', edit: null, busy: '', dialog: '', menu: false, lists: store.get('lists', {}), saved: store.get('views', {}), seen: store.get('seen', '') };
   const screens = {}, acts = {}, inputs = {}, submits = {}, drawn = [];
   const screen = (name, draw, more = {}) => { screens[name] = { draw, ...more } };
   const on = o => Object.assign(acts, o), onInput = o => Object.assign(inputs, o), onSubmit = o => Object.assign(submits, o);
@@ -60,14 +60,16 @@ const App = (() => {
   const go = where => { if (location.hash.slice(1) === where) arrive(); else location.hash = where };
   function arrive() {
     const was = S.at; S.at = read(location.hash); S.pop = ''; S.menu = false; S.edit = S.nextEdit || null; S.nextEdit = null; if (S.dialog !== 'add' || was.name !== S.at.name) S.dialog = '';
-    if (was.name !== S.at.name || was.arg !== S.at.arg) { S.peek = ''; scrollTo(0, 0) }
+    if (was.name !== S.at.name || was.arg !== S.at.arg) { S.peek = ''; S.chat = null; pane().scrollTo(0, 0) }
     screens[S.at.name].enter?.(S.at.arg, was); render();
     if (was.name !== S.at.name || was.arg !== S.at.arg) $('#main h1')?.focus({ preventScroll: true });
     S.after?.(); S.after = null;
   }
   const wide = () => innerWidth >= 1180;
+  /* The page scrolls inside its pane on a computer, and as a page on a phone. */
+  const pane = () => innerWidth >= 1024 ? $('#main') : document.scrollingElement;
   /* Beside the list when there is room, on its own page when there is not. */
-  function openRecord(id, page) { if (!rec(id)) return toast('That record is no longer saved.'); if (page || !wide() || !screens[S.at.name].peeks) return go(id); S.edit = null; S.peek = id; S.pop = ''; render(); $('#peek h2')?.focus({ preventScroll: true }) }
+  function openRecord(id, page) { if (!rec(id)) return toast('That record is no longer saved.'); if (page || !wide() || !screens[S.at.name].peeks) return go(id); S.edit = null; S.cell = null; S.peek = id; S.chat = null; S.tab = 'details'; S.pop = ''; render(); $('#peek h2')?.focus({ preventScroll: true }) }
 
   /* ---- Shared pieces ---- */
   const TONE = { Opened: 'open', Expected: 'soon', Estimated: 'soon', Closed: 'shut', Active: 'open', Inactive: 'shut', Merged: 'shut' };
@@ -88,12 +90,22 @@ const App = (() => {
     return v;
   }
   const plain = (f, v) => !v ? '' : f?.kind === 'date' ? K.day(v) : f?.kind === 'ref' ? R.titleOf(R.refRecord(f, v, D.records) || { type: f.to, values: { [T[f.to].title]: v } }) : v;
+  /* A small square with a record's first letters, so rows are found by shape and color as well as by name. */
+  const HUES = 6, hue = t => [...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES;
+  const mono = name => { const w = String(name || '').replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(x => x && !/^(and|of|the|co|university)$/i.test(x)); return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true">${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>` };
+  const tile = type => html`<i class="tile-icon t-${type}" aria-hidden="true">${icon(iconOf(type))}</i>`;
+  /* The mark in front of a record: its firm, school or own first letters, or its kind where there is no name to shorten. */
+  const mark = r => ['firm', 'school', 'club'].includes(r.type) ? mono(R.titleOf(r)) : r.type === 'program' ? mono(r.values.Firm) : tile(r.type);
+  const fieldIcon = f => icon({ list: 'tag', date: 'calendar', link: 'link', domain: 'link', long: 'lines', file: 'file', year: 'calendar', ref: iconOf(f.to) }[f.kind] || 'text');
+  /* The bar on top of every page: where you are on the left, what you can do on the right. The assistant is on all of them. */
+  const askBtn = () => Data.can.ask && S.at.name !== 'ask' ? html`<button class="btn" data-do="chat" aria-pressed="${!!S.chat}" aria-label="Ask the assistant">${icon('ask')}<span class="word">Ask</span></button>` : '';
+  const head = ({ mark: m, crumb, title, h1 = true, after = '', acts = '' }) => html`<header class="head">${m || ''}${crumb ? html`<a class="crumb" href="#${crumb[0]}">${crumb[1]}</a><span class="slash" aria-hidden="true">/</span>` : ''}${h1 ? html`<h1 tabindex="-1">${title}</h1>` : html`<span class="here">${title}</span>`}${after}<div class="acts">${acts}${askBtn()}</div></header>`;
   const star = r => html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`;
   const under = r => [r.type === 'program' ? r.values.Firm : '', r.values.School && r.type !== 'school' ? r.values.School : '', r.type === 'program' ? r.values.Cycle : '', r.type === 'firm' ? r.values['Firm type'] : '', r.type === 'firm' ? r.values.HQ : '', r.type === 'school' ? r.values.City : '', r.type === 'question' || r.type === 'material' ? r.values.Topic : '', r.type === 'material' ? r.values.Kind : '', r.type === 'question' ? r.values.Firm : ''].filter(Boolean).join(', ');
   /* One line for one record, the same everywhere. */
   function row(r, { end, icon: withIcon = true } = {}) {
     const last = end !== undefined ? end : r.type === 'program' ? r.values.Deadline && r.values.Status === 'Opened' ? value('program', R.fieldOf('program', 'Deadline'), r.values.Deadline, r) : pill(r.values.Status) : '';
-    return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? icon(iconOf(r.type)) : ''}<span class="grow"><b>${R.titleOf(r)}</b><small>${under(r)}</small></span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`;
+    return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? mark(r) : ''}<span class="grow"><b>${R.titleOf(r)}</b><small>${under(r)}</small></span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`;
   }
   /* A button with a menu that always opens downward. */
   const menu = (id, face, body, { cls = '', label = '' } = {}) => html`<span class="popwrap" data-key="pop-${id}"><button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}</span>`;
@@ -118,12 +130,13 @@ const App = (() => {
   const LINKS = [['home', 'Home', 'home'], ['ask', 'Ask', 'ask'], ['updates', 'Updates', 'updates']];
   const here = where => { const a = S.at, r = a.name === 'record' && rec(a.arg); return (a.name === where || a.name === 'list' && T[a.arg].many === where || r && T[r.type].many === where) ? 'page' : false };
   const badge = n => n ? html`<i class="badge">${n}<span class="sr"> waiting</span></i>` : '';
-  const nav = () => html`<a class="brand" href="#home"><img src="mark.svg" alt="" width="34" height="34"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a>
-    <button class="btn main addbtn" data-do="add">${icon('plus')}Add<kbd>N</kbd></button>
-    <button class="btn find" data-do="find">${icon('search')}Search<kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button>
-    <div class="links">${LINKS.map(([w, n, i]) => html`<a href="#${w}" aria-current="${here(w)}">${icon(i)}${n}${w === 'updates' ? badge(decisions().length) : ''}</a>`)}</div>
-    <div class="links" role="group" aria-label="Records">${Object.entries(T).map(([k, t]) => html`<a href="#${t.many}" aria-current="${here(t.many)}">${icon(iconOf(k))}${t.menu}<span class="count">${D.records.filter(r => r.type === k).length}</span></a>`)}</div>
-    <div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}Fill in blanks</a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}Fields</a></div>`;
+  /* Who is signed in, the People link and Sign out go here once the CRM is shared. */
+  const account = () => '';
+  const kept = () => { const l = S.stars.map(rec).filter(Boolean).slice(0, 6), v = Object.entries(S.saved).flatMap(([k, l]) => T[k] ? l.map(v => [k, v.name]) : []).slice(0, 6); return l.length + v.length ? html`<div class="links" role="group" aria-label="Starred"><b>Starred</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}${l.map(r => html`<a href="#${r.id}" data-do="open" data-id="${r.id}" data-key="st-${r.id}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>` : '' };
+  const nav = () => html`<div class="side-top"><a class="brand" href="#home"><img src="mark.svg" alt="" width="28" height="28"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a></div>
+    <div class="links first"><button data-do="find">${icon('search')}<span>Search</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button><button data-do="add">${icon('plus')}<span>Add</span><kbd>N</kbd></button>${LINKS.map(([w, n, i]) => html`<a href="#${w}" aria-current="${here(w)}">${icon(i)}<span>${n}</span>${w === 'updates' ? badge(decisions().length) : ''}</a>`)}</div>
+    <div class="links" role="group" aria-label="Records"><b>Records</b>${Object.entries(T).map(([k, t]) => html`<a href="#${t.many}" aria-current="${here(t.many)}">${tile(k)}<span>${t.menu}</span><span class="count">${D.records.filter(r => r.type === k).length}</span></a>`)}</div>
+    ${kept()}<div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}<span>Fill in blanks</span></a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}<span>Fields</span></a>${account()}</div>`;
   const bar = () => html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`;
   const skeleton = () => html`<div class="page" aria-busy="true"><h1 tabindex="-1">Loading</h1><div class="bones">${[80, 62, 70, 48, 66].map(w => html`<i style="width:${w}%"></i>`)}</div></div>`;
   const broken = () => html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`;
@@ -134,10 +147,10 @@ const App = (() => {
     else {
       const s = screens[S.at.name]; if (S.peek && !rec(S.peek)) S.peek = '';
       K.draw($('#main'), s.draw(S.at.arg));
-      K.draw($('#peek'), S.peek ? App.peek(rec(S.peek)) : html``); document.body.classList.toggle('peeking', !!S.peek);
+      K.draw($('#peek'), S.chat ? App.chat() : S.peek ? App.peek(rec(S.peek)) : html``); $('#peek').setAttribute('aria-label', S.chat ? 'Assistant' : 'Record'); document.body.classList.toggle('peeking', !!(S.peek || S.chat));
       const title = $('#main h1')?.textContent; if (title && title !== last) document.title = `${last = title} | Wall Street Prep Recruiting`;
     }
-    K.draw($('#top'), html`<a class="brand" href="#home"><img src="mark.svg" alt="" width="34" height="34"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a><button class="iconbtn" data-do="find" aria-label="Search">${icon('search')}</button>`); K.draw($('#nav'), nav()); K.draw($('#bar'), bar()); document.body.classList.toggle('menu', S.menu);
+    K.draw($('#top'), html`<a class="brand" href="#home"><img src="mark.svg" alt="" width="28" height="28"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a><button class="iconbtn" data-do="find" aria-label="Search">${icon('search')}</button>`); K.draw($('#nav'), nav()); K.draw($('#bar'), bar()); document.body.classList.toggle('menu', S.menu);
     dialog(); drawn.forEach(f => f());
     // A menu near the right edge moves left, never up.
     for (const p of document.querySelectorAll('.popwrap > .pop')) { p.style.left = '0'; const over = p.getBoundingClientRect().right - document.documentElement.clientWidth + 12; if (over > 0) p.style.left = -over + 'px' }
@@ -156,7 +169,7 @@ const App = (() => {
   on({
     reload: () => { D.trouble = ''; render(); refresh() },
     open: (e, ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return true; if (S.dialog) { S.dialog = ''; render() } openRecord(e.dataset.id) },
-    page: e => openRecord(e.dataset.id, true), unpeek: () => { const id = S.peek; S.peek = ''; S.edit = null; render(); document.querySelector(`#main [data-id="${id}"]`)?.focus() },
+    page: e => openRecord(e.dataset.id, true), unpeek: () => { if (S.chat) { S.chat = null; render(); return document.querySelector('[data-do=chat],[data-do=askabout]')?.focus() } const id = S.peek; S.peek = ''; S.edit = null; render(); document.querySelector(`#main [data-id="${id}"]`)?.focus() },
     star: e => { const id = e.dataset.id; S.stars = S.stars.includes(id) ? S.stars.filter(x => x !== id) : [...S.stars, id]; store.set('stars', S.stars); render() },
     pop: e => { S.pop = S.pop === e.id ? '' : e.id; render(); const p = $(`#${e.id}-pop`); if (p) { p.scrollIntoView({ block: 'nearest' }); p.querySelector('input,button,a')?.focus({ preventScroll: true }) } },
     menu: () => { S.menu = !S.menu; render(); if (S.menu) $('#nav a')?.focus() }, close: hide,
@@ -183,17 +196,17 @@ const App = (() => {
     if (ev.key === 'Escape') {
       if (S.pop) { const id = S.pop; ev.preventDefault(); S.pop = ''; render(); return $('#' + id)?.focus() }
       if (S.edit) { ev.preventDefault(); return acts.editoff() }
-      if (S.dialog) { ev.preventDefault(); return hide() } if (S.menu) { S.menu = false; return render() } if (S.peek) return acts.unpeek();
+      if (S.dialog) { ev.preventDefault(); return hide() } if (S.menu) { S.menu = false; return render() } if (S.peek || S.chat) return acts.unpeek();
     }
     for (const k of keys) if (k(ev, typing) === true) return;
     if (typing || ev.metaKey || ev.ctrlKey || ev.altKey || S.dialog) return;
-    if (ev.key === 'n') { ev.preventDefault(); acts.add() } if (ev.key === '/') { ev.preventDefault(); const q = $('#q'); q ? q.focus() : acts.find() }
+    if (ev.key === 'n') { ev.preventDefault(); acts.add() } if (ev.key === 'a' && acts.chat) { ev.preventDefault(); acts.chat() } if (ev.key === '/') { ev.preventDefault(); const q = $('#q'); q ? q.focus() : acts.find() }
   });
   addEventListener('hashchange', arrive);
-  let sized; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.peek && !wide()) { const id = S.peek; S.peek = ''; go(id) } else render() }) });
+  let sized; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.chat && !wide()) S.chat = null; if (S.peek && !wide()) { const id = S.peek; S.peek = ''; go(id) } else render() }) });
   /* The page looks again by itself, so a drop shows without anyone reloading. */
   if (!Data.preview) { setInterval(() => document.hidden || S.busy || refresh(true), 60e3); document.addEventListener('visibilitychange', () => document.hidden || refresh(true)) }
   function start() { S.at = read(location.hash); screens[S.at.name].enter?.(S.at.arg, {}); render(); return refresh() }
 
-  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pill, value, plain, star, under, row, menu, empty, who, signed, toast, render, show, hide, start, take };
+  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pane, pill, value, plain, mono, mark, tile, fieldIcon, head, star, under, row, menu, empty, who, signed, toast, render, show, hide, start, take };
 })();

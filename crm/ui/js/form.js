@@ -59,7 +59,7 @@ const Form = (() => {
   }
   function said(d, f, J, name = f.name, raw = d.raw[f.name]) {
     const p = J.problems[name], c = J.checks[f.name];
-    if (name === f.name && c?.either) return html`<span class="bad">Which day? ${c.either.map(x => html`<button type="button" class="btn small" data-do="setdate" data-d="${d.key}" data-f="${f.name}" data-v="${x}">${Kit.fullDay(x)}</button>`)}</span>`;
+    if (name === f.name && c?.either) return html`<span class="bad">Which day? ${c.either.map(x => html`<button type="button" class="btn" data-do="setdate" data-d="${d.key}" data-f="${f.name}" data-v="${x}">${Kit.fullDay(x)}</button>`)}</span>`;
     if (p && (raw || d.tried)) return html`<span class="bad">${p}</span>`;
     if (name !== f.name) return '';
     if (c?.warn) return html`<span class="warn">${f.kind === 'date' ? Kit.fullDay(c.value) + '. ' : ''}${c.warn}</span>`;
