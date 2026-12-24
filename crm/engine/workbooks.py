@@ -46,6 +46,17 @@ def pictures(page, folder):
 
 
 # ---- Out
+ELSEWHERE = re.compile(r'\btrackr\b', re.I)  # another service's own listing: what only it said is not made public
+
+
+def published(record, values):
+    """The values as they are written out. A program that only another service reported goes without that service's name and dates."""
+    if not any(ELSEWHERE.search(v) for v in [*record['values'].values(), *values.values()]):
+        return values
+    dates = ('Opened on', 'Deadline', 'Deadline time', 'Expected window')
+    return {k: 'Not confirmed.' if ELSEWHERE.search(v) else v for k, v in values.items() if k not in dates}
+
+
 def look_at(rows):
     """What a person should read before it is made public: a handle, a profile, or two words that could be a name."""
     words = lambda t: re.findall(r'[^\W\d_]+', t)
@@ -106,8 +117,9 @@ def export(store, out=DATA):
         new = x['field'] == '' and bool(x.get('values'))
         needed = {*name_of(r['type'], r['values']), *(f['name'] for f in TYPES[r['type']]['fields'] if f.get('need'))}
         now = {k: gave[r['id']][k] if (r['id'], k) in theirs else r['values'].get(k, '') for k in (x['values'] if new else [x['field']]) if (r['id'], k) not in theirs or new and k in needed}
+        now = published(r, now)
         same = now == (x['values'] if new else {x['field']: x['value']})
-        base = dict(type=r['type'], at=x['at'], **{k: x[k] for k in ('source', 'quote') if x.get(k) and (same or new and k == 'source') and not private(x[k])})
+        base = dict(type=r['type'], at=x['at'], **{k: x[k] for k in ('source', 'quote') if x.get(k) and (same or new and k == 'source') and not ELSEWHERE.search(x[k]) and not private(x[k])})
         if new:
             made[r['id']] = dict(base, values=now)
         elif r['id'] in made:
@@ -215,7 +227,7 @@ def bring_in(store):
                 if 'of' in row or found and found['id'] in ours:
                     for k, v in values.items():
                         old = found['values'].get(k, '')
-                        if old != v and (found['id'], k) not in theirs:
+                        if old != v and (found['id'], k) not in theirs and published(found, {k: old}).get(k) != v:  # what was published may say less than this copy
                             wrote.append(dict(base, id=digest(BY, found['id'], k, v), record=found['id'], label=intake.name_of(found), field=k, old=old, value=v))
                             found['values'][k] = v
                             here.put(found)

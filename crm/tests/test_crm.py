@@ -596,9 +596,15 @@ class People(Base):
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder) / 'data'
             shutil.copytree(self.data, data)
+            told = add('XLSX', self.item('program', {'Firm': 'Pell River', 'Program name': '2028 Spring Program', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Expected', 'Expected window': 'early Jan 2027', 'Verification': 'Not confirmed. An estimate by Trackr US 2028.'}))
             workbooks.export(self.store, data)
             text = (data / 'workbooks.json').read_text()
-            self.assertNotRegex(text, 'Mine|Stray')
+            self.assertNotRegex(text, 'Mine|Stray|Trackr|early Jan')
+            old = Store(data, self.private, lambda: self.at)  # the copy it came from keeps what it knows, whatever it has brought in
+            own = load(self.private, 'own.json')
+            save(self.private, 'own.json', dict(own, brought=[]))
+            workbooks.bring_in(old)
+            self.assertEqual({k: v for k, v in next(r for r in old.view()['records'] if r['id'] == told)['values'].items() if k in ('Expected window', 'Verification')}, {'Expected window': 'early Jan 2027', 'Verification': 'Not confirmed. An estimate by Trackr US 2028.'})
             self.assertEqual([f.name for f in (data / 'logos').iterdir()], ['school-lake-university.png'])
             copy_ = Store(data, Path(folder) / 'private', lambda: self.at)
             add('AB', uni, copy_)
