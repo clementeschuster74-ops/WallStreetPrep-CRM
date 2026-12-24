@@ -79,6 +79,22 @@ class Watching(Base):
         d = self.store.view()['drops']
         self.assertEqual([(x['what'], x['title'], x['due']) for x in d], [('opened', '2028 Restructuring Summer Analyst', '2027-02-01')])
 
+    def test_every_firm_in_the_list_has_a_record_and_every_board_a_reader(self):
+        listed, read = json.loads(boards.MORE.read_text(encoding='utf-8')), boards.sources()
+        self.assertEqual(len({s['id'] for s in read}), len(read))
+        self.assertEqual({s['provider'] for s in listed if 'provider' in s} - {s['provider'] for s in boards.feeds.load_sources()} - {'greenhouse', 'workday', 'oracle', 'ashby', 'lever'}, set())
+        kinds = json.loads((boards.ROOT / 'crm/schema.json').read_text(encoding='utf-8'))['lists']['Firm type']
+        rows = {r['Firm']: r for r in watch.firms(read)}
+        for s in listed:
+            self.assertIn(rows[s['firm']]['Firm type'], kinds, s['firm'])
+            self.assertEqual('provider' in s, any(x['id'] == s['id'] for x in read), s['id'])
+
+    def test_the_day_a_site_drops_old_postings_is_not_a_deadline(self):
+        src = {'provider': 'oracle', 'host': 'x.example', 'site': 'S'}
+        due = lambda a, b: boards.detail(src, 'https://x.example/job/1', type('C', (), {'json': lambda self, url: {'items': [{'ExternalPostedStartDate': a, 'ExternalPostedEndDate': b}]}})())['due']
+        self.assertEqual(due('2026-09-25T20:51:37+00:00', '2027-09-25T20:51:37+00:00'), '')
+        self.assertEqual(due('2026-12-01T20:00:00+00:00', '2027-01-15T05:00:00+00:00'), '2027-01-14')
+
     def test_a_quiet_run_writes_no_change(self):
         self.run_(T.format(1, 0), a=[row(1)])
         before = (self.data / PUBLIC).read_bytes()
@@ -240,6 +256,27 @@ class Watching(Base):
             self.assertEqual((seen['unread'], [r['due'] for r in rows]), (0, ['2027-01-09'] * 2))
             watch.read(A, seen, None, T.format(1, 6))
             self.assertEqual(len(asked), 3)  # once a day is enough
+
+    def test_what_a_posting_says_is_saved_with_its_words(self):
+        told = lambda n, visa, **k: row(n, facts={'Visa sponsorship': (visa, f'We say {visa}.'), **k}, page=True, words='', ends=False, maybe=[], form='')
+        self.run_(T.format(1, 0), a=[told(1, 'No', Pay=('$110,000 a year', 'It pays.'))])
+        r = self.programs()[0]
+        self.assertEqual((r['values']['Visa sponsorship'], r['from']['Visa sponsorship']['quote'], r['from']['Pay']['url'], len(self.store.view()['activity'])), ('No', 'We say No.', row()['link'], 1))
+        self.run_(T.format(2, 0), a=[told(1, 'Yes')])  # it says something else now: that is news, and pay is gone
+        r, last = self.programs()[0], self.store.view()['activity'][0]
+        self.assertEqual((r['values']['Visa sponsorship'], 'Pay' in r['values'], last['field'], last['old'], last['quote']), ('Yes', False, 'Visa sponsorship', 'No', 'We say Yes.'))
+        self.run_(T.format(2, 1), a=[told(1, 'Yes'), told(2, 'No')])  # two offices disagree: neither is saved
+        self.assertNotIn('Visa sponsorship', self.programs()[0]['values'])
+
+    def test_a_person_wins_over_what_a_posting_says_and_is_asked(self):
+        told = lambda visa: row(facts={'Visa sponsorship': (visa, f'We say {visa}.')} if visa else {}, page=True, words='', ends=False, maybe=[], form='')
+        self.run_(T.format(1, 0), a=[told('')])
+        self.at = T.format(1, 1)
+        self.store.add([dict(id='v', kind='change', type='program', record=self.programs()[0]['id'], label='', field='Visa sponsorship', old='', value='Yes', source='https://pell.example/visa', by='OO', at=self.at)], approve=True)
+        self.assertEqual(self.programs()[0]['values']['Visa sponsorship'], 'Yes')
+        self.run_(T.format(1, 2), a=[told('No')])
+        v = self.store.view()
+        self.assertEqual((self.programs()[0]['values']['Visa sponsorship'], [(q['column'], q['old'], q['new'], q['quote']) for q in v['queue']]), ('Yes', [('Visa sponsorship', 'Yes', 'No', 'We say No.')]))
 
     def test_no_country_means_a_person_decides_and_abroad_is_left_out(self):
         self.run_(T.format(1, 0), a=[row(1, region='', place=''), row(2, 'London 2028 Summer Analyst', region='abroad')])

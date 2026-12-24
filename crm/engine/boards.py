@@ -171,10 +171,15 @@ class Client(feeds.Client):
 
 
 # ---- The boards ----
+def followed():
+    """Firms in boards.json with no "provider": the CRM keeps a record of them, but there is no board it can read."""
+    return [s for s in json.loads(MORE.read_text(encoding='utf-8')) if 'provider' not in s]
+
+
 def sources():
     """Every board to read: the tracker's, and the ones in boards.json for firms it does not cover."""
     out = feeds.load_sources()
-    more = json.loads(MORE.read_text(encoding='utf-8'))
+    more = [s for s in json.loads(MORE.read_text(encoding='utf-8')) if 'provider' in s]
     have = {s['id'] for s in out}
     for s in more:
         if s['id'] in have or s['provider'] not in feeds.ADAPTERS:
@@ -219,7 +224,8 @@ def told(page):
 
 
 def detail(src, url, client):
-    """{'text', 'due', 'place', 'country'} from a posting's own page. Lists leave out most deadlines."""
+    """{'text', 'due', 'place', 'country', 'form'} from a posting's own page. Lists leave out most deadlines. 'form' is what
+    its application form asks: [(label, required, kinds of box)]. Only Greenhouse shows that without starting an application."""
     kind, ident = src['provider'], url.rstrip('/').rsplit('/', 1)[-1]
     if kind == 'workday':
         base = f'https://{src["host"]}/recruiting/{src["tenant"]}/{src["site"]}' if src['host'].endswith('myworkdaysite.com') else f'https://{src["host"]}/{src["site"]}'
@@ -227,11 +233,15 @@ def detail(src, url, client):
         places = [p for p in [info.get('location'), *(info.get('additionalLocations') or [])] if isinstance(p, str)]
         return {'text': plain(info.get('jobDescription')), 'due': feeds.iso_day(info.get('endDate')), 'place': '; '.join(dict.fromkeys(places))[:300], 'country': (info.get('country') or {}).get('descriptor') or ''}
     if kind == 'greenhouse':
-        info = client.json(f'https://boards-api.greenhouse.io/v1/boards/{src["board"]}/jobs/{ident}')
-        return {'text': plain(info.get('content')), 'due': feeds.iso_day(info.get('application_deadline'))}
+        info = client.json(f'https://boards-api.greenhouse.io/v1/boards/{src["board"]}/jobs/{ident}?questions=true')
+        form = [(plain(q.get('label')), bool(q.get('required')), [f.get('type') for f in q.get('fields') or []]) for q in info.get('questions') or []]
+        return {'text': plain(info.get('content')), 'due': feeds.iso_day(info.get('application_deadline')), 'form': form}
     if kind == 'oracle':
         info = client.json(f'https://{src["host"]}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22{ident}%22,siteNumber={src["site"]}')['items'][0]
-        return {'text': plain('\n'.join(v for k, v in info.items() if isinstance(v, str) and ('Str' in k or 'Description' in k))), 'due': last_day(info.get('ExternalPostedEndDate'))}
+        due, opened = last_day(info.get('ExternalPostedEndDate')), feeds.iso_day(info.get('ExternalPostedStartDate'))
+        if due and opened and (dt.date.fromisoformat(due) - dt.date.fromisoformat(opened)).days > 180:
+            due = ''  # the day the site takes old postings down by itself, not a day to apply by
+        return {'text': plain('\n'.join(v for k, v in info.items() if isinstance(v, str) and ('Str' in k or 'Description' in k))), 'due': due}
     if kind == 'ashby':
         jobs = client.once(f'https://api.ashbyhq.com/posting-api/job-board/{src["board"]}')['jobs']
         return {'text': plain(next(j for j in jobs if j['id'] == ident).get('descriptionHtml'))}
@@ -301,7 +311,8 @@ def deadline(text, today):
 # ---- Which program a title is for. The rules of src/data/jobFeeds.ts, and COVERED for what they missed on 23 Dec 2026. ----
 I = re.I
 INSIGHT = re.compile(r'\binsights? (?:days?|week|program(?:me)?|event|series|session)s?\b|\bearly insights?\b|\bdiscovery (?:days?|program(?:me)?|series)\b|\b(?:sophomore|freshman|first[- ]year)s? (?:program(?:me)?|insight|summit|series|day|leadership)\b|\bspring (?:insight|week|program(?:me)?)\b', I)
-OTHER = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|(?<!rising )senior|experienced|lateral|attorney|legal|counsel|recruit\w*|talent|consultant|operations|compliance|technology(?!,? (?:(?:&|and) )?media| investment banking)|software|engineer\w*|it|data|marketing|hr|hospitality|conference|graphic|facilities|accounting|controller|audit|business development|business transformation|continuous improvement|coordinator|public relations|design|client services|shadow|mba|phd)\b', I)
+OTHER = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|(?<!rising )senior|experienced|lateral|attorney|legal|counsel|recruit\w*|talent|consultant|operations|compliance|technology(?!,? (?:(?:&|and) )?media| investment banking)|software|engineer\w*|it|data|marketing|hr|hospitality|conference|graphic|facilities|accounting|controller|audit|business development|business transformation|continuous improvement|coordinator|public relations|human (?:capital|resources)|business analytics|design|client services|shadow|mba|phd)\b', I)
+BANKS = ('Bulge bracket', 'Elite boutique', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique')
 NOT_BANKING = re.compile(r'\b(?:wealth|asset management|research|trading|strats?|quant\w*)\b', I)  # other teams at a bank, the work itself at a fund
 NOT_NEAR = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|senior|experienced|lateral|attorney|counsel|mba|phd|wealth|asset management|operations|software|engineer\w*|technology|audit|marketing|research|trading)\b', I)
 SUMMER = re.compile(r'\bsummer\b', I)

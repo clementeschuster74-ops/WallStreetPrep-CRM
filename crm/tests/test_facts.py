@@ -1,0 +1,74 @@
+"""What a posting says about itself. Every sentence here is worded the way a real posting words it."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
+from facts import facts  # noqa: E402
+
+
+def get(field, text, title='2028 Summer Analyst', form=()):
+    return facts(title, text, form).get(field, ('',))[0]
+
+
+class Facts(unittest.TestCase):
+    def check(self, field, cases):
+        for text, want in cases:
+            with self.subTest(text):
+                self.assertEqual(get(field, text), want)
+
+    def test_visa(self):
+        self.check('Visa sponsorship', [
+            ('The firm is not currently hiring individuals for this position who now or in the future require sponsorship for employment visa status.', 'No'),
+            ('Legally authorized to work in the U.S. and will not require sponsorship in the future.', 'No'),
+            ('You must be work authorized in the United States without the need for employer sponsorship.', 'No'),
+            ('We offer visa sponsorship to interns who qualify.', 'Yes'),
+            ('Visa sponsorship is decided on a case-by-case basis for applicants.', 'Case by case'),
+            ('Will you now or in the future require sponsorship for employment visa status?', ''),
+            ('We do not only advise financial sponsors; we hire applicants who like deals.', ''),
+            ('We offer visa sponsorship to interns.\nWe cannot offer visa sponsorship to applicants for this role.', ''),
+        ])
+
+    def test_class_year_and_gpa(self):
+        self.check('Graduating class', [
+            ('Anticipated graduation between December 2028 - June 2029', 'December 2028 to June 2029'),
+            ('You are graduating between December 2028 and June 2029.', 'December 2028 to June 2029'),
+            ('Expected graduation date in December 2028 or May/June 2029', 'December 2028 or May/June 2029'),
+            ('Enrolled in a degree program, graduating in Dec. 2028 or Spring 2029', 'Dec 2028 or Spring 2029'),
+            ('Rising seniors (class of 2029) at an accredited college', 'Class of 2029'),
+            ('Top interns get full-time offers upon graduation.', ''),
+        ])
+        self.check('Minimum GPA', [('A minimum cumulative GPA of 3.5', '3.5'), ('Strong record (3.5+ GPA on a 4.0 scale)', '3.5'), ('Cumulative GPA of 3.50 or above preferred', '3.5 preferred'), ('Please put your GPA on your resume', ''), ('GPA on a 4.0 scale', '')])
+        self.check('Year of study', [('A program for rising seniors.', 'Penultimate year'), ('For penultimate or final year students.', ''), ('Work with junior and senior bankers.', '')])
+
+    def test_pay(self):
+        self.check('Pay', [
+            ('The annual base salary is $90,000 (USD), prorated for the summer.', '$90,000 a year'),
+            ('Salary Range: $115,000 – $125,000', '$115,000 to $125,000 a year'),
+            ('California Range: $28/hr - $32/hr', '$28 to $32 an hour'),
+            ('$110,000 — $110,000 USD', '$110,000 a year'),
+            ('The base salary range for this role is $15,000 to $17,000 per month.', '$15,000 to $17,000 a month'),
+            ('We have advised on over $100 billion of deals and pay well.', ''),
+            ('Interns get a $5,000 sign-on bonus on top of their pay.', ''),
+        ])
+
+    def test_review_tests_and_time(self):
+        self.check('Review type', [('Applications will be reviewed on a rolling basis.', 'Rolling'), ('Application deadline: Rolling basis', 'Rolling'), ('We keep the ball rolling.', '')])
+        self.check('Test provider', [('You will receive a link to our pre-interview assessment, Suited.', 'Suited'), ('A video interview powered by HireVue.', 'HireVue'), ('Methods suited to industrial businesses, and a test of character.', '')])
+        self.check('Online test', [('You must complete the Suited assessment.', 'Required'), ('We run vendor risk assessments.', '')])
+        self.check('Deadline time', [('The application deadline is January 3 at 11:59 PM PST.', '11:59 PM PST'), ('Coffee is at 9 AM.', '')])
+
+    def test_documents(self):
+        form = [('Resume/CV', True, ['input_file', 'textarea']), ('Cover Letter', False, ['input_file', 'textarea']), ('Please explain your interest in the group.', True, ['textarea']), ('If yes, give details', True, ['textarea'])]
+        self.assertEqual([get(f, '', form=form) for f in ('Cover letter', 'Transcript', 'Written questions')], ['Optional', 'Not asked', 'Required'])
+        self.assertEqual(get('Cover letter', 'Please upload a cover letter with your resume.', form=form), 'Required')
+        self.assertEqual(get('Cover letter', 'We keep information in your resume and cover letter private.'), '')
+        self.assertEqual(facts('2028 Program', ''), {})  # a blank is "it does not say"
+
+    def test_from_the_title(self):
+        for title, want in [('2028 Investment Banking Summer Analyst, Real Estate', 'Investment banking: M&A and coverage'), ('2028 Restructuring Summer Analyst', 'Restructuring'), ('Real Estate Intern, Acquisitions', 'Real estate'), ('2028 Summer Analyst', '')]:
+            self.assertEqual(get('Track', '', title), want)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -82,6 +82,12 @@ def next_id(type_, records, own=False):
 def view(public, own, sources=None, openings=()):
     records = copy.deepcopy(public['records'])
     by = {r['id']: r for r in records}
+    stated = {}  # what a posting says about itself: {(record, field): where it says so}
+    for r in records:
+        for p in r.get('postings', ()):
+            for field, (value, quote, at) in p.pop('facts', {}).items():
+                if r['values'].get(field) == value:
+                    stated.setdefault((r['id'], field), dict(value=value, url=p['link'], quote=quote, at=at, by='watcher'))
     undone = {x['undoes'] for x in own['activity'] if x.get('undoes') and not x.get('undone')}
     mine, clashes, same, learned = {}, [], {}, []
     for x in own['activity']:  # oldest first
@@ -111,6 +117,12 @@ def view(public, own, sources=None, openings=()):
         elif x['record'] in by:
             by[x['record']]['values'][x['field']] = x['value']
             mine[x['record'], x['field']] = x
+    for (id_, field), s in stated.items():
+        if (id_, field) in mine:
+            v = by[id_]['values']
+            learned.append(dict(id=digest(id_, field, s['value']), at=s['at'], record=id_, label=f'{v["Firm"]}, {v["Program name"]}', field=field, value=s['value'], source=s['url'], quote=s['quote']))
+        elif id_ in by:
+            by[id_].setdefault('from', {})[field] = {k: v for k, v in s.items() if k != 'value'}
     for x in [*filter(None, learned), *public['activity']]:  # what the updater learned after a person gave their own answer
         his = mine.get((x['record'], x['field']))
         if his and not his.get('undoes') and x['at'] > his['at']:
