@@ -119,6 +119,81 @@ describe('flows', { concurrency: 4 }, () => {
     { dark: true },
   )
 
+  flow(
+    'a deadline that waits for a yes shows in the lists, and the soonest comes first in Updates',
+    'home',
+    async (p) => {
+      const day = (n) => p.evaluate((n) => Kit.plus(Kit.today(), n), n),
+        soon = await day(5),
+        later = await day(40)
+      const id = await p.evaluate(
+        ({ soon, later }) => {
+          const l = App.D.records.filter((r) => r.type === 'program' && App.isOpen(r)),
+            [a, b] = l
+          delete a.values.Deadline
+          b.values.Deadline = soon
+          b.postings = [{ link: 'https://jobs.example/1', due: soon, ends: true, read: soon }]
+          const ask = (id, v) => ({
+            id,
+            kind: 'change',
+            type: 'program',
+            record: a.id,
+            column: 'Deadline',
+            old: '',
+            new: v,
+            url: 'https://jobs.example/2',
+            by: 'watcher',
+            state: 'open',
+            found: new Date().toISOString(),
+          })
+          const row = (id, d) => ({
+            ...ask(id, ''),
+            kind: 'new',
+            record: '',
+            column: '',
+            row: { ...b.values, 'Program name': 'Program ' + id, Deadline: d },
+          })
+          App.take({ ...App.D, queue: [row('later', later), row('none', ''), ask('soon', soon)] })
+          App.openList('program', { look: 'tracker', where: { Firm: [a.values.Firm] } })
+          return { a: a.id, b: b.id }
+        },
+        { soon, later },
+      )
+      const says = await p.evaluate((d) => `May close ${Kit.day(d)} needs your yes`, soon)
+      A.ok((await p.locator('.tracker').innerText()).replace(/\s+/g, ' ').includes(says), 'tracker')
+      await p.evaluate(() => App.openList('program', { look: 'table' }))
+      A.ok((await p.locator(`tr[data-key="tr-${id.a}"]`).innerText()).replace(/\s+/g, ' ').includes(says), 'list')
+      await p.setViewportSize({ width: 390, height: 844 })
+      A.ok(await p.locator(`tr[data-key="tr-${id.a}"] .when`).first().isVisible(), 'on a phone too')
+      await p.evaluate(() => App.go('updates'))
+      A.deepEqual(await p.locator('.decide').evaluateAll((l) => l.map((e) => e.dataset.key)), [
+        'q-soon',
+        'q-later',
+        'q-none',
+      ])
+      await p.evaluate((id) => App.go(id), id.b)
+      A.match(await p.locator('.next').innerText(), /Apply before/)
+    },
+  )
+
+  flow(
+    'evidence: a long link stays inside a phone',
+    'home',
+    async (p) => {
+      await p.evaluate(() => {
+        const r = App.D.records.find((r) => r.type === 'program'),
+          url = 'https://jobs.example/recruiting/' + 'a-very-long-name-'.repeat(12)
+        r.values['Application link'] = url
+        r.from = { 'Application link': { url, at: new Date().toISOString(), by: 'you', quote: 'x'.repeat(200) } }
+        App.take({ ...App.D })
+        App.go('evidence')
+      })
+      await p.waitForSelector('.grid')
+      A.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
+    },
+    { w: 320, h: 700 },
+  )
+
   flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
     await p.evaluate(() => App.openList('program', { look: 'tracker' }))
     const d = await data(),

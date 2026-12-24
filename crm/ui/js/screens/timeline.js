@@ -21,14 +21,13 @@
       : 'Deadline not known yet'
   function lanes(list, end) {
     const m = new Map(),
-      put = (key, r, off) => (m.has(key) ? m.get(key).l.push(r) : m.set(key, { key, l: [r], off, sort: off || '9' })),
-      asked = (r) => D.queue.find((q) => q.record === r.id && q.column === 'Deadline')?.new
+      put = (key, r, off) => (m.has(key) ? m.get(key).l.push(r) : m.set(key, { key, l: [r], off, sort: off || '9' }))
     for (const r of list.filter(isOpen))
       if (!r.values.Deadline) put(r.values.Firm, r, '')
       else if (left(r) >= 0) put(r.values.Firm + '|' + r.values.Deadline, r, r.values.Deadline)
     const rows = [...m.values()].map((x) => {
       const l = x.l.sort((a, b) => (opened(a) < opened(b) ? 1 : -1)),
-        maybe = x.off ? '' : l.map(asked).filter(Boolean).sort()[0] || ''
+        maybe = x.off ? '' : l.map(App.mayClose).filter(Boolean).sort()[0] || ''
       return {
         ...x,
         sort: maybe || x.sort,

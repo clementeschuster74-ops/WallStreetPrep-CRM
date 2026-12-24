@@ -497,6 +497,20 @@ test('a sentence gives the name and says it is open', () => {
   for (const no of ['is not open now', 'is open to sophomores', 'opens January 5, 2027'])
     A.equal(value(`Pell River Capital 2028 Summer Analyst program ${no}`, 'Status'), undefined, no)
 })
+test('a sentence gives its city, but not a firm’s home or a whole page', () => {
+  const at = (t) => value(t, 'Location')
+  A.equal(at('Pell River Capital 2028 Summer Analyst program in New York opens now'), 'New York, NY')
+  A.equal(
+    at('Pell River Capital 2028 Summer Analyst in Chicago, IL and Boston, deadline Jan 20 2027'),
+    'Chicago, IL; Boston, MA',
+  )
+  A.equal(at('Pell River Capital, based in Boston, 2028 Summer Analyst program opens now'), undefined)
+  A.equal(at('Pell River Capital 2028 Summer Analyst, not in New York'), undefined)
+  A.equal(
+    at('Pell River Capital 2028 Summer Analyst\n' + 'Our offices. '.repeat(30) + 'We are in New York.'),
+    undefined,
+  )
+})
 test('a posting gives its locations', () => {
   A.equal(
     value('Pell River Capital\n2028 Summer Analyst\nLocations: New York, Los Angeles, Houston\nApply now', 'Location'),

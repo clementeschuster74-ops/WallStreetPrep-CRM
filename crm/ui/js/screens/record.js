@@ -246,10 +246,12 @@
           html`<li><div class="row">${icon(i)}<span class="grow"><b>${title}</b>${small ? html`<small>${small}</small>` : ''}</span>${act || ''}</div></li>`,
         )
     const left = v.Status === 'Opened' && v.Deadline ? Kit.between(Kit.today(), v.Deadline) : null
+    /* Some boards give the day they take the posting down, which can be a day too late. */
+    const down = r.postings?.some((p) => p.ends && p.due === v.Deadline)
     if (left !== null)
       put(
         'calendar',
-        `Apply by ${Kit.day(v.Deadline)}`,
+        `Apply ${down ? 'before' : 'by'} ${Kit.day(v.Deadline)}`,
         Kit.away(v.Deadline),
         link
           ? html`<a class="btn" href="${link}" target="_blank" rel="noopener noreferrer">Open${icon('out')}</a>`

@@ -51,14 +51,28 @@ const App = (() => {
     rec = (id) => D.byId?.get(id)
   const iconOf = (type) => T[type].icon || 'other'
   const waiting = () => D.queue.filter((q) => q.state === 'open')
-  /* Two answers for one field are one decision. */
+  /* A closing day somebody still has to confirm, for a program that has none saved. */
+  const mayClose = (r) =>
+    r.values.Deadline
+      ? ''
+      : waiting()
+          .filter((q) => q.record === r.id && q.column === 'Deadline' && q.new)
+          .map((q) => q.new)
+          .sort()[0] || ''
+  const mayCloseNote = (r) =>
+    html`<a class="when" href="#updates">May close ${K.day(mayClose(r))} <small>needs your yes</small></a>`
+  /* Two answers for one field are one decision. The soonest closing day comes first. A day that has passed can wait, and so can one that nobody gave. */
   const decisions = () => {
     const m = new Map()
     for (const q of waiting()) {
       const k = q.kind === 'change' ? q.record + '|' + q.column : q.id
       m.has(k) ? m.get(k).push(q) : m.set(k, [q])
     }
-    return [...m.values()]
+    const due = ([q]) => {
+      const d = q.kind === 'new' ? q.row?.Deadline : q.column === 'Deadline' ? q.new : rec(q.record)?.values.Deadline
+      return !d ? '9' : d < K.today() ? '8' + d : d
+    }
+    return [...m.values()].sort((a, b) => (due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : 0))
   }
 
   /* What the person signed in may do. On one's own computer there is nobody to ask. The server checks it again. */
@@ -793,6 +807,8 @@ const App = (() => {
     iconOf,
     unread,
     waiting,
+    mayClose,
+    mayCloseNote,
     decisions,
     refresh,
     save,

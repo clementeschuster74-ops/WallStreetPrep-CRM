@@ -525,12 +525,25 @@ const Rules = ((schema) => {
         const v = term('Cycle', `${c[1]} ${c[2]}`.replace(/full time/i, 'Full-time'))
         if (v) out.Cycle = { value: v, quote: c[0] }
       }
-      const uk = /\b(London|Edinburgh|Manchester|United Kingdom|UK)\b/.exec(text),
-        us =
-          /\b(New York|Chicago|Boston|Houston|San Francisco|Los Angeles|Charlotte|Atlanta|Dallas|United States|US)\b/.exec(
-            text,
-          )
+      const names = (k) => Object.keys(schema.places[k]).join('|'),
+        uk = new RegExp(`\\b(${names('UK')}|United Kingdom|UK)\\b`).exec(text),
+        us = new RegExp(`\\b(${names('US')}|United States|US)\\b`).exec(text)
       if (!uk !== !us) out.Region = { value: uk ? 'UK' : 'US', quote: (uk || us)[0] }
+      // "in New York" is where the program is when somebody types a sentence. A whole page names other offices too.
+      const city = `(?:${names('US')}|${names('UK')})`,
+        there =
+          !out.Location &&
+          text.length < 300 &&
+          new RegExp(
+            `(?<!\\b(?:not|based|headquartered) )(?:\\bin |[(–-] ?)(${city}\\b(?:(?:, [A-Z]{2}\\b)?(?:,? (?:and|or) |[,;/] ?)${city}\\b)*)`,
+          ).exec(text)
+      if (there)
+        out.Location = {
+          value: [...new Set(there[1].match(new RegExp(city, 'g')))]
+            .map((x) => schema.places.US[x] || schema.places.UK[x])
+            .join('; '),
+          quote: there[0].trim(),
+        }
       // Its name says it best. The rest of a page has menus, such as "Insights", and other programs.
       const kind = (x) =>
           /spring week|\binsight (?:week|day|program|series|event)/i.test(x)

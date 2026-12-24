@@ -885,6 +885,9 @@ img.mono {
 .head .slash {
   color: var(--muted);
 }
+.head .btn {
+  white-space: nowrap;
+}
 .head .acts {
   margin-left: auto;
   flex-wrap: nowrap;
@@ -1776,6 +1779,8 @@ button.row:hover {
   .looks .word {
     display: none;
   }
+}
+@container list (max-width: 1240px) {
   .head .seg .count {
     display: none;
   }
@@ -3806,6 +3811,7 @@ dialog.find {
     min-width: 0;
     height: auto;
     background: none !important;
+    overflow-wrap: anywhere;
   }
   .grid td.blankcell {
     display: none;
@@ -3857,7 +3863,7 @@ dialog.find {
     min-height: var(--h);
   }
   .grid.tracker tbody tr {
-    align-items: center;
+    align-items: baseline;
   }
   .tick label {
     display: none;
