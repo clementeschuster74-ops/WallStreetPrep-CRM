@@ -567,7 +567,7 @@ describe('flows', { concurrency: 4 }, () => {
   flow('checking the job boards shows what just opened', 'home', async (p, { toast }) => {
     await p.click('[data-do=check]')
     await toast('Just opened: Pell River Capital')
-    await p.waitForSelector('.part :text("Pell River Capital")')
+    await p.waitForSelector('.home td :text("Pell River Capital")')
   })
   flow('fill in blanks: answer one, skip one', 'blanks', async (p, { data }) => {
     await p.click('.tabs button:has-text("Clubs")')
@@ -606,8 +606,8 @@ describe('flows', { concurrency: 4 }, () => {
     A.match(await p.textContent('body'), /Quayside Markets/)
     A.equal(await p.evaluate(() => App.S.peek || App.S.at.arg), 'FRM-011')
   })
-  flow('Ask answers from saved records, follows up, remembers and forgets', 'home', async (p) => {
-    await p.click('.quick [data-do=ask]')
+  flow('Ask answers from saved records, follows up, remembers and forgets', 'ask', async (p) => {
+    await p.click('.starters button >> nth=0')
     await p.waitForSelector('.them .mini-table tbody tr')
     await p.waitForSelector('[data-do=askstop]', { state: 'detached' })
     A.match(p.url(), /#ask-/)
@@ -748,24 +748,38 @@ describe('flows', { concurrency: 4 }, () => {
       },
       { w, h, dark },
     )
-  for (const [w, h] of [
-    [1440, 900],
-    [1280, 720],
-    [1920, 1080],
-    [1100, 800],
-  ])
-    flow(
-      `Home ends at the end of a section at ${w} by ${h}`,
-      'home',
-      async (p) => {
-        const [end, pane] = await p.evaluate(() => [
-          document.querySelector('.home .also').getBoundingClientRect().top,
-          App.pane().getBoundingClientRect().bottom,
-        ])
-        A.ok(end >= pane - 2 && end < pane + 60, `${end} for ${pane}`)
-      },
-      { w, h },
-    )
+  flow('Home: a table for each question, the soonest first, and the same rows as a list', 'home', async (p) => {
+    const n = async () => +(await p.textContent('.viewbar [aria-pressed=true] .count')),
+      rows = p.locator('.home tbody tr:not(.grouphead)')
+    A.equal(await rows.count(), await n())
+    for (const t of ['new', 'soon', 'campus', 'due']) {
+      await p.click(`.viewbar [data-name=${t}]`)
+      A.equal(await rows.count(), await n(), t)
+    }
+    const due = await n()
+    await p.click('[data-do=homelist]')
+    await p.waitForSelector('.head h1:has-text("Programs")')
+    A.match(await p.textContent('.strip'), new RegExp(`^${due} program`))
+  })
+  flow('the folded menu keeps the logo and says what each icon is', 'home', async (p) => {
+    await p.click('[data-do=fold]')
+    A.ok((await p.locator('#nav .brand img >> visible=true').boundingBox()).width > 90)
+    for (const [where, name] of [
+      ['programs', 'Programs'],
+      ['evidence', 'Evidence log'],
+    ]) {
+      const icon = p.locator(`#nav [href="#${where}"]`)
+      await icon.hover()
+      A.equal(await p.textContent('#tip'), name)
+      const [a, b] = [await icon.boundingBox(), await p.locator('#tip').boundingBox()]
+      A.ok(b.x >= a.x + a.width && Math.abs(b.y + b.height / 2 - a.y - a.height / 2) < 2)
+    }
+    await p.keyboard.press('Escape')
+    A.equal(await p.isVisible('#tip'), false)
+    await p.focus('#nav [href="#programs"]')
+    await p.keyboard.press('Tab')
+    A.equal(await p.textContent('#tip'), 'Shortlist')
+  })
   /* What the updater can hand over: many openings on one day, and a deadline that passed since */
   const program = (n, v) => ({
     id: 'PRG-9' + String(n).padStart(3, '0'),
@@ -797,7 +811,7 @@ describe('flows', { concurrency: 4 }, () => {
     await one.click()
     await p.waitForSelector('table.grid')
     A.equal(await p.locator('table.grid tbody tr:not(.grouphead, .more)').count(), 12)
-    A.match(await p.textContent('.filters'), /Pell River Capital/)
+    A.match(await p.textContent('.chips'), /Pell River Capital/)
   })
   flow('a program past its deadline is closed on every screen', 'home', async (p) => {
     const n = () =>

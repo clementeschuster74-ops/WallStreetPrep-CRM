@@ -90,6 +90,7 @@ const App = (() => {
   }
   function take(data) {
     const before = D.loaded && new Set(D.activity.map((a) => a.id))
+    D.next = null
     Object.assign(D, {
       records: data.records || [],
       queue: data.queue || [],
@@ -122,18 +123,49 @@ const App = (() => {
       } else if (S.stars.length || Object.keys(S.saved).length) keepMine()
     }
     D.byId = new Map(D.records.map((r) => [r.id, r]))
+    pictures()
     return before ? D.activity.filter((a) => !before.has(a.id)) : []
   }
-  async function refresh(quiet) {
+  /* Every logo is fetched as soon as the records are here and kept, so a list never draws first and gets its logos later. */
+  let held = [],
+    logosHere = Promise.resolve()
+  function pictures() {
+    const l = [...new Set(Object.values(D.logos || {}))]
+    if (l.join() === held.map((i) => i.dataset.src).join()) return
+    held = l.map((src) => {
+      const i = new Image()
+      i.src = i.dataset.src = src
+      return i
+    })
+    logosHere = Promise.all(held.map((i) => i.decode().catch(() => {})))
+  }
+  async function refresh() {
     try {
-      const fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
+      const first = !D.loaded,
+        fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
+      if (first) await Promise.race([logosHere, new Promise((r) => setTimeout(r, 600))])
       render()
       if (fresh.length) tellDrops(fresh)
     } catch (e) {
       if (!D.loaded) D.trouble = e.message
-      else if (!quiet) toast(e.message)
+      else toast(e.message)
       render()
     }
+  }
+  /* What came in while someone was reading waits: the page under them does not change. It is shown when they ask for it, or
+     when they go to another page. */
+  function hold(data) {
+    const known = new Set([...D.activity, ...D.queue].map((x) => x.id)),
+      fresh = (data.activity || []).filter((a) => !known.has(a.id)),
+      asked = (data.queue || []).filter((q) => q.state === 'open' && !known.has(q.id))
+    D.next = data
+    D.waiting = fresh.length + asked.length
+    render()
+    const boards = fresh.filter((a) => a.by === 'watcher')
+    if (boards.length) tellDrops(boards)
+  }
+  function showNext() {
+    if (D.next) take(D.next)
   }
   function tellDrops(fresh) {
     const drops = fresh.filter((a) => !a.field)
@@ -141,7 +173,10 @@ const App = (() => {
       toast(
         drops.length === 1 ? `Just opened: ${drops[0].label}` : `${drops.length} programs just opened`,
         drops.length === 1 ? 'Open' : 'See them',
-        () => (drops.length === 1 ? openRecord(drops[0].record) : go('updates')),
+        () => {
+          showNext()
+          drops.length === 1 ? openRecord(drops[0].record) : go('updates')
+        },
       )
     else toast(`${K.plural(fresh.length, 'change')} saved from the job boards`, 'See them', () => go('updates'))
   }
@@ -198,9 +233,10 @@ const App = (() => {
   }
 
   /* ---- Where you are: #home, #programs, #PRG-0001, #ask-<conversation> ---- */
+  const kindOf = (id) => Object.keys(T).find((k) => id.startsWith(T[k].prefix))
   function read(hash) {
     const h = decodeURIComponent(hash.slice(1)) || 'home',
-      prefix = Object.keys(T).find((k) => h.startsWith(T[k].prefix))
+      prefix = kindOf(h)
     if (prefix) return { name: 'record', arg: h }
     if (typeOf(h)) return { name: 'list', arg: typeOf(h) }
     const [name, ...rest] = h.split('-')
@@ -210,8 +246,25 @@ const App = (() => {
     if (location.hash.slice(1) === where) arrive()
     else location.hash = where
   }
+  /* Where each page of the browser's history was scrolled to, so going back lands on the same row. */
+  const spots = new Map()
+  let entry = 0,
+    entries = 0
+  const scrollers = () => [pane(), $('.tablewrap')].filter(Boolean)
+  function turnPage() {
+    spots.set(
+      entry,
+      scrollers().map((e) => e.scrollTop),
+    )
+    const seen = history.state?.entry
+    if (seen === undefined) history.replaceState({ entry: (entry = ++entries) }, '')
+    else entry = seen
+    return seen === undefined ? null : spots.get(seen)
+  }
   function arrive() {
-    const was = S.at
+    const was = S.at,
+      spot = turnPage()
+    showNext()
     S.at = read(location.hash)
     S.pop = ''
     S.menu = false
@@ -221,11 +274,12 @@ const App = (() => {
     if (was.name !== S.at.name || was.arg !== S.at.arg) {
       S.peek = ''
       S.chat = null
-      pane().scrollTo(0, 0)
     }
+    const moved = was.name !== S.at.name || was.arg !== S.at.arg
     screens[S.at.name].enter?.(S.at.arg, was)
     render()
-    if (was.name !== S.at.name || was.arg !== S.at.arg) $('#main h1')?.focus({ preventScroll: true })
+    if (moved) scrollers().forEach((e, i) => e.scrollTo(0, spot?.[i] || 0))
+    if (moved) $('#main h1')?.focus({ preventScroll: true })
     if (S.at.name === 'record') {
       S.recent = [S.at.arg, ...S.recent.filter((x) => x !== S.at.arg)].slice(0, 8)
       store.set('recent', S.recent)
@@ -308,7 +362,8 @@ const App = (() => {
   const HUES = 9,
     hue = (t) => [...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES
   /* A record's own picture when the server has one, its first letters when not. */
-  const logoOf = (r) => (r && D.logos?.[r.id] ? html`<img class="mono" src="${D.logos[r.id]}" alt="">` : '')
+  const logoOf = (r) =>
+    r && D.logos?.[r.id] ? html`<img class="mono" src="${D.logos[r.id]}" alt="" decoding="sync">` : ''
   const mono = (name) => {
     const w = String(name || '')
       .replace(/[^\p{L}\p{N} ]/gu, '')
@@ -376,6 +431,24 @@ const App = (() => {
       : ''
   const head = ({ mark: m, crumb, title, h1 = true, after = '', acts = '' }) =>
     html`<header class="head">${m || ''}${crumb ? html`<a class="crumb" href="#${crumb[0]}">${crumb[1]}</a><span class="slash" aria-hidden="true">/</span>` : ''}${h1 ? html`<h1 tabindex="-1">${title}</h1>` : html`<span class="here">${title}</span>`}${after}<div class="acts">${acts}${askBtn()}</div></header>`
+  /* A screen that is not a list: its mark and name are the same in the menu, in its bar and while it loads. */
+  const PLACES = {
+      home: ['home', 'Home'],
+      shortlist: ['star', 'Shortlist'],
+      ask: ['ask', 'Ask'],
+      updates: ['updates', 'Updates'],
+      evidence: ['log', 'Evidence log'],
+      blanks: ['fill', 'Fill in blanks'],
+      fields: ['fields', 'Fields'],
+      people: ['people', 'People'],
+    },
+    place = (name, more) => head({ mark: tile(PLACES[name][0]), title: PLACES[name][1], ...more })
+  /* A number beside a name keeps the width of the largest it can be, so what comes after it stays where it is. */
+  const count = (n, most = n) =>
+    html`<span class="count" style="min-width:calc(${most.toLocaleString('en-US').length}ch + 2px)">${n.toLocaleString('en-US')}</span>`
+  /* The row of tabs, the same on every screen. A tab: its name, what it does, whether it is on, and how many when that helps. */
+  const tabs = (label, list, most) =>
+    html`<div class="tabs" role="group" aria-label="${label}">${list.map((t) => html`<button data-do="${t.do}" data-name="${t.data ?? ''}" data-key="tab-${t.data ?? ''}" aria-pressed="${!!t.on}">${t.icon ? icon(t.icon) : ''}${t.name}${t.n === undefined ? '' : count(t.n, most)}</button>`)}</div>`
   /* Something not everyone may see says so wherever it is named. */
   const limit = (r) =>
     r.values['Who may see'] && r.values['Who may see'] !== 'Students'
@@ -481,22 +554,22 @@ const App = (() => {
   const badge = (n) => (n ? html`<i class="badge">${n}<span class="sr"> waiting</span></i>` : '')
   const account = () =>
     D.me
-      ? html`${may('rule') ? html`<a href="#people" aria-current="${here('people')}">${icon('people')}<span>People</span></a>` : ''}<a href="/sign-in" role="button" data-do="signout">${icon('leave')}<span>Sign out ${D.me.by}</span></a>`
+      ? html`${may('rule') ? html`${link('people')}` : ''}<a href="/sign-in" role="button" data-do="signout">${icon('leave')}<span>Sign out ${D.me.by}</span></a>`
       : ''
-  const link = (where, name, i, more) =>
-    html`<a href="#${where}" aria-current="${here(where)}" title="${S.fold ? name : ''}">${i}<span>${name}</span>${more || ''}</a>`
+  const link = (where, name = PLACES[where][1], i = tile(PLACES[where][0]), more = '') =>
+    html`<a href="#${where}" aria-current="${here(where)}">${i}<span>${name}</span>${more}</a>`
   const kept = () => {
     const v = Object.entries(S.saved)
       .flatMap(([k, l]) => (T[k] ? l.filter((v) => v.pin !== false).map((v) => [k, v.name]) : []))
       .slice(0, 8)
     return v.length
-      ? html`<div class="links" role="group" aria-label="Saved views"><b>Saved views</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}" title="${S.fold ? n : ''}">${tile(k)}<span>${n}</span></a>`)}</div>`
+      ? html`<div class="links" role="group" aria-label="Saved views"><b>Saved views</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}</div>`
       : ''
   }
   const recent = () => {
     const l = S.recent.map(rec).filter(Boolean).slice(0, 4)
     return l.length
-      ? html`<div class="links recent" role="group" aria-label="Recent"><b>Recent</b>${l.map((r) => html`<a href="#${r.id}" data-key="rc-${r.id}" title="${S.fold ? R.titleOf(r) : ''}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>`
+      ? html`<div class="links recent" role="group" aria-label="Recent"><b>Recent</b>${l.map((r) => html`<a href="#${r.id}" data-key="rc-${r.id}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>`
       : ''
   }
   const keyName = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
@@ -512,14 +585,22 @@ const App = (() => {
   const nav =
     () => html`<div class="side-top">${logo()}<button class="iconbtn" data-do="fold" aria-pressed="${!!S.fold}" aria-label="${S.fold ? 'Show the menu’s names' : 'Fold the menu'}">${icon('fold')}</button></div>
     <div class="side-find"><button class="find" data-do="find" aria-label="Search">${icon('search')}<span>Search</span><kbd>${keyName}K</kbd></button>${D.readOnly ? '' : html`<button class="btn main" data-do="add" aria-label="Add">${icon('plus')}</button>`}</div>
-    <div class="links">${link('home', 'Home', tile('home'))}${link('programs', 'Programs', tile('program'))}${link('shortlist', 'Shortlist', tile('star'))}${Data.can.ask ? link('ask', 'Ask', tile('ask')) : ''}${link('updates', 'Updates', tile('updates'), badge(decisions().length))}</div>
+    <div class="links">${link('home')}${link('programs', 'Programs', tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
     ${groups().map((g) => html`<div class="links" role="group" aria-label="${g.name}"><b>${g.name}</b>${g.types.map((k) => link(T[k].many, T[k].menu, tile(k)))}</div>`)}
-    <div class="links" role="group" aria-label="Sources"><b>Sources</b>${link('evidence', 'Evidence log', tile('log'))}${link('blanks', 'Fill in blanks', tile('fill'))}${link('fields', 'Fields', tile('fields'))}<button data-do="hotkeys" title="${S.fold ? 'Shortcuts' : ''}">${tile('keys')}<span>Shortcuts</span></button></div>
-    ${kept()}${recent()}<div class="links low">${account()}${D.checkedAt ? html`<p class="asof">Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.</p>` : ''}</div>`
+    <div class="links" role="group" aria-label="Sources"><b>Sources</b>${link('evidence')}${link('blanks')}${link('fields')}<button data-do="hotkeys">${tile('keys')}<span>Shortcuts</span></button></div>
+    ${kept()}${recent()}<div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? `Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.` : ''}</p>`}</div>`
   const bar = () =>
     html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`
-  const skeleton = () =>
-    html`<div class="page" aria-busy="true"><h1 tabindex="-1">Loading</h1><div class="bones">${[80, 62, 70, 48, 66].map((w) => html`<i style="width:${w}%"></i>`)}</div></div>`
+  /* While the records load: the page's own bar and name, and lines where its rows will be. */
+  const skeleton = () => {
+    const { name, arg } = S.at,
+      lines = html`<div class="bones">${Array.from({ length: 16 }, (_, i) => html`<p><i style="width:${[34, 26, 41, 30][i % 4]}%"></i></p>`)}</div>`
+    if (name === 'list')
+      return html`<div class="list" aria-busy="true">${head({ mark: tile(arg), title: T[arg].menu })}<div class="viewbar"></div><div class="filters"></div><div class="strip"></div><div class="body">${lines}</div></div>`
+    if (name === 'record')
+      return html`<div class="list" aria-busy="true">${head({ mark: tile(kindOf(arg)), crumb: [T[kindOf(arg)].many, T[kindOf(arg)].menu], title: arg })}${lines}</div>`
+    return html`<div class="list" aria-busy="true">${place(name)}${['updates', 'evidence', 'blanks', 'fields'].includes(name) ? html`<div class="viewbar"></div>` : ''}${lines}</div>`
+  }
   const broken = () =>
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
@@ -547,9 +628,6 @@ const App = (() => {
     document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024)
     dialog()
     drawn.forEach((f) => f())
-    /* A button that is only an icon says what it does when pointed at. */
-    for (const e of document.querySelectorAll('button[aria-label]:not([title]),a.iconbtn[aria-label]:not([title])'))
-      if (!e.innerText.trim()) e.title = e.getAttribute('aria-label')
     // A menu near the right edge moves left, never up.
     for (const p of document.querySelectorAll('.popwrap > .pop')) {
       p.style.left = '0'
@@ -588,6 +666,10 @@ const App = (() => {
 
   /* ---- Clicks, typing and keys, in one place ---- */
   on({
+    shownew: () => {
+      showNext()
+      render()
+    },
     reload: () => {
       D.trouble = ''
       render()
@@ -760,6 +842,38 @@ const App = (() => {
       } else render()
     })
   })
+  /* A control that is only an icon says what it is: at once beside the folded menu, and after a moment under any other. */
+  let tipTimer
+  const tipOf = (e) => {
+    const b = e.closest?.('button, a')
+    if (!b || (b.innerText.trim() && !(S.fold && b.closest('#nav')))) return null
+    return b
+  }
+  function tip(b) {
+    const e = $('#tip'),
+      side = b.closest('#nav'),
+      at = b.getBoundingClientRect()
+    e.textContent = b.getAttribute('aria-label') || b.querySelector('span')?.textContent || ''
+    e.hidden = !e.textContent
+    if (e.hidden) return
+    const { width, height } = e.getBoundingClientRect()
+    e.style.left =
+      (side ? at.right + 8 : Math.max(8, Math.min(at.left + at.width / 2 - width / 2, innerWidth - width - 8))) + 'px'
+    e.style.top = (side ? at.top + at.height / 2 - height / 2 : at.bottom + 4) + 'px'
+  }
+  const untip = () => {
+    clearTimeout(tipTimer)
+    $('#tip').hidden = true
+  }
+  const point = ({ target }) => {
+    untip()
+    const b = innerWidth >= 1024 && tipOf(target)
+    if (b) b.closest('#nav') ? tip(b) : (tipTimer = setTimeout(() => b.isConnected && tip(b), 400))
+  }
+  document.addEventListener('pointerover', (ev) => ev.pointerType !== 'touch' && point(ev))
+  document.addEventListener('focusin', (ev) => ev.target.matches(':focus-visible') && point(ev))
+  for (const x of ['focusout', 'pointerdown', 'scroll']) document.addEventListener(x, untip, true)
+  document.addEventListener('keydown', (ev) => ev.key === 'Escape' && untip(), true)
   /* The page looks again by itself, so a drop shows without anyone reloading. */
   let looking = false
   async function look() {
@@ -767,7 +881,7 @@ const App = (() => {
     looking = true
     try {
       const c = await Data.changed()
-      if (c.version !== D.version) await refresh(true)
+      if (c.version !== (D.next || D).version) hold(await Data.load())
       else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
         D.checkedAt = c.checkedAt
         render()
@@ -780,6 +894,9 @@ const App = (() => {
     document.addEventListener('visibilitychange', look)
   }
   function start() {
+    history.scrollRestoration = 'manual'
+    entry = entries = history.state?.entry || 0
+    history.replaceState({ entry }, '')
     S.at = read(location.hash)
     screens[S.at.name].enter?.(S.at.arg, {})
     render()
@@ -829,6 +946,9 @@ const App = (() => {
     tile,
     fieldIcon,
     head,
+    place,
+    count,
+    tabs,
     star,
     limit,
     keepMine,
@@ -845,5 +965,6 @@ const App = (() => {
     hide,
     start,
     take,
+    hold,
   }
 })()
