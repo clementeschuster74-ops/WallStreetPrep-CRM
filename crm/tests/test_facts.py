@@ -35,6 +35,9 @@ class Facts(unittest.TestCase):
             ('You are graduating between December 2028 and June 2029.', 'December 2028 to June 2029'),
             ('Expected graduation date in December 2028 or May/June 2029', 'December 2028 or May/June 2029'),
             ('Enrolled in a degree program, graduating in Dec. 2028 or Spring 2029', 'Dec 2028 or Spring 2029'),
+            ('Students graduating in 2029 who are interested in our 2028 Summer Analyst programs.', 'Class of 2029'),
+            ('Graduating December 2028 or later, but no later than June 2029', 'December 2028 or later, but no later than June 2029'),
+            ('Graduating in 2029' + ' ' * 60 + 'x', 'Class of 2029'),  # read at once, however many spaces
             ('Rising seniors (class of 2029) at an accredited college', 'Class of 2029'),
             ('Top interns get full-time offers upon graduation.', ''),
         ])
