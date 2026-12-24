@@ -844,9 +844,15 @@ span.when,
   background: var(--page);
   box-shadow: var(--float);
 }
-.peeking #main > :is(.page, .record),
-.peeking .list:not(.home) > .body > :not(.tablewrap) {
-  margin-right: var(--peek);
+/* It lies over the page and moves nothing. What it covers can be scrolled out from under it: a table has its own room for
+   that (.tablewrap), and every other page gets it here. */
+.peeking #main:not(:has(.tablewrap))::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: var(--peek);
+  height: 1px;
 }
 .peeking .viewbar .tools {
   visibility: hidden;
@@ -1756,6 +1762,10 @@ button.row:hover {
   background: var(--page);
   overflow-wrap: anywhere;
 }
+/* Room for the pencil, which shows when the cell is pointed at and covers nothing. */
+.grid td:has(> .incell) {
+  padding-right: 32px;
+}
 .grid .num {
   text-align: end;
   font-variant-numeric: tabular-nums;
@@ -2123,6 +2133,15 @@ td:hover .incell,
     height: 316px;
   }
 }
+/* The day on one line and what closes on the next, both there from the start, so nothing under them moves while Home loads. */
+@container main (max-width: 1160px) {
+  .welcome p {
+    min-height: 40px;
+  }
+  .welcome p span {
+    display: block;
+  }
+}
 @container main (max-width: 640px) {
   .homecards {
     grid-template-columns: minmax(0, 1fr);
@@ -2137,8 +2156,8 @@ td:hover .incell,
   .homecard {
     height: auto;
   }
-  .homecard li {
-    min-height: 52px;
+  .homecard ul {
+    grid-template-rows: repeat(5, 52px);
   }
 }
 /* Folding: the same arrow and the same press everywhere. */

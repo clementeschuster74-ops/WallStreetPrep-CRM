@@ -173,17 +173,17 @@
   }
   const today = () => {
     const day = Kit.show(Kit.today(), { weekday: 'long', month: 'long', day: 'numeric' })
-    if (!D.loaded) return day
+    if (!D.loaded) return html`<span>${day}</span>`
     const l = due(),
       now = l.filter((r) => left(r) === 0).length,
       week = l.filter((r) => left(r) <= 7).length
-    return `${day}. ${
+    return html`<span>${day}.</span> <span>${
       now
         ? `${plural(now, 'program')} ${now === 1 ? 'closes' : 'close'} today`
         : week
           ? `${plural(week, 'program')} ${week === 1 ? 'closes' : 'close'} in the next seven days`
           : 'No program closes in the next seven days'
-    }.`
+    }.</span>`
   }
   screen('home', () => {
     App.order = []
