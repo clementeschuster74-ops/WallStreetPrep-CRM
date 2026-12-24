@@ -41,6 +41,14 @@ server. There is one container, no database, and one copy at a time.
 
 Never run `docker compose down -v`: `-v` deletes the records.
 
+## Changing the code
+
+- Work on a branch, open a pull request, and wait for its tests.
+- The repository is public, and a commit shows the address of its author for good. Give commits a `noreply` address:
+  `git config user.email` with the one GitHub shows under Settings, Emails. A check fails any other address.
+- GitHub's own merge button signs with the address of whoever presses it, unless "Keep my email addresses private" is on
+  there. Without that, merge on your computer: `git merge --no-ff BRANCH`, check `git log -1 --format='%ae %ce'`, then push.
+
 ## Each year
 
 - **A new season**: an owner adds `Summer 2030` and `Full-time 2029` to the Cycle choices on the Fields page (or in
