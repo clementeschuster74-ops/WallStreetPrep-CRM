@@ -304,14 +304,42 @@ const App = (() => {
   }
   const tile = (type) =>
     html`<i class="tile-icon t-${type}" aria-hidden="true">${icon(T[type] ? iconOf(type) : type)}</i>`
-  /* The mark in front of a record: its firm, school or own first letters, or its kind where there is no name to shorten. */
-  const markOf = (type, name) => logoOf(D.logos && R.refRecord({ to: type }, name, D.records)) || mono(name)
-  const mark = (r) =>
-    ['firm', 'school', 'club'].includes(r.type)
-      ? logoOf(r) || mono(R.titleOf(r))
-      : r.type === 'program'
-        ? markOf('firm', r.values.Firm)
-        : tile(r.type)
+  /* The record a name stands for. Rows ask for the same few again and again, so each answer is kept until the records change. */
+  let known = { of: null, by: new Map() }
+  const named = (type, name) => {
+    if (known.of !== D.records) known = { of: D.records, by: new Map() }
+    const key = type + '|' + name
+    if (!known.by.has(key)) known.by.set(key, R.refRecord({ to: type }, name, D.records))
+    return known.by.get(key)
+  }
+  const markOf = (type, name) => logoOf(D.logos && named(type, name)) || mono(name)
+  /* The mark in front of a record: its own picture, else that of the firm or university it belongs to, else first letters for
+     an organization and the icon of its kind for the rest. */
+  const mark = (r) => {
+    const up = r.type !== 'headhunter' && R.fieldOf(r.type, T[r.type].parent || ''),
+      name = up && r.values[up.name]
+    return (
+      logoOf(r) ||
+      (D.logos && name && logoOf(named(up.to, name))) ||
+      (r.type === 'program'
+        ? mono(name)
+        : ['firm', 'school', 'club', 'headhunter'].includes(r.type)
+          ? mono(R.titleOf(r))
+          : tile(r.type))
+    )
+  }
+  /* A picture that does not load gives way to the first letters. */
+  document.addEventListener(
+    'error',
+    ({ target: e }) => {
+      const id = e.matches?.('img.mono') && Object.keys(D.logos || {}).find((k) => D.logos[k] === e.getAttribute('src'))
+      if (id) {
+        delete D.logos[id]
+        render()
+      }
+    },
+    true,
+  )
   const fieldIcon = (f) =>
     icon(
       f.kind === 'ref'

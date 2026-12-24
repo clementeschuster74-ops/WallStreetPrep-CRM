@@ -59,7 +59,7 @@
       site = siteOf(r),
       list = f.kind === 'list',
       long = f.kind === 'long'
-    return html`${top}<div class="page">${head}<section class="question" data-key="bq-${B.key}"><p class="sub">${icon(App.iconOf(r.type))}<a href="#${r.id}">${R.nameOf(r)}</a></p><h2 id="blankq" tabindex="-1">${f.ask}</h2>
+    return html`${top}<div class="page">${head}<section class="question" data-key="bq-${B.key}"><p class="sub">${App.mark(r)}<a href="#${r.id}">${R.nameOf(r)}</a></p><h2 id="blankq" tabindex="-1">${f.ask}</h2>
       ${list ? html`<div class="answers">${R.schema.lists[f.list].map((w, i) => html`<button class="btn" data-do="banswer" data-v="${w}">${w}${i < 9 ? html`<kbd>${i + 1}</kbd>` : ''}</button>`)}</div>` : html`<form data-form="blank">${Form.field('blank', B.draft, f, J)}<div class="acts end"><button class="btn main">Save</button></div></form>`}
       ${R.needsSource(r.type) && f.kind !== 'link' ? html`<div class="look">${site ? html`<p>Look here: <a href="${site}" target="_blank" rel="noopener noreferrer">${Kit.site(site)}⁠${icon('out')}</a></p>` : ''}${Form.source('blank', B.draft, J)}</div>` : site && !long ? html`<p>Look here: <a href="${site}" target="_blank" rel="noopener noreferrer">${Kit.site(site)}⁠${icon('out')}</a></p>` : ''}
       <footer>${App.who('blank-me')}<span class="hint">${B.done ? `${B.done} filled in just now` : ''}</span><button class="btn" data-do="bskip">Skip<kbd>S</kbd></button></footer></section></div>`

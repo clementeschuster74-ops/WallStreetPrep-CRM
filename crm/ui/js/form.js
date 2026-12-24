@@ -132,7 +132,7 @@ const Form = (() => {
       list = q ? R.search(q, own, 7) : own.slice(0, 7),
       exact = R.refRecord(f, q, D.records)
     return [...(exact && !list.includes(exact) ? [exact] : []), ...list]
-      .map((r) => ({ v: R.refValue(r), label: R.titleOf(r), small: r.type === 'program' ? r.values.Firm : '' }))
+      .map((r) => ({ v: R.refValue(r), label: R.titleOf(r), small: r.type === 'program' ? r.values.Firm : '', r }))
       .concat(
         q && !exact && f.to !== 'program' && key === 'add'
           ? [{ fresh: q, label: `Add “${q}” as a new ${T[f.to].one}` }]
@@ -143,7 +143,7 @@ const Form = (() => {
     const open = S.combo?.id === id,
       list = open ? options(f, raw, key) : [],
       now = f.to === 'program' && App.rec(raw)
-    return html`<div class="combo"><input type="text" ${at} data-ref="${f.to}" value="${now ? R.nameOf(now) : raw || ''}" role="combobox" aria-expanded="${open && !!list.length}" aria-controls="${id}-list" aria-autocomplete="list" ${open && list[S.combo.at] ? html`aria-activedescendant="${id}-${S.combo.at}"` : ''} autocomplete="off" placeholder="Type a few letters"><ul id="${id}-list" class="pop" role="listbox" ${open && list.length ? '' : html`hidden`}>${list.map((o, i) => html`<li role="option" id="${id}-${i}" aria-selected="${i === S.combo.at}" data-do="pickref" data-for="${id}" data-i="${i}">${o.label}${o.small ? html`<small>${o.small}</small>` : ''}</li>`)}</ul></div>`
+    return html`<div class="combo"><input type="text" ${at} data-ref="${f.to}" value="${now ? R.nameOf(now) : raw || ''}" role="combobox" aria-expanded="${open && !!list.length}" aria-controls="${id}-list" aria-autocomplete="list" ${open && list[S.combo.at] ? html`aria-activedescendant="${id}-${S.combo.at}"` : ''} autocomplete="off" placeholder="Type a few letters"><ul id="${id}-list" class="pop" role="listbox" ${open && list.length ? '' : html`hidden`}>${list.map((o, i) => html`<li role="option" id="${id}-${i}" aria-selected="${i === S.combo.at}" data-do="pickref" data-for="${id}" data-i="${i}" class="marked">${o.r ? App.mark(o.r) : ''}<span>${o.label}${o.small ? html`<small>${o.small}</small>` : ''}</span></li>`)}</ul></div>`
   }
   function said(d, f, J, name = f.name, raw = d.raw[f.name]) {
     const p = J.problems[name],
