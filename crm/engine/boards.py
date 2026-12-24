@@ -415,12 +415,20 @@ def country(text):
 
 CODE = {name: code for code, name in feeds.STATES.items()}
 CITY = {c.lower(): f'{c}, {code}' for code, names in _words('CITIES_BY_STATE').items() for c in names.split('|')}  # not the names two states share, such as Portland
-CITY.update({'new york city': 'New York, NY', 'nyc': 'New York, NY', 'manhattan': 'New York, NY', 'st louis': 'St. Louis, MO'})
+CITY.update({'new york city': 'New York, NY', 'nyc': 'New York, NY', 'manhattan': 'New York, NY'})
 UK_CITIES = re.compile(r'\b(?:London|Edinburgh|Glasgow|Manchester|Birmingham|Leeds|Bristol|Belfast|Cardiff|Liverpool)\b', I)
 KNOWN = re.compile(rf'\b(?:{"|".join(sorted(map(re.escape, CITY), key=len, reverse=True))})\b', I)
 OFFICE = re.compile(rf'\S+ \S+ .*{KNOWN.pattern}$', I)
 APART = re.compile(r'\b(?:United States(?: of America)?|USA|US)\b|[;|\n&]|\s(?:and|or)\s')
 ADDRESS = re.compile(r'\b(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Plaza|Parkway|Pkwy|Center|Towers?|Building|Bldg|Highway|Hwy|HQ|Headquarters|Offices?|Campus|Remote|Hybrid|On-?site)\.?$|^(?:Suite|Ste|Floor|Level|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\b', I)
+
+
+def spell(name):
+    """One spelling for a city: 'MCLEAN' and 'Mc Lean' are McLean, 'Saint Louis' is St. Louis, 'Ft Worth' is Fort Worth."""
+    name = name.title() if name.isupper() and len(name) > 3 else name
+    for way, one in ((r'\b(?:Saint|St)\b\.?(?= \w)', 'St.'), (r'^Ft\b\.?(?= \w)', 'Fort'), (r'^Mt\b\.?(?= \w)', 'Mount'), (r"^O[' ]?fallon$", "O'Fallon"), (r'\bMc ?(?=\w)', 'Mc')):
+        name = re.sub(way, one, name, flags=I)
+    return re.sub(r'\bMc[a-z]', lambda m: m[0][:2] + m[0][2].upper(), name)
 
 
 def pieces(text):
@@ -442,7 +450,7 @@ def pieces(text):
             out += [(last[1], before), (last[2], ',')]
         elif x:
             out.append((x, before))
-    return out
+    return [(x if feeds.state_of(x) else spell(x), before) for x, before in out]
 
 
 def one_place(text):
@@ -456,7 +464,7 @@ def one_place(text):
         if after and named[i + 1] and (i + 2 < len(all_) and states[i + 2] == after or known and not known.endswith(after)):
             after = ''  # the next one is a city of its own
         if after and (known or not states[i]):
-            out.append(known if known.endswith(after) else f'{x.title() if x.isupper() and len(x) > 3 else x}, {after}')
+            out.append(known if known.endswith(after) else f'{x}, {after}')
             i += 1
         elif known:
             out.append(f'{known.split(",")[0]}, {state}' if state and before != ',' else known)
@@ -470,7 +478,6 @@ def one_place(text):
             i += 1
             continue
         else:
-            x = x.title() if x.isupper() and len(x) > 3 else x
             if state and before == ',':
                 out.append(state)
                 state = ''

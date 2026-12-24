@@ -517,6 +517,13 @@ class Rules(unittest.TestCase):
         }.items():
             self.assertEqual(boards.where(given, ''), ('US', want), given)
 
+    def test_one_spelling_for_a_city(self):
+        for city, ways in {
+            'McLean, VA': ('Mc Lean, VA', 'MCLEAN, VA', 'VA - McLean - 1650 Tysons Blvd'), 'St. Petersburg, FL': ('Saint Petersburg, FL', 'St Petersburg FL', 'FL - ST PETERSBURG'), 'St. Louis, MO': ('Saint Louis', 'St. Louis, Missouri', 'ST LOUIS, MO'),
+            'Fort Lauderdale, FL': ('Ft Lauderdale, Florida, USA', 'Ft. Lauderdale, FL', 'FORT LAUDERDALE, FL'), 'Port St. Lucie, FL': ('Port Saint Lucie, FL',), 'Mount Laurel, NJ': ('Mt. Laurel, NJ',), "O'Fallon, MO": ('OFALLON, MO', "O'FALLON, MO"),
+        }.items():
+            self.assertEqual({way: boards.where(way, '')[1] for way in (city, *ways)}, dict.fromkeys((city, *ways), city))
+
     def test_several_places_in_one_line(self):
         for given, want in {
             'Boston, MA Chicago, IL Denver, CO': 'Boston, MA; Chicago, IL; Denver, CO', 'Chicago, IL, Cleveland, OH and New York, NY': 'Chicago, IL; Cleveland, OH; New York, NY', 'New York, New York - Stamford, Connecticut': 'New York, NY; Stamford, CT',
