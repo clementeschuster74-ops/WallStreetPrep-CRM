@@ -59,7 +59,7 @@
   App.after(() => {
     const ul = document.querySelector('.home [data-fit]'); if (!ul || innerWidth < 900) return; const rows = [...ul.children], pane = App.pane(), bottom = pane.getBoundingClientRect().bottom, top = pane.scrollTop; for (const r of rows) r.hidden = false;
     const box = ul.closest('.left'); box.style.minHeight = ''; const end = () => document.querySelector('.home .also').getBoundingClientRect().top + top; for (let i = rows.length - 1; i > 3 && end() > bottom; i--) rows[i].hidden = true;
-    const spare = bottom - end(); if (spare > 0 && spare < 160) box.style.minHeight = box.offsetHeight + spare + 'px'; // what comes next starts below the fold, whole
+    const spare = bottom - end(); if (spare > 0 && spare < 420) box.style.minHeight = box.offsetHeight + spare + 'px'; // what comes next starts below the fold, whole
   });
   screen('home', draw, { peeks: true });
   const list = (where, more) => App.openList('program', { where, ...more }), inSeason = where => ({ Cycle: [season()], ...where });
