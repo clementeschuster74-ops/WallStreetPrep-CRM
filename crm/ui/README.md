@@ -106,7 +106,7 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 `/api/file` as in `crm/README.md`. A part whose call answers 404 is hidden, or says so:
 
 - `/api/check {}` gives `{data}` as it is now.
-- `logos: {"FRM-001": "/logos/..."}` in the data: a record's picture, by ID. A record without one shows that of its firm or university, then its first letters. Pictures are square, with their own background.
+- `logos: {"FRM-001": "/logos/..."}` in the data: a record's picture, by ID. A record without one shows that of its firm or university, then its first letters. Pictures are square, with their own background, and are drawn 20px wide in a list: trim the empty edge, and leave out one that can't be read at that size.
 - `/api/mine {stars, views}` keeps a person's shortlist and saved views. Without it they stay in the browser.
 - `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
 - `/api/people`: `GET` gives `{people: [{id, email, by, role, been}], me}`. `POST` takes `{email, by, role}`, `{id, by?, role?}` or `{id, gone: true}`.

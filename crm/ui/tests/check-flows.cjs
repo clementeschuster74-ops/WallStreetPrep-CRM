@@ -463,7 +463,7 @@ describe('flows', { concurrency: 4 }, () => {
     await p.waitForTimeout(80)
     A.notEqual(await p.textContent('#peek h2'), one)
     await p.keyboard.press('Escape')
-    A.equal(await p.isVisible('#peek'), false)
+    await p.waitForSelector('#peek', { state: 'hidden', timeout: 2000 }) // it closes by going back, which takes a moment
   })
   flow('filter, save as a view, find it again after a reload', 'programs', async (p) => {
     await p.click('#f-firm-type')
