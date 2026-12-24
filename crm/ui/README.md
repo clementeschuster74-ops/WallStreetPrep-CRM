@@ -92,22 +92,25 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 - `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
 - `/api/people`: `GET` gives `{people: [{id, email, by, role, been}], me}`. `POST` takes `{email, by, role}`, `{id, by?, role?}` or `{id, gone: true}`.
 - `/api/schema` takes one of `{type, field: {name, kind, ...}}`, `{list, term}`, `{list, terms: [...]}` or `{type, make: {...}}`, and gives `{schema}`.
-- `/api/ask`: `GET` gives `{threads: [{id, title, at, messages}], memory: [{id, text}]}`. `POST {thread?, text, about?}` answers with
-  one JSON object on each line, as it goes:
+- `/api/ask`: `GET` gives `{threads: [{id, title, at, messages}], memory: [{id, text}]}`. `POST {thread?, text, about?, from?}` answers with
+  one JSON object on each line, as it goes. `from: n` asks again: message n of the conversation and what follows make way for this question once its answer is saved.
 
-  | Part                                                     | What it does                                                                               |
-  | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-  | `thread: {id, title}`                                    | First. The conversation this belongs to                                                    |
-  | `step: "..."`                                            | What it is doing now                                                                       |
-  | `text: "..."`                                            | The next piece of the answer, plain text                                                   |
-  | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing              |
-  | `view: {type, where, sort}`                              | Offers the same answer as a list                                                           |
-  | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Codex never writes |
-  | `remembered: {id, text}`, `forgot: [ids]`, `used: [ids]` | What it now remembers, what it dropped, and which memories it used                         |
-  | `next: ["..."]`                                          | Follow-up questions to offer                                                               |
-  | `stopped`, `error`                                       | How it ended, when not well                                                                |
+  | Part                                                     | What it does                                                                                        |
+  | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+  | `thread: {id, title}`                                    | First. The conversation this belongs to                                                             |
+  | `step: "..."`                                            | What it is doing now                                                                                |
+  | `text: "..."`                                            | The next piece of the answer. Light Markdown: paragraphs, lists, `**bold**`, a table, `[name](#ID)` |
+  | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing                       |
+  | `view: {type, where, sort}`                              | Offers the same answer as a list                                                                    |
+  | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Codex never writes          |
+  | `remembered: {id, text}`, `forgot: [ids]`, `used: [ids]` | What it now remembers, what it dropped, and which memories it used                                  |
+  | `next: ["..."]`                                          | Follow-up questions to offer                                                                        |
+  | `plain: {why, back}`                                     | The answer came from the records on this machine, without Codex. Codex never sees it                |
+  | `stopped`, `error` with `why` and `back`                 | How it ended, when not well. `next` then holds questions the records can answer                     |
 
-  `POST /api/ask/memory {text}` gives `{id, text}`. `DELETE /api/ask/memory/{id}` and `DELETE /api/ask/thread/{id}`.
+  `why` is `limit`, `signin`, `missing`, `off`, `slow` or `failed`. `back` is when Codex answers again, or `""`.
+
+  `POST /api/ask/thread/{id} {title}` renames a conversation and gives `{id, title}`. `POST /api/ask/memory {text}` gives `{id, text}`. `DELETE /api/ask/memory/{id}` and `DELETE /api/ask/thread/{id}`.
 
 Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: [{link, place, opened, due, closed, read}]`; `read` is the day the posting itself was read, which is what lets Home say that a firm gave no deadline. Without `from`,
 `data.js` works it out from the activity list.

@@ -713,7 +713,11 @@ class People(Base):
 
     def test_ask_can_be_switched_off(self):
         with mock.patch.dict(os.environ, CRM_ASK='off'), mock.patch.object(ask, 'codex', side_effect=AssertionError):
-            self.assertRaisesRegex(Refused, 'switched off', ask.answer, self.store, {'text': 'What closes next?'}, lambda _: None)
+            for q, part in (('What closes next?', 'plain'), ('Draft an email', 'error')):
+                said = {}
+                ask.answer(self.store, {'text': q}, said.update)
+                self.assertEqual((said.get('plain') or said)['why'], 'off')
+                self.assertIn(part, said)
 
     def test_a_firm_and_its_program_together(self):
         firm = self.item('firm', {'Firm': 'Harbor Field', 'Website domain': 'harbor.example'}, id='f1', source='https://harbor.example')
@@ -961,13 +965,79 @@ class Serving(Base):
 
     def test_ask_says_plainly_why_it_cannot(self):
         self.codex({}, 'sys.exit("Error: Not logged in. Run `codex login`")')
-        self.assertIn('codex login', self.parts(text='Hello')['error'])
+        got = self.parts(text='Draft an email')
+        self.assertIn('codex login', got['error'])
+        self.assertIn('not this one', got['error'])
+        self.assertEqual((got['why'], got['back'], len(got['next']), 'plain' in got), ('signin', '', 3, False))
         os.environ['CRM_CODEX'] = '/nowhere/codex'
-        self.assertIn('not on this computer', self.parts(text='Hello')['error'])
+        self.assertIn('not on this computer', self.parts(text='Draft an email')['error'])
         self.codex('not the shape')
-        self.assertIn('could not be read', self.parts(text='Hello')['error'])
+        self.assertIn('could not be read', self.parts(text='Draft an email')['error'])
+        for bad in ({'from': 'x'}, {'from': -1}, {'from': True}):
+            self.assertEqual(self.ask('/api/ask', {'text': 'x', **bad})[0], 400)
         self.assertEqual(self.ask('/api/ask', {'text': ' '})[0], 400)
         self.assertEqual(self.ask('/api/ask', {'text': 'x'}, origin='https://elsewhere.example')[0], 403)
+
+    def out(self, words='You have hit your usage limit. Try again at Dec 26th, 2099 6:01 PM.'):
+        return self.codex({}, f'print({json.dumps({"type": "error", "message": words})!r}, flush=True); open({str(self.private.parent / "runs")!r}, "a").write("x"); time.sleep(30)')
+
+    def test_the_records_answer_when_codex_is_out_and_codex_never_sees_it(self):
+        self.addCleanup(setattr, ask, 'resting', None)
+        self.assertEqual(self.store.add([self.item_('firm', {'Firm': 'Hidden Harbor', 'HQ': 'Oslo', 'Website domain': 'hidden.example'})], approve=True)[0]['result'], 'saved')
+        runs = self.private.parent / 'runs'
+        self.out()
+        got = self.parts(text='What does Hidden Harbor have?')
+        self.assertIn('Oslo', got['text'])
+        self.assertEqual((got['plain']['why'], got['plain']['back'][:16], len(got['records'])), ('limit', '2099-12-26T18:01', 1))
+        hidden = got['records'][0]
+        self.assertNotIn('Hidden', str(self.parts(text='What is open here now?', about=hidden)['next']))
+        thread = got['thread']['id']
+        self.parts(text='Remember that I only want US programs', thread=thread)
+        self.assertEqual(runs.read_text(), 'x')  # what the records can answer does not wait for Codex while its limit is known
+        self.assertIn('usage limit', self.parts(text='Draft an email', thread=thread)['error'])
+        self.assertEqual(runs.read_text(), 'xx')
+        self.assertEqual(self.ask('/api/ask')[1]['threads'][0]['messages'][1]['plain']['why'], 'limit')
+        # Codex is back, and the person asks the last one again
+        asked = self.codex(self.said)
+        with mock.patch.object(ask, 'snapshot', side_effect=lambda folder, *a, real=ask.snapshot: (real(folder, *a), self.seen.append(''.join(f.read_text() for f in folder.iterdir())))[0]):
+            self.seen = []
+            self.assertEqual(self.parts(**{'text': 'What is open?', 'thread': thread, 'from': 4})['text'], 'One is open.')
+        self.assertIn('Person: What does Hidden Harbor have?', asked())
+        self.assertIn('I only want US programs', asked())
+        self.assertNotIn('Oslo', asked() + self.seen[0])
+        kept = self.ask('/api/ask')[1]['threads'][0]['messages']
+        self.assertEqual([m['text'] for m in kept if m['who'] == 'you'], ['What does Hidden Harbor have?', 'Remember that I only want US programs', 'What is open?'])
+        self.assertIsNone(ask.resting)
+        self.assertEqual(self.ask('/api/ask', {'text': 'x', 'thread': thread, 'from': 1})[0], 400)  # that one is an answer
+
+    def item_(self, type_, values):
+        return dict(id='n1', kind='new', type=type_, values=values, source='', by='XLSX', at=self.at)
+
+    def test_a_conversation_can_be_renamed(self):
+        self.codex(self.said)
+        thread = self.parts(text='What is open?')['thread']['id']
+        self.assertEqual(self.ask(f'/api/ask/thread/{thread}', {'title': '  Open  now '})[1], {'id': thread, 'title': 'Open now'})
+        self.assertEqual(self.ask('/api/ask')[1]['threads'][0]['title'], 'Open now')
+        for id_, title in ((thread, ' '), (thread, 'x' * 121), ('gone', 'x')):
+            self.assertEqual(self.ask(f'/api/ask/thread/{id_}', {'title': title})[0], 400)
+
+    def test_a_stopped_try_that_is_saved_late_does_not_come_after_the_next_one(self):
+        self.codex(self.said)
+        def late(part):
+            if part.get('step'):
+                ask.answer(self.store, {'text': 'Again', 'thread': id_[0], 'from': 0}, lambda _: None)
+                raise ConnectionError
+            id_.append((part.get('thread') or {}).get('id')) if part.get('thread') else None
+        id_ = []
+        ask.answer(self.store, {'text': 'First'}, late)
+        thread, = self.ask('/api/ask')[1]['threads']
+        self.assertEqual((thread['id'], [m['text'] for m in thread['messages']]), (id_[0], ['Again', 'One is open.']))
+
+    def test_when_codex_says_it_is_back(self):
+        for said, back in {'Try again at Dec 26th, 2026 6:01 PM.': '2026-12-26T18:01', 'Please try again at 6:01 PM.': 'T18:01', 'try again in 2 days 3 hours': 'T', 'Try again later': '', 'try again at Feb 31st, 2026 6:01 PM': ''}.items():
+            got = ask.back_at(said)
+            self.assertIn(back, got)
+            self.assertEqual(bool(back), bool(got))
 
     def test_stopping_ends_codex(self):
         self.codex(self.said, f'open({str(self.private.parent / "pid")!r}, "w").write(str(__import__("os").getpid()))\ntime.sleep(60)')
@@ -1173,9 +1243,12 @@ class Shared(Base):
         path.write_text(f'#!{sys.executable}\nimport os, sys\nsys.stdin.read()\nopen({str(path) + ".seen"!r}, "w").write(repr((sys.argv, dict(os.environ))))\nprint({json.dumps({"type": "error", "message": "You have hit your usage limit. Try again at Dec 26th, 2026 6:01 PM."})!r})\n')
         path.chmod(0o755)
         with mock.patch.dict(os.environ, {'CRM_CODEX': str(path), 'CRM_CLIENT_SECRET': 'hush'}), mock.patch.object(ask, 'A_DAY', 1):
-            first, second = (self.call('/api/ask', {'text': 'What is open?'}, self.owner) for _ in range(2))
-        self.assertIn('answers again at Dec 26th, 2026 6:01 PM.', first[2].decode())
-        self.assertEqual((second[0], 'most for one person' in second[2].decode()), (400, True))
+            first, second = (self.call('/api/ask', {'text': q}, self.owner) for q in ('What is open?', 'Draft an email'))
+            self.addCleanup(setattr, ask, 'resting', None)
+        self.assertIn('"back": "2026-12-26T18:01', first[2].decode())
+        self.assertIn('"plain": {"why": "limit"', first[2].decode())
+        second = json.loads(second[2].decode().splitlines()[-1])
+        self.assertEqual((second['why'], second['back'][10:]), ('limit', 'T00:00:00+00:00'))
         seen = Path(str(path) + '.seen').read_text()
         self.assertNotIn('hush', seen)
         self.assertIn('":root"="deny"', seen)
