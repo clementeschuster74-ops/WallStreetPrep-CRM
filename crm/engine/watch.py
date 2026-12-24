@@ -245,7 +245,15 @@ class Book:
         # The link and dates it had stay as they are while one of its offices still has them.
         if up and old.get('Application link') in [p['link'] for p in up]:
             want.pop('Application link')
-        if old.get('Opened on'):
+        if form:  # the day a form to register interest went up is not an opening day
+            want.pop('Opened on')
+            if old.get('Opened on', self.today) <= self.today:
+                r['values'].pop('Opened on', '')
+        elif up and old.get('Status') == 'Expected':  # it opened between two looks, whatever day the form is from
+            days = [p['opened'] for p in up if p['opened'] >= (dt.date.fromisoformat(self.today) - dt.timedelta(days=7)).isoformat()]
+            want.pop('Opened on')
+            r['values']['Opened on'] = min(days, default=self.today)
+        elif old.get('Opened on'):
             want.pop('Opened on', '')
         for field, value in want.items():
             if old.get(field, '') == value or not value and field != 'Deadline':

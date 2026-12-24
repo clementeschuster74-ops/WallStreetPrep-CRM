@@ -200,6 +200,9 @@ test("last season's opening, and the order inside a firm type", () => {
   )
   A.equal(last(next, old('One', '2026-01-07', { Region: 'UK' }), old('Two', '2026-01-08', { Firm: 'Ash' })).day, '')
   A.equal(last(p('x', { 'Opened last year': '2025-12-01' }), old('x', '2026-01-07')).day, '2025-12-01')
+  const open = p('2028 Summer Analyst, M&A', { Status: 'Opened', 'Opened on': '2026-12-02' })
+  A.equal(last(open, old('One', '2026-11-23')).day, '', 'two seasons that opened in one autumn')
+  A.equal(last(open, old('One', '2026-01-07')).day, '2026-01-07')
   const l = [
     p('closed', { Status: 'Closed', 'Opened on': '2026-11-01' }),
     p('someday'),
