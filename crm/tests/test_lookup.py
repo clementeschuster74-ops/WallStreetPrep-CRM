@@ -32,6 +32,9 @@ RECORDS = [
     program(6, 'Ares Vale', 'Research Analyst', status='Expected', Opened_last_year='2026-01-05', Visa_sponsorship='No'),
     record('SCH-001', 'school', School='Lakeshore University', City='Boston', Business_school='Alder'),
     record('SCH-002', 'school', School='Chicago'),
+    record('SCH-003', 'school', School='Miami Tech'),
+    record('SCH-004', 'school', School='University of South Miami'),
+    record('FRM-005', 'firm', Firm='Quill', HQ='Miami', Firm_type='Other'),
     record('CLB-0001', 'club', Club='Lakeshore Alpha Fund (LAF)', School='Lakeshore University', Type='Investing/Fund', Takes_new_members='Fall and spring'),
     record('CLB-0002', 'club', Club='Lakeshore Quant', School='Lakeshore University', Type='Quant/Trading'),
     record('EVT-0001', 'event', Event='Winter fair', School='Lakeshore University', Type='Career fair', Date='2027-01-08'),
@@ -86,6 +89,33 @@ class Asked(unittest.TestCase):
         self.shows('Which bulge brackets have open programs?', 'FRM-003')
         self.shows('Do any programs sponsor visas?', says='4 more have “Visa sponsorship” blank')
         self.shows('programs that do not sponsor visas', 'PRG-0006')
+
+    def test_how_people_put_it(self):
+        self.shows('Has Pell River closed?', says='No closed programs at Pell River Partners are saved. 2 are open.')
+        self.shows('Which Harrow Bank programs are closed?', 'PRG-0004', 'PRG-0007', says='2 closed programs at Harrow Bank are saved. 1 is open.')
+        self.shows('What closed yesterday?', 'PRG-0007')
+        self.shows('What closed this week?', 'PRG-0004', 'PRG-0007')
+        self.shows('How many banks are there?', 'FRM-003', 'FRM-001', says='2 firms (banks)')
+        self.shows('hedge funds', 'FRM-002', 'FRM-004')
+        self.shows('The next deadline at Pell River', 'PRG-0001', 'PRG-0002', says='The first closes on Dec 31')
+        for q in ('Is Pell River hiring?', 'Has Pell River opened yet?'):
+            self.shows(q, 'PRG-0001', 'PRG-0002', says='2 open programs at Pell River Partners')
+        self.shows('When did Harrow Bank open?', 'PRG-0003', says='on Dec 22')
+        self.shows('What opens next?', 'PRG-0006', says='Ares Vale on Jan 4')
+        self.shows("Which programs haven't opened?", 'PRG-0006')
+        self.shows('31 December deadlines', 'PRG-0001')
+        self.shows('new programs', 'PRG-0003')
+        self.shows('Which banks are still open for summer 2028 in London?', 'FRM-003', says='have an open program'.replace('have', 'has'))
+        self.shows('When are exams at Lakeshore?', 'CAL-0001', says='[Fall exams](#CAL-0001): Dec 10')
+
+    def test_what_follows_from_the_last_answer(self):
+        first = ['Programs at Pell River']
+        for q in ('which close in January', 'which of those close in January', 'When do they close in January?'):
+            self.shows(q, 'PRG-0002', before=first)
+        self.shows('Which programs close this month?', 'PRG-0001', before=['Programs at Harrow Bank'])  # a whole question stands alone
+        self.shows('which ones recruit in the fall', 'CLB-0001', before=['Which clubs are at Lakeshore?'])
+        self.assertIn('does not follow', self.ask('When does it close?')[1])
+        self.assertIn('Miami Tech or', self.ask('clubs at Miami')[1])
 
     def test_universities(self):
         self.shows('Which clubs are at Lakeshore?', 'CLB-0001', 'CLB-0002')

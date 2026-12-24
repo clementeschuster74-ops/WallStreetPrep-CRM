@@ -28,8 +28,11 @@ KINDS = {
 }
 # Other words for a choice, or for several: {type: {words: (field, choices)}}
 IB, INTERN = 'Investment banking: M&A and coverage', ['Summer analyst', 'Sophomore program', 'Off-cycle']
+BANKS = ['Bulge bracket', 'Elite boutique', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique']
+BOUTIQUES = ['Elite boutique', 'Industry or regional boutique']
 SAYS = {
     'program': {
+        'bank': ('Firm type', BANKS), 'investment bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES),
         'investment banking': ('Track', [IB]), 'ib': ('Track', [IB]), 'm and a': ('Track', [IB]), 'leveraged finance': ('Track', ['Leveraged finance and private credit']),
         'private credit': ('Track', ['Leveraged finance and private credit']), 'asset management': ('Track', ['Asset management and hedge funds']), 'venture capital': ('Track', ['Venture capital and growth equity']),
         'growth equity': ('Track', ['Venture capital and growth equity']), 's and t': ('Track', ['Sales and trading']), 'pe': ('Track', ['Private equity']), 'internship': ('Program type', INTERN),
@@ -37,7 +40,7 @@ SAYS = {
         'junior': ('Year of study', ['Penultimate year']), 'senior': ('Year of study', ['Final year']), 'freshman': ('Year of study', ['First year']), 'freshmen': ('Year of study', ['First year']), 'sophomore': ('Year of study', ['Second year']),
         'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'rolling basis': ('Review type', ['Rolling']),
     },
-    'firm': {'pe fund': ('Firm type', ['Private equity']), 'private equity fund': ('Firm type', ['Private equity']), 'investment bank': ('Segment', ['Investment bank']), 'middle market': ('Firm type', ['Middle market bank'])},
+    'firm': {'bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES), 'pe fund': ('Firm type', ['Private equity']), 'private equity fund': ('Firm type', ['Private equity']), 'investment bank': ('Segment', ['Investment bank']), 'middle market': ('Firm type', ['Middle market bank'])},
     'club': {
         'investment banking': ('Type', ['IB']), 'investing': ('Type', ['Investing/Fund']), 'investment': ('Type', ['Investing/Fund']), 'private equity': ('Type', ['PE/VC']), 'venture capital': ('Type', ['PE/VC']), 'pe': ('Type', ['PE/VC']), 'quant': ('Type', ['Quant/Trading']), 'trading': ('Type', ['Quant/Trading']),
         'fall': ('Takes new members', ['Fall', 'Fall and spring']), 'spring': ('Takes new members', ['Spring', 'Fall and spring']),
@@ -53,7 +56,7 @@ PLAIN = set('the and of co company partners partner group capital markets market
 SMALL = set('a an the what which who whom where when how is are was were be been do does did has have had having there we i you my our us it its they them their that those these this here at in of for on to by from with about as and or can could '
             'will would may me show list find give tell get see let please want need know look all any every each many much number saved save record records crm s re ll now currently right still yet also just only currently available listed there '
             'date time out up go going run running apply offer offering located based held happen happening come coming ask asked some more so far if hello hi hey thank thanks ok'.split())
-NOT = ('no', 'not', 'non', 'without', 'except', 'never', 'don', 'doesn', 'isn', 'aren', 'won')  # a word that turns a question around is never passed over
+NOT = ('no', 'not', 'non', 'haven', 'hasn', 'didn', 'wasn', 'weren', 'without', 'except', 'never', 'don', 'doesn', 'isn', 'aren', 'won')  # a word that turns a question around is never passed over
 STATES = set(('alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada jersey carolina dakota ohio oklahoma oregon pennsylvania tennessee texas utah vermont virginia wisconsin wyoming'.split()))
 MONTHS = {m.lower(): i for i in range(1, 13) for m in (calendar.month_name[i], calendar.month_abbr[i])} | {'sept': 9}
 MONTH = '(' + '|'.join(sorted(MONTHS, key=len, reverse=True)) + ')'
@@ -194,7 +197,7 @@ def span_of(w, today, back):
         return (dt.date(today.year, 1, 1), today, 'this year') if back else (today, dt.date(today.year, 12, 31), 'by Dec 31')
     if m := w.take(r'(?:in|during) (20\d\d)'):
         return dt.date(int(m[1]), 1, 1), dt.date(int(m[1]), 12, 31), f'in {m[1]}'
-    if w.take('soon|shortly|next|coming up|upcoming'):
+    if w.take('soon|shortly|coming up|upcoming'):
         return ahead(14)
 
     def date(m, d, y=None):
@@ -250,12 +253,12 @@ def choices(type_):
         for value in SCHEMA['lists']['Firm type']:
             if value != 'Other':
                 out.setdefault(plain(value), ('Firm type', [value]))
-    return out | {plain(k): v for k, v in SAYS.get(type_, {}).items() if set(v[1]) <= set(SCHEMA['lists'].get((field_of(type_, v[0]) or {}).get('list', ''), []))}
+    return out | {plain(k): v for k, v in SAYS.get(type_, {}).items() if set(v[1]) <= set(SCHEMA['lists'].get('Firm type' if v[0] == 'Firm type' else (field_of(type_, v[0]) or {}).get('list', ''), []))}
 
 
 def read(question, saved, about=None, base=None):
     """A question as {type, how, where, span, place, count}. Raises NoFit when a part of it is not understood."""
-    text = question
+    text = re.sub(rf'\b(\d{{1,2}})(?:st|nd|rd|th)?(?: of)? {MONTH}\b', r'\2 \1', question, flags=re.I)  # 1 January
     if about:  # 'here' and 'this firm' are the record that is open
         for what, field, kind in (('firm|bank', 'Firm', 'firm'), ('university|school|college', 'School', 'school')):
             name = title_of(about) if about['type'] == kind else about['values'].get(field)
@@ -265,7 +268,14 @@ def read(question, saved, about=None, base=None):
             raise NoFit(f'name what you mean, because it cannot be looked up from {TYPES[about["type"]]["one"]} records')
     w = Words(text)
     w.take('(?:tell|show|give|let) us')
-    more = bool(base) and bool(w.take('(?:and|only|just|what about|how about|or)') and w.text.lstrip().startswith('.'))
+    also = r'^ (?:(?:and|only|just|what about|how about|or) |which (?:one )?(?=of |is |are |do |have |close |closing |open |opened |closed |sponsor |recruit |take ))'
+    before, more = bool(re.search(r' (?:those|them|these|they|their|it) | which one ', w.text)), bool(base and (m := re.search(also, w.text)) and (not m[0].startswith(' which') or not any(w.has(plain(p)) for t in TYPES if t != 'hiring' for p in words_for(t))))
+    if before and not base:
+        raise NoFit('name what you mean, because it does not follow from an answer of the records')
+    more = more or before
+    if more:
+        text = re.sub(r' (?:those|them|these|they|their|it)(?= )|(?<= which) one(?= )', '', re.sub(also, ' ', w.text))
+        w = Words(text)
     q = dict(type='', how='', where={}, span=None, place='', firm='', school='', count=bool(w.has('how many|number of')))
     # Names first, the longest first: "Bank of America" is not a bank, and "Brown Gibbons Lang" is not Brown.
     either = []
@@ -283,12 +293,18 @@ def read(question, saved, about=None, base=None):
         q['type'] = 'firm'
     if q['type'] in ('interview', '') and w.take('ask|asked') and w.take('(?:in |at |during )?(?:an |the |their )?interview'):
         q['type'] = 'question'
+    q['type'] = q['type'] or (base['type'] if more else '')
+    ahead = w.take('next(?= deadline| to close| closing| to open| opening)|first|earliest|soonest') if w.has('close|closing|deadline|due|open|opening') else None
     if w.take('no longer open|(?:have |has |ha |already )?closed'):
         q['how'] = 'closed'
-    elif w.take('(?:not|isn t|aren t)(?: yet)? open(?: yet)?|(?:will|about to|going to|expected to)(?: \\w+)? open|when (?:do|does|will) (?:\\. )*open|expected|opening day|opening date'):
+    elif w.take('(?:not|isn t|aren t)(?: yet)? open(?: yet)?|(?:haven t|hasn t|have not|has not|not)(?: yet)? opened|(?:will|about to|going to|expected to)(?: \\w+)? open|when (?:do|does|will) (?:\\. )*open|expected|opening day|opening date'):
         q['how'] = 'opens'
-    elif w.take('(?:just |newly )?opened|newly open|just open|new (?=program|internship|role|job|posting)'):
+    elif w.text.split()[0] in ('has', 'have') and w.take('opened'):
+        q['how'] = 'open'
+    elif w.take('when did (?:\\. )*(?:program |application )?open|(?:just |newly )?opened|newly open|just open|new(?= program| internship| role| job| posting)'):
         q['how'] = 'opened'
+    elif not any('school' in e and 'place' not in e for _, e in either) and w.take('hiring|recruiting(?= .| now| for| in|$)') and not w.has('from'):
+        q['how'] = 'open'
     elif w.take('hire from|recruit from|hire at|recruit at|hire|recruit on|hiring|recruit|place into|place at'):
         q['how'] = 'hires'
     elif w.take('no (?:saved |closing )?deadline|without (?:a |any )?(?:saved |closing )?deadline|(?:do not|don t|doesn t) have (?:a |any )?deadline|missing (?:a )?deadline'):
@@ -300,45 +316,50 @@ def read(question, saved, about=None, base=None):
             pass
     elif w.take('(?:accepting|accept|taking|take) application|open|opening|live'):
         q['how'] = 'open'
-    if q['how'] == 'open' and f' {plain(question)} '.startswith((' when ', ' and when ')):
+    if q['how'] == 'open' and f' {plain(question)} '.startswith((' when ', ' and when ')) or q['how'] == 'open' and ' opens ' in f' {fold(question)} ':
         q['how'] = 'opens'
     kind = q['type']
     if kind in ('club', 'event', 'calendar', 'headhunter') and q['how'] in ('open', 'due', 'hires'):  # 'open to all', 'when does the term end' and 'clubs that recruit' are about something else
-        w = Words(text)
+        w, ahead = Words(text), None
         for words, _ in either:
             w.take(re.escape(words))
         q['how'] = ''
     # Times
     q['span'] = span_of(w, saved.today, q['how'] in ('opened', 'closed'))
+    w.take('next')  # what is next is what comes first in any answer
     if q['how'] == 'open' and q['span']:
         q['how'] = 'opens' if q['span'][1] > saved.today or q['span'][0] == saved.today else 'opened'
     # Choices
+    if not kind and not q['how'] and w.has(funds):
+        kind = 'firm'
     if not kind:
         for t in ('calendar', 'event', 'program'):
             if any(w.has(re.escape(p)) for p in choices(t)) and not (t == 'event' and q['how']):
                 kind = t
                 break
-    kind = kind or (base['type'] if more else '') or ('program' if q['how'] in ('open', 'opens', 'opened', 'closed', 'due') or any('place' in e for _, e in either) and not any('firm' in e for _, e in either) else '')
+    kind = kind or ('program' if q['how'] in ('open', 'opens', 'opened', 'closed', 'due') or any('place' in e for _, e in either) and not any('firm' in e for _, e in either) else '')
     q['type'] = kind
+    inner = q['inner'] = {}
+    where = inner if kind == 'firm' and q['how'] in ('due', 'open', 'opens', 'opened') else q['where']
     if kind in ('program', 'firm') and q['how'] != 'hires':
         if w.take('(?:do|does)(?: not|n t) (?:offer |provide )?(?:visa )?sponsor(?:ship)?(?: visa)?|(?:no|without)(?: visa)? sponsorship|(?:don t|doesn t|not) sponsor(?: visa)?'):
             q['where']['Visa sponsorship' if kind == 'program' else 'Visa sponsorship stated'] = ['No']
         elif w.take('(?:offer |provide |with )?(?:visa )?sponsor(?:ship)?(?: for)?(?: visa)?|visa'):
             q['where']['Visa sponsorship' if kind == 'program' else 'Visa sponsorship stated'] = ['Yes']
-    if kind == 'program':
+    if kind == 'program' or where is inner:
         if w.take('(?:no|without)(?: a)? cover letter|(?:don t|do not|doesn t|does not) (?:need|ask for|require)(?: a)? cover letter'):
-            q['where']['Cover letter'] = ['Not asked']
+            where['Cover letter'] = ['Not asked']
         elif w.take('(?:need |require |ask for |with )?(?:a )?cover letter(?: required)?'):
-            q['where']['Cover letter'] = ['Required']
+            where['Cover letter'] = ['Required']
         for m in iter(lambda: w.take(r'(summer|spring|full time) (?:analyst |internship )?(20\d\d)|(20\d\d) (summer|spring|full time)'), None):
             season = f'{(m[1] or m[4]).capitalize().replace("Full time", "Full-time")} {m[2] or m[3]}'
             if season not in SCHEMA['lists']['Cycle']:
                 raise NoFit(f'{season} is not one of the seasons saved here')
-            q['where'].setdefault('Cycle', []).append(season)
+            where.setdefault('Cycle', []).append(season)
         if m := w.take(r'(?:class of )?(20\d\d)'):
             if m[0].strip().startswith('class'):
                 raise NoFit('programs are saved by season, such as Summer 2028, not by graduating class')
-            q['where']['Cycle'] = [c for c in SCHEMA['lists']['Cycle'] if c.endswith(m[1])]
+            where['Cycle'] = [c for c in SCHEMA['lists']['Cycle'] if c.endswith(m[1])]
     if kind == 'club':
         w.take('(?:take|recruit|accept|admit)(?: new)? (?:member|student)|recruit|new member')
         if w.take('open to (?:all|everyone|anyone)'):
@@ -348,16 +369,17 @@ def read(question, saved, about=None, base=None):
     if kind == 'calendar' and (m := w.take(r'(?:when (?:do|does|is) (?:the )?)?(?:\. )*(fall|winter|spring|summer) (?:term|semester|quarter|class)(?: (start|begin|end|finish))?')):
         ends = {'start': ['start'], 'begin': ['start'], 'end': ['end'], 'finish': ['end']}.get(m[2], ['start', 'end'])
         q['where']['Item'] = [f'{m[1].capitalize()} term {e}s' for e in ends]
-    if kind:
-        said = choices(kind)
+    for k, into in ((kind, q['where']), ('program', inner)) if where is inner else ((kind, q['where']),) if kind else ():
+        said = choices(k)
         for words in sorted(said, key=len, reverse=True):
             if w.has(re.escape(words)):
                 w.take(re.escape(words))
                 field, values = said[words]
-                have = q['where'].setdefault(field, [])
+                have = into.setdefault(field, [])
                 have += [v for v in values if v not in have]
-        if 'Year of study' in q['where'] and field_of(kind, 'Year of study'):
-            q['where']['Year of study'].append('Any')
+        if 'Year of study' in into and k == 'program':
+            into['Year of study'].append('Any')
+    if kind:
         for p in sorted(words_for(kind), key=len, reverse=True):
             while w.take(re.escape(plain(p))):
                 pass
@@ -367,6 +389,8 @@ def read(question, saved, about=None, base=None):
     for words, may in either:
         order = ('firm', 'place', 'school') if here in ('program', 'firm') else ('school', 'firm', 'place') if here or 'school' in may else ('firm', 'school', 'place')
         what = next(k for k in order if k in may)
+        if what == 'place' and here not in ('program', 'firm') and f' at {words} ' in f' {plain(text)} ' and any(words in x.split() for x in saved.near['school']):
+            raise NoFit(unknown([words], saved))  # 'at Miami' is a university, 'in Miami' a city
         if what == 'school' and here in ('program', 'firm') and words in STATES:
             raise NoFit(BY_CITY)
         if q[what] and q[what] != may[what]:
@@ -378,19 +402,23 @@ def read(question, saved, about=None, base=None):
         if kind and p in {'question': ('interview',), 'event': ('campus',), 'calendar': ('university', 'school'), 'club': ('finance', 'campus'), 'firm': ('program',) if q['how'] else (), 'hiring': ()}.get(kind, ()):
             w.take(plain(p))
     if q['how'] == 'hires':
-        for p in ('firm', 'bank', 'company', 'university', 'school', 'college', 'student', 'most', 'club', 'graduate'):
+        for p in ('firm', 'company', 'university', 'school', 'college', 'student', 'most', 'graduate'):
             w.take(p)
     left = [x for x in w.text.split() if x != '.' and x not in map(stem, SMALL) and x not in SMALL]
     if left:
         raise NoFit(unknown(left, saved))
     if more:
-        q = dict(base, **{k: v for k, v in q.items() if v and k != 'where'}, where={**base['where'], **q['where']})
+        same = q['type'] == base['type']
+        kept = base if same else {k: '' if any(q[n] for n in ('firm', 'school', 'place')) else base[k] for k in ('firm', 'school', 'place')}
+        q |= {k: v for k, v in kept.items() if not q[k]} | {k: {**base[k], **q[k]} for k in ('where', 'inner') if same}
+    if ahead and not q['how']:
+        raise NoFit('there is no way to look up what comes first there')
     return q
 
 
 def unknown(left, saved):
     for x in left:
-        if x in STATES:
+        if x in STATES or set(left) & set(NOT) or len(x) < 3:
             continue
         like = [n for t in saved.near.values() for words, n in t.items() if x in words.split()]
         if x not in NOT and 1 <= len(like) <= 6:
@@ -465,10 +493,13 @@ def narrow(q, saved, type_=''):
     return rows, blank, where
 
 
+either_of = lambda vs: 'banks' if vs == BANKS else 'boutiques' if vs == BOUTIQUES else listed([v for v in vs if v != 'Any'], 'or')
+
+
 def said(q, n, adjective=''):
     """'9 open programs at Evercore in New York (Summer 2028)': how the question was understood."""
     many = lambda x: listed(x if isinstance(x, list) else [x])
-    notes = [listed([v for v in vs if v != 'Any'], 'or') for f, vs in q['where'].items() if f not in ('Deadline', 'Visa sponsorship', 'Visa sponsorship stated', 'Cover letter') and vs != ['']]
+    notes = [either_of(vs) for f, vs in q['where'].items() if f not in ('Deadline', 'Visa sponsorship', 'Visa sponsorship stated', 'Cover letter') and vs != ['']]
     notes += [{'Yes': 'visa sponsorship', 'No': 'no visa sponsorship'}[q['where'][f][0]] for f in ('Visa sponsorship', 'Visa sponsorship stated') if f in q['where']]
     notes += [{'Required': 'cover letter required', 'Not asked': 'no cover letter'}[q['where']['Cover letter'][0]]] if 'Cover letter' in q['where'] else []
     cased = lambda c: many([x.title() for x in (c if isinstance(c, list) else [c])])
@@ -519,12 +550,15 @@ def due(q, saved):
 
 
 def opened(q, saved):
+    if not q['span'] and q['firm']:
+        q = dict(q, span=(dt.date(2000, 1, 1), saved.today, 'so far'))
     span = q['span'] or (saved.today - dt.timedelta(days=14), saved.today, 'in the last 14 days')
     rows, blank, where = narrow(q, saved)
     good = when(rows, 'Opened on', span)[::-1]
     unknown_ = sum(r['values'].get('Status') == 'Opened' and not r['values'].get('Opened on') for r in rows)
     shut = sum(r['values'].get('Status') == 'Closed' for r in good)
-    text = f'{said(q, len(good))} opened {span[2]}.' + (f' {some(shut, "is", "are")} closed again.' if shut else '') + (f' {some(unknown_, "open program has", "open programs have")} no opening day saved.' if unknown_ else '')
+    days = [nice(d) for d in dict.fromkeys(r['values']['Opened on'] for r in good)]
+    text = f'{said(q, len(good))} opened {span[2]}' + (f', {"on " + listed(days[::-1]) if len(days) < 4 else "the latest on " + days[0]}.' if good and q['firm'] else '.') + (f' {some(shut, "is", "are")} closed again.' if shut else '') + (f' {some(unknown_, "open program has", "open programs have")} no opening day saved.' if unknown_ else '')
     view = dict(type='program', where={**where, 'Opened on': sorted({r['values']['Opened on'] for r in good})}, sort='Opened on') if where is not None and good else None
     return reply(' '.join([text, *blank]), good, view, ['What closes in the next 14 days?', 'What changed this week?'])
 
@@ -560,7 +594,7 @@ def opens(q, saved):
 
 def firms_with(q, saved):
     """Firms, by what their programs do: 'which banks have open programs in London'."""
-    inner = dict(q, type='program', where={})
+    inner = dict(q, type='program', where=q['inner'])
     firm = dict(q, place='', how='')
     allowed = {title_of(r) for r in narrow(firm, saved)[0]}
     got = {'due': due, 'opened': opened, 'opens': opens, 'open': plain_list}[q['how']](inner, saved)
@@ -568,6 +602,8 @@ def firms_with(q, saved):
     rows = [r for r in saved.of['firm'] if title_of(r) in n]
     rows.sort(key=lambda r: (-n[title_of(r)], title_of(r)))
     does = {'due': f'a program that closes {q["span"][2]}' if q['span'] else 'a program with a deadline ahead', 'opened': f'a program that opened {(q["span"] or (0, 0, "in the last 14 days"))[2]}', 'opens': 'a program that is expected but not open yet', 'open': 'an open program'}[q['how']]
+    if q['inner']:
+        does += f' ({"; ".join(either_of(vs) for vs in q["inner"].values())})'
     if q['place']:
         does += f' in {listed([c.title() for c in (q["place"] if isinstance(q["place"], list) else [q["place"]])])}'
     text = f'{said(firm, len(rows))} {"has" if len(rows) == 1 else "have"} {does}.'
@@ -606,10 +642,14 @@ def plain_list(q, saved):
             extra = f' {some(len(n), "has", "have") if n else "None has"} a deadline ahead' + (f', the first on {nice(min(r["values"]["Deadline"] for r in n))}.' if n else '.')
         elif rows and TYPES[kind].get('group') and TYPES[kind]['group'] not in q['where'] and len(rows) > 6:
             extra = ' ' + parts(rows, TYPES[kind]['group'])
+    if day and kind != 'program' and 0 < len(rows) <= 8:  # few enough to say when
+        end = 'Ends' if field_of(kind, 'Ends') else ''
+        several = len({r['values'].get('School') for r in rows}) > 1
+        extra += '\n\n' + '\n'.join(f'- {link(r, title_of(r))}' + (f', {r["values"].get("School", "")}' if several else '') + (f': {nice(r["values"][day])}' if is_day(r['values'].get(day)) else ': no date') + (f' to {nice(r["values"][end])}' if end and is_day(r['values'].get(end)) else '') for r in rows)
     view = dict(type=kind, where=where, sort=day or TYPES[kind].get('sort', '')) if where is not None and rows else None
     name = q['school'] or q['firm']
     more = [f'What is saved about {name}?' if name and isinstance(name, str) else '', 'What closes in the next 14 days?', 'What changed this week?']
-    return reply(' '.join([text + extra, *blank]), rows, view, more)
+    return reply(' '.join([text, *([extra.strip()] if extra and not extra.startswith('\n') else []), *blank]) if '\n' not in extra else ' '.join([text, *blank]) + ' ' * (extra[0] != '\n') + extra.lstrip(' '), rows, view, more)
 
 
 def parts(rows, field, words=None):
@@ -621,7 +661,9 @@ def parts(rows, field, words=None):
 
 
 def hires(q, saved):
-    q = dict(q, type='hiring', where={}, span=None)
+    if set(q['where']) - {'Firm type'} or q['span']:
+        raise NoFit('who hires where is saved by firm and university only')
+    q = dict(q, type='hiring')
     if not (q['firm'] or q['school']) or q['place']:
         raise NoFit('name the firm or the university')
     rows = narrow(q, saved)[0]
@@ -638,16 +680,21 @@ def hires(q, saved):
     text = f'{some(len(rows), "saved link shows", "saved links show")} who hires where for {here}, across {some(len(names), "firm" if other == "Firm" else "university", "firms" if other == "Firm" else "universities")}.' if rows else f'Nothing is saved about hiring for {here}.'
     if top:
         text += f' The most hires saved: {listed(top)}.'
-    return reply(text, rows, dict(type='hiring', where=narrow(q, saved)[2], sort='School') if rows else None, [f'What is saved about {q["school"] or q["firm"]}?' if isinstance(q['school'] or q['firm'], str) else ''])
+    return reply(text, rows, dict(type='hiring', where=narrow(q, saved)[2], sort='School') if rows and not q['where'] else None, [f'What is saved about {q["school"] or q["firm"]}?' if isinstance(q['school'] or q['firm'], str) else ''])
 
 
 def closed(q, saved):
+    rows, blank, where = narrow(q, saved)
     if not q['span']:
-        return plain_list(dict(q, how='', where={**q['where'], 'Status': ['Closed']}), saved)
-    rows = {r['id'] for r in narrow(q, saved)[0]}
-    found = [x for x in happened(saved, q['span']) if x.get('field') == 'Status' and x.get('value') == 'Closed' and x['record'] in rows]
-    rows = list({x['record']: saved.by_id[x['record']] for x in found}.values())
-    return reply(f'{said(q, len(rows))} {"was" if len(rows) == 1 else "were"} seen closing {q["span"][2]}.', rows, None, ['What changed this week?', 'What closes in the next 14 days?'])
+        good = [r for r in rows if r['values'].get('Status') == 'Closed']
+        live = sum(r['values'].get('Status') == 'Opened' for r in rows)
+        text = f'{said(q, len(good), "closed")} {"is" if len(good) == 1 else "are"} saved.' + (f' {some(live, "is", "are")} open.' if live and (q['firm'] or not good) else '')
+        view = dict(type='program', where={**where, 'Status': ['Closed']}, sort='Deadline') if where is not None and good else None
+        return reply(' '.join([text, *blank]), good, view, ['What closes in the next 14 days?', 'What changed this week?'])
+    a, b = q['span'][0].isoformat(), min(q['span'][1], saved.today - dt.timedelta(days=1)).isoformat()
+    down = {x['record'] for x in happened(saved, q['span']) if x.get('field') == 'Status' and x.get('value') == 'Closed'}
+    rows = [r for r in rows if r['values'].get('Status') == 'Closed' and (r['id'] in down or a <= r['values'].get('Deadline', '') <= b)]
+    return reply(f'{said(q, len(rows))} closed {q["span"][2]}: the deadline passed, or the firm took the posting down.' if rows else f'No programs that closed {q["span"][2]} are saved{f" for {listed(q["firm"] if isinstance(q["firm"], list) else [q["firm"]])}" if q["firm"] else ""}.', rows, None, ['What changed this week?', 'What closes in the next 14 days?'])
 
 
 def happened(saved, span):
