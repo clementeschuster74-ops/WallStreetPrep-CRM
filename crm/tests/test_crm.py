@@ -386,6 +386,17 @@ class People(Base):
         self.assertEqual({x['result'] for x in said}, {'waiting'})
         self.assertEqual(len(self.store.view()['queue']), 2)
 
+    def test_a_program_someone_changed_and_then_took_out_stays_out(self):
+        said = lambda visa: row(1, page=True, words='', ends=False, maybe=[], form='', facts={'Visa sponsorship': (visa, 'As the posting says.')})
+        self.run_(T.format(1, 1), a=[said('No')])
+        self.at = T.format(2, 0)
+        self.store.add([dict(id='c1', kind='change', type='program', record='PRG-0001', label='x', field='Visa sponsorship', old='No', value='Yes', source='', by='AB', at=self.at)], approve=True)
+        self.assertEqual(self.programs()[0]['values']['Visa sponsorship'], 'Yes')
+        for field in ('Visa sponsorship', ''):
+            self.store.undo(next(a['id'] for a in self.store.view()['activity'] if a['record'] == 'PRG-0001' and a['field'] == field and not a['undone']))
+        self.run_(T.format(3, 0), a=[said('Case by case')])
+        self.assertEqual(self.programs(), [])
+
     def test_what_the_workbooks_brought_is_kept_from_ask(self):
         add = lambda by, *items: self.store.add([dict(x, by=by) for x in items], approve=True)
         change = lambda value, old, record='PRG-0001', n=1: dict(id=f'c{n}{value[:3]}', kind='change', type='program', record=record, label='x', field='Division', old=old, value=value, source='', at=self.at)
