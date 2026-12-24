@@ -39,8 +39,7 @@
     edit(r, name, more)
     S.cell = null
     if (App.wide() && App.screens[S.at.name].peeks) {
-      S.peek = r.id
-      S.chat = null
+      App.openPeek(r.id)
       S.tab = 'details'
       render()
       toField(name)
