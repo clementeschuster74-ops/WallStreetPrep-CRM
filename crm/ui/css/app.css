@@ -674,7 +674,8 @@ label.btn:has(:focus-visible) {
   color: var(--c8);
 }
 .h9,
-.t-grey {
+.t-grey,
+.t-clock {
   background: var(--b9);
   color: var(--c9);
 }
@@ -844,7 +845,7 @@ span.when,
   box-shadow: var(--float);
 }
 .peeking #main > :is(.page, .record),
-.peeking .list > .body > :not(.tablewrap) {
+.peeking .list:not(.home) > .body > :not(.tablewrap) {
   margin-right: var(--peek);
 }
 .peeking :is(.viewbar .tools, .strip .chips) {
@@ -1065,12 +1066,6 @@ span.when,
 }
 .links.low {
   margin-top: auto;
-}
-/* In a low window the menu shows whole or not at all. */
-@media (max-height: 900px) {
-  .links.recent {
-    display: none;
-  }
 }
 #preview {
   position: fixed;
@@ -1630,10 +1625,11 @@ button.row:hover {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 8px;
+  padding: 0 24px 0 8px;
   border-left: 1px solid var(--line);
   overflow-x: auto;
   scrollbar-width: none;
+  mask-image: linear-gradient(90deg, var(--ink) calc(100% - 24px), transparent); /* more to the right, not a cut word */
 }
 .jumps button {
   flex: none;
@@ -1984,6 +1980,165 @@ td:hover .incell,
 }
 .card .when small {
   display: inline;
+}
+/* Home: cards of one size, three beside each other. Their height fills the window, within limits, and never depends on what
+   is in them. A folded card is its name alone; the others stay where they are. */
+.home .body {
+  padding: 16px;
+  background: var(--frame);
+}
+.welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.welcome > :first-child {
+  flex: 1;
+}
+.welcome h2 {
+  font-size: var(--t-big);
+  line-height: 28px;
+}
+.welcome p {
+  color: var(--muted);
+  min-height: 20px;
+}
+.homecards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.homecard {
+  display: flex;
+  flex-direction: column;
+  height: clamp(316px, calc((100dvh - 177px) / 2), 376px);
+  border: 1px solid var(--line-2);
+  border-radius: var(--R);
+  background: var(--page);
+}
+.homecard.shut {
+  height: auto;
+}
+.homecard .foldhead {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--R);
+  color: var(--strong);
+}
+.homecard .foldhead b {
+  font-size: var(--t-read);
+}
+.homecard ul {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: repeat(5, minmax(44px, 1fr));
+  border-block: 1px solid var(--line);
+}
+.homecard li + li {
+  border-top: 1px solid var(--line);
+}
+.homecard li.none {
+  grid-row: 1 / -1;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 0 12px;
+}
+.item:hover {
+  background: var(--hover);
+}
+/* One line each, ended after a whole word; pointing at it shows the rest. */
+.item :is(b, .grow small) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.item b {
+  color: var(--strong);
+  font-weight: 500;
+}
+.item .end {
+  flex: none;
+  text-align: end;
+  color: var(--strong);
+  font-variant-numeric: tabular-nums;
+}
+.item .end small {
+  display: block;
+}
+.item .end.hot,
+.item .end.hot small {
+  color: var(--hot-ink);
+}
+.homecard footer {
+  display: flex;
+  justify-content: center;
+  padding: 7px;
+}
+.homecard footer .btn {
+  color: var(--brand);
+}
+@container main (max-width: 1000px) {
+  .homecards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .homecard {
+    height: 316px;
+  }
+}
+@container main (max-width: 640px) {
+  .homecards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .welcome {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .welcome .btn {
+    flex: 1 1 auto;
+  }
+  .homecard {
+    height: auto;
+  }
+  .homecard li {
+    min-height: 52px;
+  }
+}
+/* Folding: the same arrow and the same press everywhere. */
+.foldhead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+}
+.foldhead > .icon:first-child {
+  color: var(--muted);
+}
+.foldall {
+  min-width: 104px;
+  flex: none;
+}
+.strip .foldall {
+  align-self: center;
+  margin: 0 8px 0 auto;
+}
+.strip .chips + .foldall {
+  margin-left: 4px;
 }
 .sect {
   padding: 12px 16px;

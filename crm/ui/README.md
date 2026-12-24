@@ -60,7 +60,11 @@ column before and after each action, and fails on a shift of a pixel. What keeps
 
 Text never lies over other text. `tests/check-text.cjs` fills every kind of record with the longest values there are.
 
-Home is one table with tabs. Each tab is an entry in `TABS` in `js/screens/home.js`: its rows, columns and headings. No charts.
+Home is a welcome, what to add, and cards of one size. Each card is an entry in `CARDS` in `js/screens/home.js`: its rows, its
+lines, where the rest is, and what it says when it is empty. A card shows five lines at most, one for each firm. No charts.
+
+Whatever has a heading folds: `App.foldHead(id, face)` draws the heading, `App.isShut(id)` says whether it is folded, and
+`App.foldAll()` is the button for all of them. What a person folds stays folded in their browser.
 
 Looks of a list (List, Tracker, Timeline, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
 The tracker's columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its

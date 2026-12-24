@@ -40,7 +40,7 @@ async function open(w = 1512, h = 860) {
   const p = await browser.newPage({ viewport: { width: w, height: h } })
   p.setDefaultTimeout(6000)
   await p.goto('file://' + path.join(__dirname, '../preview.html'))
-  await p.waitForSelector('.home')
+  await p.waitForSelector('.homecard .item')
   await p.evaluate(`{ const fill = ${fill}; App.take(fill(${JSON.stringify(MANY)})); App.render() }`)
   return p
 }
@@ -62,6 +62,9 @@ const places = (p) =>
     all('.viewbar #saveview', 'button', label)
     all('.filters > *', 'filter', (e) => e.dataset.key || e.className)
     all('.strip > p', 'count', () => '')
+    all('.foldall', 'button', () => 'fold all')
+    all('.homecard h3', 'card', (e) => e.innerText.split('\n')[0])
+    all('.welcome h2, .welcome .btn', 'welcome', (e) => (e.tagName === 'H2' ? 'name' : e.innerText))
     all('.grid thead th', 'column', (e) => e.innerText.trim() || 'tick')
     const body = document.querySelector('.list .body')?.getBoundingClientRect()
     if (body) out['first row'] = [body.left, body.top]
@@ -138,7 +141,7 @@ describe('still', { concurrency: CPUS }, () => {
       await step(
         `the look ${l}`,
         () => act('look', { to: l }),
-        (k) => l === 'table' || !k.startsWith('column'),
+        (k) => l === 'table' || !/^column|fold all/.test(k),
       )
     await p.close()
     A.deepEqual(bad.slice(0, 40), [], `${bad.length} things moved`)
@@ -149,11 +152,12 @@ describe('still', { concurrency: CPUS }, () => {
       bad = []
     const act = (name, d) => p.evaluate(([n, d]) => App.acts[n]({ dataset: d }), [name, d])
     const click = (s) => p.evaluate((s) => document.querySelector(s)?.click(), s)
+    const at = await places(p)
     const walk = async (where, steps) => {
       await p.waitForTimeout(60)
       const was = await places(p)
       A.ok(
-        Object.keys(was).some((k) => k.startsWith('column')),
+        Object.keys(was).some((k) => /^(column|card)/.test(k)),
         `${where} shows no table`,
       )
       for (const [what, run] of steps) {
@@ -163,11 +167,33 @@ describe('still', { concurrency: CPUS }, () => {
       }
     }
     await walk('home', [
-      ['a season', () => click('.head .seg button:nth-child(3)')],
-      ['the season before', () => click('.head .seg button:nth-child(2)')],
-      ['an open record', () => click('td.title a')],
+      ['a folded card', () => click('.homecard .foldhead')],
+      ['the card again', () => click('.homecard .foldhead')],
+      ['the assistant', () => click('.head .askbtn')],
       ['nothing beside it', () => p.keyboard.press('Escape')],
-      ['a star', () => click('td.tick .star')],
+      [
+        'a star and a viewed record',
+        () =>
+          p.evaluate(() => {
+            App.S.recent = ['FRM-003']
+            App.acts.star({ dataset: { id: 'FRM-003' } })
+          }),
+      ],
+      [
+        'no records at all, then all of them',
+        async () => {
+          await p.evaluate(() => {
+            window.kept = { ...App.D }
+            App.take({ ...App.D, records: [], queue: [] })
+            App.render()
+          })
+          bad.push(...same(at, await places(p), 'home, empty'))
+          await p.evaluate(() => {
+            App.take(window.kept)
+            App.render()
+          })
+        },
+      ],
     ])
     for (const t of await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))) {
       await p.evaluate((t) => App.openList(t), t)
@@ -176,6 +202,8 @@ describe('still', { concurrency: CPUS }, () => {
       await walk(t, [
         ['a folded group', () => click('.grouphead button')],
         ['the group again', () => click('.grouphead button')],
+        ['every group folded', () => click('.foldall')],
+        ['every group again', () => click('.foldall')],
         ...heads.map((f) => [`sort by ${f}`, () => click(`.grid th button[data-f="${f}"]`)]),
         ...tabs.slice(1).map((n) => [`the tab ${n}`, () => click(`.viewbar .tabs button[data-name="${n}"]`)]),
         ['all of them', () => click('.viewbar .tabs button')],
@@ -341,6 +369,21 @@ describe('still', { concurrency: CPUS }, () => {
       App.render()
     })
     A.deepEqual(await at(), done)
+    await p.evaluate(() => {
+      App.D.loaded = true
+      App.go('home')
+    })
+    await p.waitForSelector('.homecard .item')
+    const home = await places(p)
+    A.ok(home['card Due soon'])
+    await p.evaluate(() => {
+      App.D.loaded = false
+      App.render()
+    })
+    A.deepEqual(
+      same(home, await places(p), 'while Home loads').filter((x) => /card|welcome|title/.test(x)),
+      [],
+    )
     await p.close()
   })
 
