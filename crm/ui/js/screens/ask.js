@@ -257,9 +257,7 @@
       msgs = t?.messages || [],
       about = A.about && App.rec(A.about),
       lost = arg && A.loaded && !t
-    const bar = App.head({
-      mark: icon('ask'),
-      title: 'Ask',
+    const bar = App.place('ask', {
       acts: html`<button class="btn talkbar" data-do="side" data-to="threads" aria-expanded="${A.side === 'threads'}">${icon('clock')}Conversations</button><button class="btn talkbar" data-do="side" data-to="memory" aria-expanded="${A.side === 'memory'}">${icon('memory')}Memory<span class="count">${A.memory.length}</span></button><a class="btn" href="#ask">${icon('plus')}New</a>`,
     })
     if (!Data.can.ask)
