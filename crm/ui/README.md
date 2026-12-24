@@ -4,45 +4,45 @@ Plain HTML, CSS and JavaScript. No framework and no build step. The server serve
 `schema.json` is one level up, at `crm/schema.json`. `preview.html` is the whole thing in one file on invented
 records. `python3 crm/ui/build.py` makes it; it is not in git.
 
-| Where | What |
-| --- | --- |
-| `schema.json` | Every kind of record, its fields, lists, columns, filters and ready-made views. The one file to change for new fields |
-| `js/kit.js` | Safe markup, drawing without losing the cursor, dates, icons |
-| `js/rules.js` | What a good value is, and what a pasted text is about. No screen code. `crm/engine/intake.py` repeats the checks |
-| `js/query.js` | One way to filter and sort, shared by lists, saved views and Ask |
-| `js/groups.js` | How a list splits into groups, and which tint each value has |
-| `js/data.js` | Every call to the server. Nothing else in here talks to it |
-| `js/app.js` | The frame: addresses, clicks, keys, menus, messages, undo |
-| `js/form.js` | The boxes for each kind of field, shared by Add, editing and Fill in blanks |
-| `js/screens/` | One file for each screen |
-| `css/app.css` | The one set of values, at the top, then the shared pieces |
-| `preview/` | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex |
-| `tests/` | See below |
+| Where          | What                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `schema.json`  | Every kind of record, its fields, lists, columns, filters and ready-made views. The one file to change for new fields |
+| `js/kit.js`    | Safe markup, drawing without losing the cursor, dates, icons                                                          |
+| `js/rules.js`  | What a good value is, and what a pasted text is about. No screen code. `crm/engine/intake.py` repeats the checks      |
+| `js/query.js`  | One way to filter and sort, shared by lists, saved views and Ask                                                      |
+| `js/groups.js` | How a list splits into groups, and which tint each value has                                                          |
+| `js/data.js`   | Every call to the server. Nothing else in here talks to it                                                            |
+| `js/app.js`    | The frame: addresses, clicks, keys, menus, messages, undo                                                             |
+| `js/form.js`   | The boxes for each kind of field, shared by Add, editing and Fill in blanks                                           |
+| `js/screens/`  | One file for each screen                                                                                              |
+| `css/app.css`  | The one set of values, at the top, then the shared pieces                                                             |
+| `preview/`     | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                 |
+| `tests/`       | See below                                                                                                             |
 
 ## How it stays consistent
 
 Every size, corner and color is a value at the top of `css/app.css`. Nothing else sets its own, and
 `tests/check-design.cjs` fails when a screen does.
 
-| Value | What it is for |
-| --- | --- |
-| `--r` 4px, `--R` 8px | Corners: controls and tags, then panels |
-| `--h` 32px (44px on touch), `--bar` 48px | Height of every control, then of the bar at the top of a screen |
-| `--t` 13px, `--t-read` 15px, `--t-big` 20px | Type: the app, text to read, one headline |
-| `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together |
-| `--brand` | The one main button on a screen, links and what is chosen |
-| `--c0` to `--c9`, `--b0` to `--b9` | Ten tints, for tags and for the icon of each kind of record. Never for a control |
+| Value                                                        | What it is for                                                                   |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `--r` 4px, `--R` 8px                                         | Corners: controls and tags, then panels                                          |
+| `--h` 32px (44px on touch), `--bar` 48px                     | Height of every control, then of the bar at the top of a screen                  |
+| `--t` 13px, `--t-read` 15px, `--t-big` 20px                  | Type: the app, text to read, one headline                                        |
+| `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                |
+| `--brand`                                                    | The one main button on a screen, links and what is chosen                        |
+| `--c0` to `--c9`, `--b0` to `--b9`                           | Ten tints, for tags and for the icon of each kind of record. Never for a control |
 
 Shared pieces, so that a new screen looks like the others:
 
-| Piece | What it draws |
-| --- | --- |
-| `App.head({mark, title, after, acts})` | The bar at the top: name on the left, actions on the right |
-| `App.grid(type, rows, by)` | A table of records, with groups and colored tags |
-| `App.mark(record)`, `App.tile(type)` | A firm's logo or first letter, and a kind's colored icon |
-| `App.star(record)` | The shortlist star, always first in its row |
-| `App.offers.push(...)` | An action people can find by name in Search. Every new action belongs here |
-| `.btn`, `.btn.main`, `.btn.quiet`, `.iconbtn`, `.seg`, `.pill`, `.tabs` | The only buttons, switches, tags and tabs |
+| Piece                                                                   | What it draws                                                              |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `App.head({mark, title, after, acts})`                                  | The bar at the top: name on the left, actions on the right                 |
+| `App.grid(type, rows, by)`                                              | A table of records, with groups and colored tags                           |
+| `App.mark(record)`, `App.tile(type)`                                    | A firm's logo or first letter, and a kind's colored icon                   |
+| `App.star(record)`                                                      | The shortlist star, always first in its row                                |
+| `App.offers.push(...)`                                                  | An action people can find by name in Search. Every new action belongs here |
+| `.btn`, `.btn.main`, `.btn.quiet`, `.iconbtn`, `.seg`, `.pill`, `.tabs` | The only buttons, switches, tags and tabs                                  |
 
 Looks of a list (List, Tracker, Timeline, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
 The tracker's columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
@@ -77,17 +77,17 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 - `/api/ask`: `GET` gives `{threads: [{id, title, at, messages}], memory: [{id, text}]}`. `POST {thread?, text, about?}` answers with
   one JSON object on each line, as it goes:
 
-  | Part | What it does |
-  | --- | --- |
-  | `thread: {id, title}` | First. The conversation this belongs to |
-  | `step: "..."` | What it is doing now |
-  | `text: "..."` | The next piece of the answer, plain text |
-  | `records: [ids]` | Records it used, drawn from saved data. An ID that is not saved draws nothing |
-  | `view: {type, where, sort}` | Offers the same answer as a list |
-  | `items: [...]` | Changes it proposes, in the shape of `/api/add`. A person presses Save; Codex never writes |
-  | `remembered: {id, text}`, `forgot: [ids]`, `used: [ids]` | What it now remembers, what it dropped, and which memories it used |
-  | `next: ["..."]` | Follow-up questions to offer |
-  | `stopped`, `error` | How it ended, when not well |
+  | Part                                                     | What it does                                                                               |
+  | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+  | `thread: {id, title}`                                    | First. The conversation this belongs to                                                    |
+  | `step: "..."`                                            | What it is doing now                                                                       |
+  | `text: "..."`                                            | The next piece of the answer, plain text                                                   |
+  | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing              |
+  | `view: {type, where, sort}`                              | Offers the same answer as a list                                                           |
+  | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Codex never writes |
+  | `remembered: {id, text}`, `forgot: [ids]`, `used: [ids]` | What it now remembers, what it dropped, and which memories it used                         |
+  | `next: ["..."]`                                          | Follow-up questions to offer                                                               |
+  | `stopped`, `error`                                       | How it ended, when not well                                                                |
 
   `POST /api/ask/memory {text}` gives `{id, text}`. `DELETE /api/ask/memory/{id}` and `DELETE /api/ask/thread/{id}`.
 
@@ -102,6 +102,8 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
 
 The second also opens ten screens at seven sizes, light and dark, and fails on anything that runs off the side, a control
 with no name, a small target on a phone, cut text, or weak contrast. 720 by 450 stands for 200% zoom.
+
+Format before you commit: `npx prettier --write crm/ui`, from the top of the repository. The rules are in `crm/.prettierrc.json`.
 
 ## Good to know
 

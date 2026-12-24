@@ -7,7 +7,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 read = lambda n: (here / n).read_text(encoding='utf-8')
 page = read('index.html')
-order = re.findall(r"'([\w/]+)'", re.search(r'SCRIPTS = \[(.*?)\]', read('js/load.js'))[1])
+order = re.findall(r"'([\w/]+)'", re.search(r'SCRIPTS = \[(.*?)\]', read('js/load.js'), re.S)[1])
 data = lambda n, kind: f'data:{kind};base64,' + base64.b64encode((here / n).read_bytes()).decode()
 files = [f'js/{n}.js' for n in order]
 at = files.index('js/data.js')  # the stand-in server has to be there before data.js looks for it
@@ -16,7 +16,9 @@ schema = json.loads(read('../schema.json'))
 js = 'const SCHEMA = ' + json.dumps(schema, ensure_ascii=False) + ';\n' + '\n'.join(f'/* {n} */\n{read(n)}' for n in files)
 for name in ('logo.svg', 'logo-dark.svg'): js = js.replace(f'src="{name}"', f'src="{data(name, "image/svg+xml")}"')
 assert '</script' not in js
-css = read('css/app.css').replace("@font-face { font-family: 'Inter'; font-weight: 400 700; font-display: swap; src: url(../fonts/inter-latin.woff2) format('woff2') }", f"@font-face {{ font-family: 'Inter'; font-weight: 400 700; font-display: swap; src: url({data('fonts/inter-latin.woff2', 'font/woff2')}) format('woff2') }}")
+css = read('css/app.css')
+assert 'url(../fonts/inter-latin.woff2)' in css
+css = css.replace('url(../fonts/inter-latin.woff2)', f"url({data('fonts/inter-latin.woff2', 'font/woff2')})")
 about = 'A working preview of a recruiting CRM with invented records. People see what opened and what closes on a timeline, filter lists of programs, firms, universities, clubs, interview questions and prep material, ask questions in a chat with memory, and add anything by pasting, typing or dropping it.'
 frame = re.search(r'<!-- FRAME -->(.*?)<!-- /FRAME -->', page, re.S)[1]
 out = f'''<!DOCTYPE html>

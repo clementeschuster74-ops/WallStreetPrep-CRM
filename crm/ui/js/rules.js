@@ -1,538 +1,1349 @@
 /* What counts as a good value, what a pasted text is about, and how additions travel. No screen code here, so all of it
    can be tested on its own. The Python side (py/intake.py) makes the same checks again before anything is saved. */
-const Rules = (schema => {
-  const T = schema.types;
-  const fold = x => String(x ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
-  const fieldOf = (type, name) => Object.hasOwn(T, type) && T[type].fields.find(f => f.name === name);
-  const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-  const pad = n => String(n).padStart(2, '0');
-  const DATE = '(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?|\\d{1,2}(?:st|nd|rd|th)? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?(?:,? \\d{4})?)';
+const Rules = ((schema) => {
+  const T = schema.types
+  const fold = (x) =>
+    String(x ?? '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+  const fieldOf = (type, name) => Object.hasOwn(T, type) && T[type].fields.find((f) => f.name === name)
+  const MONTHS = [
+    'january',
+    'february',
+    'march',
+    'april',
+    'may',
+    'june',
+    'july',
+    'august',
+    'september',
+    'october',
+    'november',
+    'december',
+  ]
+  const pad = (n) => String(n).padStart(2, '0')
+  const DATE =
+    '(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?|\\d{1,2}(?:st|nd|rd|th)? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?(?:,? \\d{4})?)'
 
   function real(y, m, d) {
-    const x = new Date(Date.UTC(y, m - 1, d));
-    return y > 1799 && y < 2101 && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? `${y}-${pad(m)}-${pad(d)}` : '';
+    const x = new Date(Date.UTC(y, m - 1, d))
+    return y > 1799 && y < 2101 && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? `${y}-${pad(m)}-${pad(d)}` : ''
   }
-  const say = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  const days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+  const say = (iso) =>
+    new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    })
+  const days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5)
 
   /* A date in any common spelling. A year that was not given is never guessed, and neither is 3/4. */
   function readDate(text) {
-    const t = String(text).trim().replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,? /i, '');
-    let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    if (m) return { value: real(+m[1], +m[2], +m[3]) };
-    m = t.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})$/);
+    const t = String(text)
+      .trim()
+      .replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,? /i, '')
+    let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+    if (m) return { value: real(+m[1], +m[2], +m[3]) }
+    m = t.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})$/)
     if (m) {
-      const y = +m[3] < 100 ? 2000 + +m[3] : +m[3], us = real(y, +m[1], +m[2]), uk = real(y, +m[2], +m[1]);
-      return us && uk && us !== uk ? { either: [us, uk] } : { value: us || uk };
+      const y = +m[3] < 100 ? 2000 + +m[3] : +m[3],
+        us = real(y, +m[1], +m[2]),
+        uk = real(y, +m[2], +m[1])
+      return us && uk && us !== uk ? { either: [us, uk] } : { value: us || uk }
     }
-    m = t.match(/^([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/i) || (m = t.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]{3,9})\.?(?:,? (\d{4}))?$/i)) && [m[0], m[2], m[1], m[3]];
-    if (!m) return {};
-    const month = MONTHS.findIndex(x => x.startsWith(m[1].toLowerCase())) + 1;
-    if (!month) return {};
-    return m[3] ? { value: real(+m[3], month, +m[2]) } : { noYear: true };
+    m =
+      t.match(/^([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/i) ||
+      ((m = t.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]{3,9})\.?(?:,? (\d{4}))?$/i)) && [m[0], m[2], m[1], m[3]])
+    if (!m) return {}
+    const month = MONTHS.findIndex((x) => x.startsWith(m[1].toLowerCase())) + 1
+    if (!month) return {}
+    return m[3] ? { value: real(+m[3], month, +m[2]) } : { noYear: true }
   }
 
-  const FORUM = /(^|\.)(linkedin|reddit|wallstreetoasis|glassdoor|facebook|instagram|x|twitter|tiktok|quora|discord|thestudentroom)\.(com|co\.uk|gg)$/;
+  const FORUM =
+    /(^|\.)(linkedin|reddit|wallstreetoasis|glassdoor|facebook|instagram|x|twitter|tiktok|quora|discord|thestudentroom)\.(com|co\.uk|gg)$/
   function readLink(text) {
-    let t = String(text).trim();
-    if (/\s/.test(t)) return { problem: 'Paste one link, with nothing around it.' };
-    if (!/^[a-z]+:/i.test(t) && /^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(t)) t = 'https://' + t;
-    let u;
-    try { u = new URL(t) } catch { return { problem: 'That is not a link. It should start with https://' } }
-    if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.') || /["<>]/.test(t) || u.username || u.password) return { problem: 'That is not a link. It should start with https://' };
-    if (FORUM.test(u.hostname.toLowerCase())) return { problem: 'Social pages and forums do not count as a source. Use the official page.' };
-    for (const k of [...u.searchParams.keys()]) if (/^(utm_|gh_src|source$|src$|ref$|fbclid|gclid|mc_)/i.test(k)) u.searchParams.delete(k);
-    return { value: u.href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') };
+    let t = String(text).trim()
+    if (/\s/.test(t)) return { problem: 'Paste one link, with nothing around it.' }
+    if (!/^[a-z]+:/i.test(t) && /^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(t)) t = 'https://' + t
+    let u
+    try {
+      u = new URL(t)
+    } catch {
+      return { problem: 'That is not a link. It should start with https://' }
+    }
+    if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.') || /["<>]/.test(t) || u.username || u.password)
+      return { problem: 'That is not a link. It should start with https://' }
+    if (FORUM.test(u.hostname.toLowerCase()))
+      return { problem: 'Social pages and forums do not count as a source. Use the official page.' }
+    for (const k of [...u.searchParams.keys()])
+      if (/^(utm_|gh_src|source$|src$|ref$|fbclid|gclid|mc_)/i.test(k)) u.searchParams.delete(k)
+    return { value: u.href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') }
   }
   /* What makes two links the same page: the job's number in the path, or the path with what comes after the ?. */
   function linkKey(url) {
     try {
-      const u = new URL(url), job = u.pathname.match(/\/jobs?\/(\d{4,})/) || u.pathname.match(/_((?:JR|REQ|R|WD)?-?\d[\w-]*)$/i);
-      const asks = u.search.slice(1).toLowerCase().split('&').filter(p => p && !/^(lang|language|locale)=/.test(p)).sort().join('&'), inner = /^#!?\//.test(u.hash) ? u.hash.toLowerCase() : '';
-      return u.hostname.replace(/^www\./, '').toLowerCase() + (job ? '#' + job[1].toLowerCase() : u.pathname.replace(/\/+$/, '').toLowerCase() + (asks && '?' + asks) + inner);
-    } catch { return '' }
+      const u = new URL(url),
+        job = u.pathname.match(/\/jobs?\/(\d{4,})/) || u.pathname.match(/_((?:JR|REQ|R|WD)?-?\d[\w-]*)$/i)
+      const asks = u.search
+          .slice(1)
+          .toLowerCase()
+          .split('&')
+          .filter((p) => p && !/^(lang|language|locale)=/.test(p))
+          .sort()
+          .join('&'),
+        inner = /^#!?\//.test(u.hash) ? u.hash.toLowerCase() : ''
+      return (
+        u.hostname.replace(/^www\./, '').toLowerCase() +
+        (job ? '#' + job[1].toLowerCase() : u.pathname.replace(/\/+$/, '').toLowerCase() + (asks && '?' + asks) + inner)
+      )
+    } catch {
+      return ''
+    }
   }
   /* Two spellings of one link are not a change. */
-  const equal = (type, name, a, b) => (a || '') === (b || '') || fieldOf(type, name)?.kind === 'link' && !!a && !!b && linkKey(a) === linkKey(b) && new URL(a).search === new URL(b).search;
-  const host = url => { try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase() } catch { return '' } };
+  const equal = (type, name, a, b) =>
+    (a || '') === (b || '') ||
+    (fieldOf(type, name)?.kind === 'link' &&
+      !!a &&
+      !!b &&
+      linkKey(a) === linkKey(b) &&
+      new URL(a).search === new URL(b).search)
+  const host = (url) => {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '').toLowerCase()
+    } catch {
+      return ''
+    }
+  }
 
   /* No one's name, address, number or profile may be in the data. */
   function person(text) {
-    let t = String(text);
-    if (/[\w.+-]+@[\w-]+\.\w+/.test(t)) return 'Take out the email address. Contact details are never saved.';
-    if (/(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}/.test(t)) return 'Take out the phone number. Contact details are never saved.';
-    if (/linkedin\.com\/in\//i.test(t)) return 'Take out the profile link. People are never saved.';
-    for (const known of schema.notPeople) t = t.replaceAll(known, 'it'); // firms and brands that read like a name
-    if (/\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+/.test(t) || /\b(?:[Cc]ontact|[Aa]sk for|[Ss]peak to|[Tt]alk to|[Ee]mail|[Rr]each out to|[Pp]resident|[Cc]aptain|[Rr]ecruiter)(?: is)?:? [A-Z][a-z]+ [A-Z][a-z]+\b/.test(t)) return 'This looks like it names a person. Take the name out.';
-    return '';
+    let t = String(text)
+    if (/[\w.+-]+@[\w-]+\.\w+/.test(t)) return 'Take out the email address. Contact details are never saved.'
+    if (/(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}/.test(t))
+      return 'Take out the phone number. Contact details are never saved.'
+    if (/linkedin\.com\/in\//i.test(t)) return 'Take out the profile link. People are never saved.'
+    for (const known of schema.notPeople) t = t.replaceAll(known, 'it') // firms and brands that read like a name
+    if (
+      /\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+/.test(t) ||
+      /\b(?:[Cc]ontact|[Aa]sk for|[Ss]peak to|[Tt]alk to|[Ee]mail|[Rr]each out to|[Pp]resident|[Cc]aptain|[Rr]ecruiter)(?: is)?:? [A-Z][a-z]+ [A-Z][a-z]+\b/.test(
+        t,
+      )
+    )
+      return 'This looks like it names a person. Take the name out.'
+    return ''
   }
 
   function term(list, text) {
-    const words = schema.lists[list], f = fold(text), also = schema.also[list] || {};
-    const same = words.find(w => fold(w) === f);
-    if (same) return same;
-    for (const k in also) if (fold(k) === f) return also[k];
-    const set = x => fold(x).split(' ').sort().join(' ');
-    return words.find(w => set(w) === set(text)) || '';
+    const words = schema.lists[list],
+      f = fold(text),
+      also = schema.also[list] || {}
+    const same = words.find((w) => fold(w) === f)
+    if (same) return same
+    for (const k in also) if (fold(k) === f) return also[k]
+    const set = (x) => fold(x).split(' ').sort().join(' ')
+    return words.find((w) => set(w) === set(text)) || ''
   }
 
   /* Several lines keep their line breaks. */
-  const tidy = x => String(x ?? '').replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const tidy = (x) =>
+    String(x ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[^\S\n]+/g, ' ')
+      .replace(/ ?\n ?/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
   /* One value: {value} when it can be used, {problem} when it cannot, {warn} when it can but is worth a look. */
   function check(type, name, given, today) {
-    const f = fieldOf(type, name), raw = f?.kind === 'long' ? tidy(given) : String(given ?? '').replace(/\s+/g, ' ').trim();
-    if (!f) return { problem: `${name} cannot be changed here.` };
-    if (!raw) return f.need ? { value: '', problem: `${f.kind === 'ref' ? 'Choose' : 'Add'} the ${label(f).toLowerCase()}.` } : { value: '' };
+    const f = fieldOf(type, name),
+      raw =
+        f?.kind === 'long'
+          ? tidy(given)
+          : String(given ?? '')
+              .replace(/\s+/g, ' ')
+              .trim()
+    if (!f) return { problem: `${name} cannot be changed here.` }
+    if (!raw)
+      return f.need
+        ? { value: '', problem: `${f.kind === 'ref' ? 'Choose' : 'Add'} the ${label(f).toLowerCase()}.` }
+        : { value: '' }
     if (f.kind === 'list') {
-      const value = term(f.list, raw);
-      return value ? { value } : { value: raw, problem: `Choose one of: ${schema.lists[f.list].join(', ')}.` };
+      const value = term(f.list, raw)
+      return value ? { value } : { value: raw, problem: `Choose one of: ${schema.lists[f.list].join(', ')}.` }
     }
     if (f.kind === 'date') {
-      const r = readDate(raw);
-      if (r.either) return { value: raw, either: r.either, problem: `Is that ${say(r.either[0]).slice(5)} or ${say(r.either[1]).slice(5)}?` };
-      if (r.noYear) return { value: raw, problem: 'Add the year. It is never guessed.' };
-      if (!r.value) return { value: raw, problem: 'Write a date, such as Jan 15, 2027.' };
-      const away = today ? days(r.value, today) : 0;
-      const warn = name === 'Deadline' && away > 300 ? 'That is most of a year away. Check the year.' : name === 'Deadline' && away < 0 ? 'That day has passed.' : name === 'Opened on' && away > 0 ? 'That day has not come yet.' : '';
-      return { value: r.value, warn };
+      const r = readDate(raw)
+      if (r.either)
+        return {
+          value: raw,
+          either: r.either,
+          problem: `Is that ${say(r.either[0]).slice(5)} or ${say(r.either[1]).slice(5)}?`,
+        }
+      if (r.noYear) return { value: raw, problem: 'Add the year. It is never guessed.' }
+      if (!r.value) return { value: raw, problem: 'Write a date, such as Jan 15, 2027.' }
+      const away = today ? days(r.value, today) : 0
+      const warn =
+        name === 'Deadline' && away > 300
+          ? 'That is most of a year away. Check the year.'
+          : name === 'Deadline' && away < 0
+            ? 'That day has passed.'
+            : name === 'Opened on' && away > 0
+              ? 'That day has not come yet.'
+              : ''
+      return { value: r.value, warn }
     }
-    if (f.kind === 'link') { const r = readLink(raw); return r.problem ? { value: raw, problem: r.problem } : r }
+    if (f.kind === 'link') {
+      const r = readLink(raw)
+      return r.problem ? { value: raw, problem: r.problem } : r
+    }
     if (f.kind === 'domain') {
-      const r = readLink(raw);
-      return r.problem ? { value: raw, problem: /Social/.test(r.problem) ? r.problem : 'Write its web address, such as evergreen.com.' } : { value: host(r.value) };
+      const r = readLink(raw)
+      return r.problem
+        ? {
+            value: raw,
+            problem: /Social/.test(r.problem) ? r.problem : 'Write its web address, such as evergreen.com.',
+          }
+        : { value: host(r.value) }
     }
     if (f.kind === 'year') {
-      const now = +(today || '2100').slice(0, 4);
-      return /^(18|19|20)\d\d$/.test(raw) && +raw <= now ? { value: raw } : { value: raw, problem: 'Write a year with four digits.' };
+      const now = +(today || '2100').slice(0, 4)
+      return /^(18|19|20)\d\d$/.test(raw) && +raw <= now
+        ? { value: raw }
+        : { value: raw, problem: 'Write a year with four digits.' }
     }
-    if (f.kind === 'long') return { value: raw, problem: person(raw) || (raw.length > 10000 ? 'Keep it under 10,000 characters.' : '') };
-    if (f.kind === 'file') return /^[^/\\\x00-\x1f]{1,200}$/.test(raw) && !/^\.+$/.test(raw) ? { value: raw } : { value: raw, problem: 'That file name cannot be used.' };
-    const problem = person(raw) || (raw.length > 300 ? 'Keep it under 300 characters.' : '');
-    return { value: raw, problem, warn: !problem && f.name !== T[type].title && /;| \/ /.test(raw) ? 'One fact per field. Is this two?' : '' };
+    if (f.kind === 'long')
+      return { value: raw, problem: person(raw) || (raw.length > 10000 ? 'Keep it under 10,000 characters.' : '') }
+    if (f.kind === 'file')
+      return /^[^/\\\x00-\x1f]{1,200}$/.test(raw) && !/^\.+$/.test(raw)
+        ? { value: raw }
+        : { value: raw, problem: 'That file name cannot be used.' }
+    const problem = person(raw) || (raw.length > 300 ? 'Keep it under 300 characters.' : '')
+    return {
+      value: raw,
+      problem,
+      warn: !problem && f.name !== T[type].title && /;| \/ /.test(raw) ? 'One fact per field. Is this two?' : '',
+    }
   }
-  const label = f => ({ School: 'University' }[f.name] || f.name);
+  const label = (f) => ({ School: 'University' })[f.name] || f.name
   /* A field that points at another record holds its name, or its ID for programs, whose names repeat. */
-  const refValue = r => r.type === 'program' ? r.id : titleOf(r);
-  const refRecord = (f, value, records) => value ? records.find(r => r.type === f.to && (r.id === value || fold(titleOf(r)) === fold(value))) || records.find(r => r.type === f.to && f.to !== 'program' && shortName(titleOf(r)) === shortName(value)) : undefined;
+  const refValue = (r) => (r.type === 'program' ? r.id : titleOf(r))
+  const refRecord = (f, value, records) =>
+    value
+      ? records.find((r) => r.type === f.to && (r.id === value || fold(titleOf(r)) === fold(value))) ||
+        records.find((r) => r.type === f.to && f.to !== 'program' && shortName(titleOf(r)) === shortName(value))
+      : undefined
   /* Interview questions and material are the team's own, so they need no public page. */
-  const needsSource = type => T[type].source !== 'optional';
-  const lacks = (type, values) => T[type].needsOneOf && !T[type].needsOneOf.some(n => values[n]) ? `Add one of these: ${T[type].needsOneOf.map(n => n.toLowerCase()).join(', ')}.` : '';
+  const needsSource = (type) => T[type].source !== 'optional'
+  const lacks = (type, values) =>
+    T[type].needsOneOf && !T[type].needsOneOf.some((n) => values[n])
+      ? `Add one of these: ${T[type].needsOneOf.map((n) => n.toLowerCase()).join(', ')}.`
+      : ''
 
   /* ---- Finding the record a text is about ---- */
-  const titleOf = r => r.values[T[r.type].title];
-  const nameOf = r => r.type === 'program' ? `${r.values.Firm}, ${titleOf(r)}` : titleOf(r);
-  const within = (hay, needle) => needle.length > 2 && (' ' + hay + ' ').includes(' ' + needle + ' ');
-  const shortName = x => fold(x).replace(/ (and co|and company|partners|capital|securities|advisors|university|college|llc|lp|inc)$/, '');
-  const tokens = x => new Set(fold(x).split(' ').filter(w => w.length > 1 && !['the', 'and', 'of', 'at', 'for', 'program'].includes(w)));
+  const titleOf = (r) => r.values[T[r.type].title]
+  const nameOf = (r) => (r.type === 'program' ? `${r.values.Firm}, ${titleOf(r)}` : titleOf(r))
+  const within = (hay, needle) => needle.length > 2 && (' ' + hay + ' ').includes(' ' + needle + ' ')
+  const shortName = (x) =>
+    fold(x).replace(/ (and co|and company|partners|capital|securities|advisors|university|college|llc|lp|inc)$/, '')
+  const tokens = (x) =>
+    new Set(
+      fold(x)
+        .split(' ')
+        .filter((w) => w.length > 1 && !['the', 'and', 'of', 'at', 'for', 'program'].includes(w)),
+    )
   function alike(a, b) {
-    const x = tokens(a), y = tokens(b), both = [...x].filter(w => y.has(w)).length;
-    return x.size && y.size ? both / (x.size + y.size - both) : 0;
+    const x = tokens(a),
+      y = tokens(b),
+      both = [...x].filter((w) => y.has(w)).length
+    return x.size && y.size ? both / (x.size + y.size - both) : 0
   }
   /* A record that is already saved, or one that is close enough to ask about. */
   function twin(type, values, records) {
-    const t = T[type], own = records.filter(r => r.type === type && (!t.parent || fold(r.values[t.parent]) === fold(values[t.parent])));
-    const key = values[t.link] && linkKey(values[t.link]);
-    const link = key && records.find(r => r.type === type && r.values[t.link] && linkKey(r.values[t.link]) === key);
-    if (link && (type === 'program' || type === 'material')) return { record: link, sure: true, why: 'It has the same link.' };
-    const same = own.find(r => t.same.every(n => fold(r.values[n]) === fold(values[n])));
-    if (same) return { record: same, sure: true, why: 'It has the same name.' };
+    const t = T[type],
+      own = records.filter((r) => r.type === type && (!t.parent || fold(r.values[t.parent]) === fold(values[t.parent])))
+    const key = values[t.link] && linkKey(values[t.link])
+    const link = key && records.find((r) => r.type === type && r.values[t.link] && linkKey(r.values[t.link]) === key)
+    if (link && (type === 'program' || type === 'material'))
+      return { record: link, sure: true, why: 'It has the same link.' }
+    const same = own.find((r) => t.same.every((n) => fold(r.values[n]) === fold(values[n])))
+    if (same) return { record: same, sure: true, why: 'It has the same name.' }
     if (type === 'firm' || type === 'school') {
-      const d = values['Website domain'] && records.find(r => r.type === type && r.values['Website domain'] === values['Website domain']);
-      if (d) return { record: d, sure: true, why: 'It has the same website.' };
+      const d =
+        values['Website domain'] &&
+        records.find((r) => r.type === type && r.values['Website domain'] === values['Website domain'])
+      if (d) return { record: d, sure: true, why: 'It has the same website.' }
     }
-    const near = own.filter(r => t.same.every(n => n === t.title || fold(r.values[n]) === fold(values[n]))).map(r => [alike(titleOf(r), values[t.title]), r]).sort((a, b) => b[0] - a[0])[0];
-    return near && near[0] >= (type === 'question' ? 0.7 : 0.6) ? { record: near[1], sure: false, why: type === 'question' ? 'The wording is close.' : 'The names are close.' } : null;
+    const near = own
+      .filter((r) => t.same.every((n) => n === t.title || fold(r.values[n]) === fold(values[n])))
+      .map((r) => [alike(titleOf(r), values[t.title]), r])
+      .sort((a, b) => b[0] - a[0])[0]
+    return near && near[0] >= (type === 'question' ? 0.7 : 0.6)
+      ? { record: near[1], sure: false, why: type === 'question' ? 'The wording is close.' : 'The names are close.' }
+      : null
   }
 
   /* Columns nobody types: worked out from the records that point here, so they can never disagree with them. schema.json
      lists them under "worked". Gives {text: to show, value: to filter by, sort}; all three are '' when nothing is known. */
-  const worksOut = (type, name) => T[type]?.worked?.find(w => w.name === name);
-  const pointing = new WeakMap(); // the records array: {type: {title: [records]}}, made once for each load
+  const worksOut = (type, name) => T[type]?.worked?.find((w) => w.name === name)
+  const pointing = new WeakMap() // the records array: {type: {title: [records]}}, made once for each load
   function kin(r, from, records) {
-    if (!pointing.has(records)) pointing.set(records, {});
-    const all = pointing.get(records), f = T[from].fields.find(f => f.kind === 'ref' && f.to === r.type)?.name;
-    if (!all[from]) { all[from] = new Map(); for (const x of records) if (x.type === from) { const k = x.values[f]; all[from].has(k) ? all[from].get(k).push(x) : all[from].set(k, [x]) } }
-    return all[from].get(titleOf(r)) || [];
+    if (!pointing.has(records)) pointing.set(records, {})
+    const all = pointing.get(records),
+      f = T[from].fields.find((f) => f.kind === 'ref' && f.to === r.type)?.name
+    if (!all[from]) {
+      all[from] = new Map()
+      for (const x of records)
+        if (x.type === from) {
+          const k = x.values[f]
+          all[from].has(k) ? all[from].get(k).push(x) : all[from].set(k, [x])
+        }
+    }
+    return all[from].get(titleOf(r)) || []
   }
-  const brief = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  const PART = { early: '05', mid: '15', late: '25' };
-  function roughly(text) { // "early Jan 2027" sorts between the days around it
-    const m = /(?:(early|mid|late)[- ]*)?([a-z]{3,9})\.? (\d{4})/i.exec(text || ''), month = m ? MONTHS.findIndex(x => x.startsWith(m[2].toLowerCase())) + 1 : 0;
-    return month ? `${m[3]}-${pad(month)}-${PART[m[1]?.toLowerCase()] || '15'}` : '9999';
+  const brief = (iso) =>
+    new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    })
+  const PART = { early: '05', mid: '15', late: '25' }
+  function roughly(text) {
+    // "early Jan 2027" sorts between the days around it
+    const m = /(?:(early|mid|late)[- ]*)?([a-z]{3,9})\.? (\d{4})/i.exec(text || ''),
+      month = m ? MONTHS.findIndex((x) => x.startsWith(m[2].toLowerCase())) + 1 : 0
+    return month ? `${m[3]}-${pad(month)}-${PART[m[1]?.toLowerCase()] || '15'}` : '9999'
   }
   function worked(r, name, records, today = new Date().toLocaleDateString('en-CA')) {
-    const w = worksOut(r.type, name), none = { text: '', value: '', sort: '' }, say = (text, value, sort = value) => ({ text, value, sort });
-    if (!w) return none;
-    if (w.show === 'field') { const p = refRecord(fieldOf(r.type, w.through), r.values[w.through], records), v = p?.values[name] || ''; return say(v, v) } // the same field of its firm or school
-    const its = kin(r, w.from, records).filter(x => Object.entries(w.where || {}).every(([f, v]) => v.includes(x.values[f] || '')));
-    if (w.show === 'count') return say(String(its.length), String(its.length), String(its.length).padStart(6, '0'));
-    if (w.show === 'next') { const day = its.filter(x => !['Closed', 'Cancelled'].includes(x.values.Status)).map(x => x.values[w.field]).filter(d => d >= today).sort()[0]; return day ? say(brief(day), day) : none }
+    const w = worksOut(r.type, name),
+      none = { text: '', value: '', sort: '' },
+      say = (text, value, sort = value) => ({ text, value, sort })
+    if (!w) return none
+    if (w.show === 'field') {
+      const p = refRecord(fieldOf(r.type, w.through), r.values[w.through], records),
+        v = p?.values[name] || ''
+      return say(v, v)
+    } // the same field of its firm or school
+    const its = kin(r, w.from, records).filter((x) =>
+      Object.entries(w.where || {}).every(([f, v]) => v.includes(x.values[f] || '')),
+    )
+    if (w.show === 'count') return say(String(its.length), String(its.length), String(its.length).padStart(6, '0'))
+    if (w.show === 'next') {
+      const day = its
+        .filter((x) => !['Closed', 'Cancelled'].includes(x.values.Status))
+        .map((x) => x.values[w.field])
+        .filter((d) => d >= today)
+        .sort()[0]
+      return day ? say(brief(day), day) : none
+    }
     /* An opening. The summer analyst program speaks for the season when there is one. */
-    const main = its.filter(x => (x.values['Program type'] || 'Summer analyst') === 'Summer analyst'), all = main.length ? main : its, are = (...s) => all.filter(x => s.includes(x.values.Status)), first = (l, f) => l.map(x => x.values[f]).filter(Boolean).sort()[0];
-    const past = x => x.values.Deadline && x.values.Deadline < today, open = are('Opened').filter(x => !past(x)), shut = [...are('Closed'), ...are('Opened').filter(past)];
-    if (open.length) { const on = first(open, 'Opened on'), due = first(open, 'Deadline'); return say((on ? 'Opened ' + brief(on) : 'Open') + (due ? ', closes ' + brief(due) : ''), 'Opened', '1' + (on || '9999')) }
-    const waits = are('Expected')[0] ? are('Expected') : are('Estimated');
-    if (waits.length) { const word = waits[0].values.Status, on = first(waits, 'Opened on'), when = first(waits, 'Expected window'); return say(on ? `${word} ${brief(on)}` : when ? `${word}: ${when}` : word, word, '2' + (on || roughly(when))) }
-    if (shut.length) { const due = shut.map(x => x.values.Deadline).filter(Boolean).sort().at(-1); return say(due ? `Closed (deadline was ${brief(due)})` : 'Closed', 'Closed', '3' + (due || '')) }
-    return none;
+    const main = its.filter((x) => (x.values['Program type'] || 'Summer analyst') === 'Summer analyst'),
+      all = main.length ? main : its,
+      are = (...s) => all.filter((x) => s.includes(x.values.Status)),
+      first = (l, f) =>
+        l
+          .map((x) => x.values[f])
+          .filter(Boolean)
+          .sort()[0]
+    const past = (x) => x.values.Deadline && x.values.Deadline < today,
+      open = are('Opened').filter((x) => !past(x)),
+      shut = [...are('Closed'), ...are('Opened').filter(past)]
+    if (open.length) {
+      const on = first(open, 'Opened on'),
+        due = first(open, 'Deadline')
+      return say(
+        (on ? 'Opened ' + brief(on) : 'Open') + (due ? ', closes ' + brief(due) : ''),
+        'Opened',
+        '1' + (on || '9999'),
+      )
+    }
+    const waits = are('Expected')[0] ? are('Expected') : are('Estimated')
+    if (waits.length) {
+      const word = waits[0].values.Status,
+        on = first(waits, 'Opened on'),
+        when = first(waits, 'Expected window')
+      return say(on ? `${word} ${brief(on)}` : when ? `${word}: ${when}` : word, word, '2' + (on || roughly(when)))
+    }
+    if (shut.length) {
+      const due = shut
+        .map((x) => x.values.Deadline)
+        .filter(Boolean)
+        .sort()
+        .at(-1)
+      return say(due ? `Closed (deadline was ${brief(due)})` : 'Closed', 'Closed', '3' + (due || ''))
+    }
+    return none
   }
 
   /* The day last season's program opened: {day, from}. The record says it, or the same firm's program of the season before does
      (from), when its name differs by the year alone or it is the only one of that kind. Else {day: ''}. */
   function lastOpened(r, records) {
-    const v = r.values, said = v['Opened last year'], year = /\d{4}/.exec(v.Cycle || '')?.[0];
-    if (said) return { day: said };
-    const firm = refRecord({ to: 'firm' }, v.Firm, records), noYear = t => fold(String(t || '').replace(/\b20\d\d\b/g, ''));
-    if (!year || !firm) return { day: '' };
-    const same = kin(firm, 'program', records).filter(x => x.values['Opened on'] && x.values.Cycle === v.Cycle.replace(year, year - 1) && ['Region', 'Program type'].every(f => (x.values[f] || '') === (v[f] || '')));
-    const named = same.filter(x => noYear(x.values['Program name']) === noYear(v['Program name'])), one = named.length ? named : same;
-    return one.length === 1 ? { day: one[0].values['Opened on'], from: one[0] } : { day: '' };
+    const v = r.values,
+      said = v['Opened last year'],
+      year = /\d{4}/.exec(v.Cycle || '')?.[0]
+    if (said) return { day: said }
+    const firm = refRecord({ to: 'firm' }, v.Firm, records),
+      noYear = (t) => fold(String(t || '').replace(/\b20\d\d\b/g, ''))
+    if (!year || !firm) return { day: '' }
+    const same = kin(firm, 'program', records).filter(
+      (x) =>
+        x.values['Opened on'] &&
+        x.values.Cycle === v.Cycle.replace(year, year - 1) &&
+        ['Region', 'Program type'].every((f) => (x.values[f] || '') === (v[f] || '')),
+    )
+    const named = same.filter((x) => noYear(x.values['Program name']) === noYear(v['Program name'])),
+      one = named.length ? named : same
+    return one.length === 1 ? { day: one[0].values['Opened on'], from: one[0] } : { day: '' }
   }
   /* The order inside one firm type, for sort(): open programs, the newest opening first; then those not open yet, by the day
      they are expected, else by the day and month they opened last season; then closed ones, the latest first; then the rest. */
   function season(records, today = new Date().toLocaleDateString('en-CA')) {
-    const seen = new Map();
-    const place = r => {
-      const v = r.values, on = v['Opened on'] || '', over = v.Status === 'Closed' || v.Status === 'Opened' && v.Deadline && v.Deadline < today;
-      if (over) return [2, v.Deadline || on, -1];
-      if (v.Status === 'Opened') return [0, on, -1];
-      if (!['Expected', 'Estimated'].includes(v.Status)) return [3, '', 1];
-      const was = lastOpened(r, records).day, window = roughly(v['Expected window']);
-      return [1, on || (window !== '9999' ? window : was ? was.slice(0, 4) - -1 + was.slice(4) : '9999'), 1];
-    };
-    const at = r => seen.get(r) || (seen.set(r, place(r)), seen.get(r));
-    return (a, b) => { const [p, x, way] = at(a), [q, y] = at(b); return p - q || (x < y ? -way : x > y ? way : 0) || String(a.values.Firm).localeCompare(String(b.values.Firm)) || String(a.values['Program name']).localeCompare(String(b.values['Program name'])) };
+    const seen = new Map()
+    const place = (r) => {
+      const v = r.values,
+        on = v['Opened on'] || '',
+        over = v.Status === 'Closed' || (v.Status === 'Opened' && v.Deadline && v.Deadline < today)
+      if (over) return [2, v.Deadline || on, -1]
+      if (v.Status === 'Opened') return [0, on, -1]
+      if (!['Expected', 'Estimated'].includes(v.Status)) return [3, '', 1]
+      const was = lastOpened(r, records).day,
+        window = roughly(v['Expected window'])
+      return [1, on || (window !== '9999' ? window : was ? was.slice(0, 4) - -1 + was.slice(4) : '9999'), 1]
+    }
+    const at = (r) => seen.get(r) || (seen.set(r, place(r)), seen.get(r))
+    return (a, b) => {
+      const [p, x, way] = at(a),
+        [q, y] = at(b)
+      return (
+        p - q ||
+        (x < y ? -way : x > y ? way : 0) ||
+        String(a.values.Firm).localeCompare(String(b.values.Firm)) ||
+        String(a.values['Program name']).localeCompare(String(b.values['Program name']))
+      )
+    }
   }
 
   function search(text, records, most = 6) {
-    const f = fold(text), words = f.split(' ').filter(Boolean);
-    if (!words.length) return [];
-    return records.map(r => {
-      const title = fold(titleOf(r)), all = fold([titleOf(r), r.values.Firm, r.values.School, r.values.Cycle, r.values.Topic, r.values.HQ, r.values.Kind].join(' '));
-      if (!words.every(w => (' ' + all).includes(' ' + w))) return null;
-      return [title === f ? 0 : title.startsWith(f) ? 1 : 2, { firm: 0, school: 1, club: 2, program: 3 }[r.type] ?? 4, r];
-    }).filter(Boolean).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, most).map(x => x[2]);
+    const f = fold(text),
+      words = f.split(' ').filter(Boolean)
+    if (!words.length) return []
+    return records
+      .map((r) => {
+        const title = fold(titleOf(r)),
+          all = fold(
+            [
+              titleOf(r),
+              r.values.Firm,
+              r.values.School,
+              r.values.Cycle,
+              r.values.Topic,
+              r.values.HQ,
+              r.values.Kind,
+            ].join(' '),
+          )
+        if (!words.every((w) => (' ' + all).includes(' ' + w))) return null
+        return [
+          title === f ? 0 : title.startsWith(f) ? 1 : 2,
+          { firm: 0, school: 1, club: 2, program: 3 }[r.type] ?? 4,
+          r,
+        ]
+      })
+      .filter(Boolean)
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .slice(0, most)
+      .map((x) => x[2])
   }
 
   function ownerOfLink(url, records) {
-    const h = host(url), path = fold(url);
-    return records.filter(r => r.values['Website domain']).find(r => h === r.values['Website domain'] || h.endsWith('.' + r.values['Website domain']))
-      || records.filter(r => r.type === 'firm').find(r => within(path, shortName(titleOf(r))) || path.replace(/ /g, '').includes(shortName(titleOf(r)).replace(/ /g, '')) && shortName(titleOf(r)).length > 5);
+    const h = host(url),
+      path = fold(url)
+    return (
+      records
+        .filter((r) => r.values['Website domain'])
+        .find((r) => h === r.values['Website domain'] || h.endsWith('.' + r.values['Website domain'])) ||
+      records
+        .filter((r) => r.type === 'firm')
+        .find(
+          (r) =>
+            within(path, shortName(titleOf(r))) ||
+            (path.replace(/ /g, '').includes(shortName(titleOf(r)).replace(/ /g, '')) &&
+              shortName(titleOf(r)).length > 5),
+        )
+    )
   }
 
   /* Facts that a text states about one kind of record, each with the words it came from. */
   function facts(type, text, today, name = '') {
-    const out = {};
+    const out = {}
     for (const [name, pattern] of schema.hear[type] || []) {
-      if (out[name]) continue;
-      const m = text.match(new RegExp(pattern.replace('@date', DATE), 'i'));
-      if (!m) continue;
-      const fixed = schema.heard[name], said = m[1] ?? m[0];
-      const value = typeof fixed === 'string' ? fixed : fixed?.[said.toLowerCase()] || said;
-      const got = check(type, name, value, today);
-      if (got.problem && !got.either && !/year/.test(got.problem)) continue;
+      if (out[name]) continue
+      const m = text.match(new RegExp(pattern.replace('@date', DATE), 'i'))
+      if (!m) continue
+      const fixed = schema.heard[name],
+        said = m[1] ?? m[0]
+      const value = typeof fixed === 'string' ? fixed : fixed?.[said.toLowerCase()] || said
+      const got = check(type, name, value, today)
+      if (got.problem && !got.either && !/year/.test(got.problem)) continue
       // "Does not take members in the fall" is not a fact about the fall.
-      const clause = text.slice(Math.max(text.lastIndexOf('\n', m.index), text.lastIndexOf('. ', m.index), 0), m.index + m[0].length).replace(said, ' ');
-      if (typeof fixed !== 'string' && /\b(?:not|never|no longer|cannot)\b|n[’']t\b/i.test(clause)) continue;
-      const from = Math.max(text.lastIndexOf('\n', m.index), text.lastIndexOf('. ', m.index) + 1, 0);
-      const stop = text.slice(m.index + m[0].length).search(/[.\n]/);
-      out[name] = { ...got, quote: text.slice(from, stop < 0 ? undefined : m.index + m[0].length + stop).replace(/\s*https?:\/\/\S*/g, '').trim().slice(0, 300) };
+      const clause = text
+        .slice(Math.max(text.lastIndexOf('\n', m.index), text.lastIndexOf('. ', m.index), 0), m.index + m[0].length)
+        .replace(said, ' ')
+      if (typeof fixed !== 'string' && /\b(?:not|never|no longer|cannot)\b|n[’']t\b/i.test(clause)) continue
+      const from = Math.max(text.lastIndexOf('\n', m.index), text.lastIndexOf('. ', m.index) + 1, 0)
+      const stop = text.slice(m.index + m[0].length).search(/[.\n]/)
+      out[name] = {
+        ...got,
+        quote: text
+          .slice(from, stop < 0 ? undefined : m.index + m[0].length + stop)
+          .replace(/\s*https?:\/\/\S*/g, '')
+          .trim()
+          .slice(0, 300),
+      }
     }
     if (type === 'club' && !out['How it selects']) {
-      const apply = /\bappl(?:y|ication|ications)\b/i.test(text), meet = /\binterviews?\b/i.test(text);
-      if (apply && meet) out['How it selects'] = { value: 'Application and interview', quote: '' };
+      const apply = /\bappl(?:y|ication|ications)\b/i.test(text),
+        meet = /\binterviews?\b/i.test(text)
+      if (apply && meet) out['How it selects'] = { value: 'Application and interview', quote: '' }
     }
     if (type === 'program') {
-      const c = text.match(/\b(summer|spring|full[- ]time)(?:[ -](?:week|analyst|internship|program))? (20\d\d)\b/i) || (x => x && [x[0], x[2], x[1]])(text.match(/\b(20\d\d) (?:[A-Z][\w&]* ){0,4}?(summer|spring|full[- ]time)/i));
-      if (c) { const v = term('Cycle', `${c[1]} ${c[2]}`.replace(/full time/i, 'Full-time')); if (v) out.Cycle = { value: v, quote: c[0] } }
-      const uk = /\b(London|Edinburgh|Manchester|United Kingdom|UK)\b/.exec(text), us = /\b(New York|Chicago|Boston|Houston|San Francisco|Los Angeles|Charlotte|Atlanta|Dallas|United States|US)\b/.exec(text);
-      if (!uk !== !us) out.Region = { value: uk ? 'UK' : 'US', quote: (uk || us)[0] };
+      const c =
+        text.match(/\b(summer|spring|full[- ]time)(?:[ -](?:week|analyst|internship|program))? (20\d\d)\b/i) ||
+        ((x) => x && [x[0], x[2], x[1]])(text.match(/\b(20\d\d) (?:[A-Z][\w&]* ){0,4}?(summer|spring|full[- ]time)/i))
+      if (c) {
+        const v = term('Cycle', `${c[1]} ${c[2]}`.replace(/full time/i, 'Full-time'))
+        if (v) out.Cycle = { value: v, quote: c[0] }
+      }
+      const uk = /\b(London|Edinburgh|Manchester|United Kingdom|UK)\b/.exec(text),
+        us =
+          /\b(New York|Chicago|Boston|Houston|San Francisco|Los Angeles|Charlotte|Atlanta|Dallas|United States|US)\b/.exec(
+            text,
+          )
+      if (!uk !== !us) out.Region = { value: uk ? 'UK' : 'US', quote: (uk || us)[0] }
       // Its name says it best. The rest of a page has menus, such as "Insights", and other programs.
-      const kind = x => /spring week|\binsight (?:week|day|program|series|event)/i.test(x) ? 'Spring week or insight' : /sophomore/i.test(x) ? 'Sophomore program' : /summer analyst/i.test(x) ? 'Summer analyst' : '', type = kind(name) || kind(text);
-      if (type) out['Program type'] = { value: type, quote: '' };
+      const kind = (x) =>
+          /spring week|\binsight (?:week|day|program|series|event)/i.test(x)
+            ? 'Spring week or insight'
+            : /sophomore/i.test(x)
+              ? 'Sophomore program'
+              : /summer analyst/i.test(x)
+                ? 'Summer analyst'
+                : '',
+        type = kind(name) || kind(text)
+      if (type) out['Program type'] = { value: type, quote: '' }
     }
-    return out;
+    return out
   }
 
   /* A firm nobody has saved yet, when the text starts with its name: "Merritt Lane Capital summer analyst". */
-  const PLAIN = /^(?:the|a|an|new|we|our|apply|now|hi|hello|please|investment banking|private equity|sales and trading|global markets|early|careers?|jobs?)\b/i;
+  const PLAIN =
+    /^(?:the|a|an|new|we|our|apply|now|hi|hello|please|investment banking|private equity|sales and trading|global markets|early|careers?|jobs?)\b/i
   function unsavedFirm(text) {
-    const m = text.trim().match(/^((?:[A-Z][\w&.'’-]*)(?:\s+(?:[A-Z][\w&.'’-]*|&|and|of)){0,5}?)[\s,:|–-]+(?:(?:20\d\d|[Ss]ummer|[Ss]pring|[Ff]ull[- ][Tt]ime|[Aa]nalyst|[Ii]ntern(?:ship)?|[Pp]rogram|[Ss]ophomore|[Dd]iversity)\b)/);
-    return m && !PLAIN.test(m[1]) && !/^(?:summer|spring|sophomore|analyst|intern|diversity|full)\b/i.test(m[1]) && !/\b(?:and|of)$/.test(m[1]) ? m[1] : '';
+    const m = text
+      .trim()
+      .match(
+        /^((?:[A-Z][\w&.'’-]*)(?:\s+(?:[A-Z][\w&.'’-]*|&|and|of)){0,5}?)[\s,:|–-]+(?:(?:20\d\d|[Ss]ummer|[Ss]pring|[Ff]ull[- ][Tt]ime|[Aa]nalyst|[Ii]ntern(?:ship)?|[Pp]rogram|[Ss]ophomore|[Dd]iversity)\b)/,
+      )
+    return m &&
+      !PLAIN.test(m[1]) &&
+      !/^(?:summer|spring|sophomore|analyst|intern|diversity|full)\b/i.test(m[1]) &&
+      !/\b(?:and|of)$/.test(m[1])
+      ? m[1]
+      : ''
   }
 
   /* The program's own name inside a sentence, only when it is written as one: "Jefferies 2028 Summer Analyst program opens now". */
-  const NAMED = /(?:\b20\d\d )?(?:\b[A-Z][\w&-]*,? (?:and |in |of )?){0,6}\b(?:Analyst|Internship|Intern|Spring Week|Insight (?:Week|Day|Program(?:me)?))\b(?: [Pp]rogram(?:me)?\b)?(?:,? 20\d\d\b)?/;
-  const nameWithin = (text, firm) => (firm ? text.replace(firm, ' ') : text).replace(/[^\S\n]+/g, ' ').match(NAMED)?.[0].trim() || '';
+  const NAMED =
+    /(?:\b20\d\d )?(?:\b[A-Z][\w&-]*,? (?:and |in |of )?){0,6}\b(?:Analyst|Internship|Intern|Spring Week|Insight (?:Week|Day|Program(?:me)?))\b(?: [Pp]rogram(?:me)?\b)?(?:,? 20\d\d\b)?/
+  const nameWithin = (text, firm) =>
+    (firm ? text.replace(firm, ' ') : text)
+      .replace(/[^\S\n]+/g, ' ')
+      .match(NAMED)?.[0]
+      .trim() || ''
 
   /* ---- Interview questions: one, or a whole list with or without answers ---- */
-  const ASKS = /^(?:walk me through|tell me|explain|describe|pitch|give me|name|what|what's|how|why|when|where|which|who|if|is|are|can|could|do|does|did|would|should|have you|suppose|imagine|say)\b/i;
-  const guess = (field, text) => (schema.guess?.[field] || []).find(([, p]) => new RegExp(p, 'i').test(text))?.[0] || '';
+  const ASKS =
+    /^(?:walk me through|tell me|explain|describe|pitch|give me|name|what|what's|how|why|when|where|which|who|if|is|are|can|could|do|does|did|would|should|have you|suppose|imagine|say)\b/i
+  const guess = (field, text) => (schema.guess?.[field] || []).find(([, p]) => new RegExp(p, 'i').test(text))?.[0] || ''
   function sort(q) {
-    const topic = guess('Topic', q) || guess('Topic', q.replace(/[^\w\s]/g, ' ')), kind = /\btell me about a time|describe a (?:time|situation)\b/i.test(q) ? 'Behavioral' : schema.guess?.['Question type']?.[topic] || (topic && topic !== 'Applications' ? 'Technical' : '');
-    return { ...(topic && { Topic: topic }), ...(kind && { 'Question type': kind }) };
+    const topic = guess('Topic', q) || guess('Topic', q.replace(/[^\w\s]/g, ' ')),
+      kind = /\btell me about a time|describe a (?:time|situation)\b/i.test(q)
+        ? 'Behavioral'
+        : schema.guess?.['Question type']?.[topic] || (topic && topic !== 'Applications' ? 'Technical' : '')
+    return { ...(topic && { Topic: topic }), ...(kind && { 'Question type': kind }) }
   }
   function questions(text) {
-    const out = [], lines = String(text).split(/\r?\n/); let head = '', now = null, inAnswer = false;
+    const out = [],
+      lines = String(text).split(/\r?\n/)
+    let head = '',
+      now = null,
+      inAnswer = false
     for (const raw of lines) {
-      const bare = raw.trim(); if (!bare) { if (now?.['Good answer']) now['Good answer'] += '\n'; continue }
-      const mark = bare.match(/^(?:(\d{1,3}[.)]|[-*•]|q(?:uestion)?\s*\d*\s*[:.)-])|(a(?:nswer)?\s*[:.)-]))\s*(.*)$/i), line = (mark ? mark[3] : bare).trim(), isA = !!mark?.[2], isQ = !isA && (/^q/i.test(mark?.[1] || '') || /\?["”)]?$/.test(line) && line.length < 400 || ASKS.test(line) && line.length < 220 && (!!mark || !now || !inAnswer));
-      if (isQ) { now = { Question: line }; out.push(now); inAnswer = false }
-      else if (now) { now['Good answer'] = (now['Good answer'] ? now['Good answer'] + '\n' : '') + line; inAnswer = true }
-      else head += line + '\n';
+      const bare = raw.trim()
+      if (!bare) {
+        if (now?.['Good answer']) now['Good answer'] += '\n'
+        continue
+      }
+      const mark = bare.match(/^(?:(\d{1,3}[.)]|[-*•]|q(?:uestion)?\s*\d*\s*[:.)-])|(a(?:nswer)?\s*[:.)-]))\s*(.*)$/i),
+        line = (mark ? mark[3] : bare).trim(),
+        isA = !!mark?.[2],
+        isQ =
+          !isA &&
+          (/^q/i.test(mark?.[1] || '') ||
+            (/\?["”)]?$/.test(line) && line.length < 400) ||
+            (ASKS.test(line) && line.length < 220 && (!!mark || !now || !inAnswer)))
+      if (isQ) {
+        now = { Question: line }
+        out.push(now)
+        inAnswer = false
+      } else if (now) {
+        now['Good answer'] = (now['Good answer'] ? now['Good answer'] + '\n' : '') + line
+        inAnswer = true
+      } else head += line + '\n'
     }
-    return { head, list: out };
+    return { head, list: out }
   }
   /* What a list says at the top, such as "Harborfield superday", goes on every question in it. */
   function context(text, records) {
-    const f = fold(text), firm = records.filter(r => r.type === 'firm' && (within(f, fold(titleOf(r))) || shortName(titleOf(r)).length > 4 && within(f, shortName(titleOf(r))))).sort((a, b) => titleOf(b).length - titleOf(a).length)[0];
-    const round = schema.lists.Round?.find(w => within(f, fold(w))) || Object.entries(schema.also.Round || {}).find(([k]) => k.length > 4 && within(f, fold(k)))?.[1];
-    return { ...(firm && { Firm: titleOf(firm) }), ...(round && { Round: round }) };
+    const f = fold(text),
+      firm = records
+        .filter(
+          (r) =>
+            r.type === 'firm' &&
+            (within(f, fold(titleOf(r))) || (shortName(titleOf(r)).length > 4 && within(f, shortName(titleOf(r))))),
+        )
+        .sort((a, b) => titleOf(b).length - titleOf(a).length)[0]
+    const round =
+      schema.lists.Round?.find((w) => within(f, fold(w))) ||
+      Object.entries(schema.also.Round || {}).find(([k]) => k.length > 4 && within(f, fold(k)))?.[1]
+    return { ...(firm && { Firm: titleOf(firm) }), ...(round && { Round: round }) }
   }
   function readQuestions(text, records, today) {
-    const { head, list } = questions(text), about = context(head || (list.length === 1 ? text : ''), records);
+    const { head, list } = questions(text),
+      about = context(head || (list.length === 1 ? text : ''), records)
     // "Asked at Harborfield, first round" after the question is where it was asked, not an answer.
-    for (const q of list) if (q['Good answer']) { const l = q['Good answer'].split('\n'), i = l.findIndex(x => /^(?:asked|heard|from|source|at)\b/i.test(x) && x.length < 120); if (i >= 0) { Object.assign(q, context(l[i], records)); l.splice(i, 1); q['Good answer'] = tidy(l.join('\n')) } }
-    const rows = list.slice(0, 200).map(q => { const sorted = sort(q.Question), given = { ...sorted, ...about, ...q }; return { given, source: '', guessed: Object.keys(sorted) } });
-    if (rows.length === 1) return { kind: 'text', type: 'question', source: '', facts: Object.fromEntries(Object.entries(rows[0].given).filter(([, v]) => v).map(([k, v]) => [k, { value: v, quote: '' }])), guessed: rows[0].guessed };
-    const map = T.question.fields.map(f => f.name).filter(n => rows.some(r => r.given[n]) || ['Question', 'Good answer', 'Topic'].includes(n));
-    return { kind: 'rows', type: 'question', map, left: [], more: Math.max(0, list.length - 200), rows: rows.map(r => judgeRow('question', r, records, today)) };
+    for (const q of list)
+      if (q['Good answer']) {
+        const l = q['Good answer'].split('\n'),
+          i = l.findIndex((x) => /^(?:asked|heard|from|source|at)\b/i.test(x) && x.length < 120)
+        if (i >= 0) {
+          Object.assign(q, context(l[i], records))
+          l.splice(i, 1)
+          q['Good answer'] = tidy(l.join('\n'))
+        }
+      }
+    const rows = list.slice(0, 200).map((q) => {
+      const sorted = sort(q.Question),
+        given = { ...sorted, ...about, ...q }
+      return { given, source: '', guessed: Object.keys(sorted) }
+    })
+    if (rows.length === 1)
+      return {
+        kind: 'text',
+        type: 'question',
+        source: '',
+        facts: Object.fromEntries(
+          Object.entries(rows[0].given)
+            .filter(([, v]) => v)
+            .map(([k, v]) => [k, { value: v, quote: '' }]),
+        ),
+        guessed: rows[0].guessed,
+      }
+    const map = T.question.fields
+      .map((f) => f.name)
+      .filter((n) => rows.some((r) => r.given[n]) || ['Question', 'Good answer', 'Topic'].includes(n))
+    return {
+      kind: 'rows',
+      type: 'question',
+      map,
+      left: [],
+      more: Math.max(0, list.length - 200),
+      rows: rows.map((r) => judgeRow('question', r, records, today)),
+    }
   }
-  const isQuestions = text => { const lines = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean), { head, list } = questions(text); return list.length > 0 && head.split('\n').filter(Boolean).length <= 2 && (list.length > 1 || /\?["”)]?$/.test(list[0].Question) && ASKS.test(list[0].Question) || /^q(?:uestion)?\s*[:.)-]/i.test(lines[0]) || /^(?:walk me through|tell me about|explain|describe|pitch me)\b/i.test(list[0].Question)) };
+  const isQuestions = (text) => {
+    const lines = text
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+      { head, list } = questions(text)
+    return (
+      list.length > 0 &&
+      head.split('\n').filter(Boolean).length <= 2 &&
+      (list.length > 1 ||
+        (/\?["”)]?$/.test(list[0].Question) && ASKS.test(list[0].Question)) ||
+        /^q(?:uestion)?\s*[:.)-]/i.test(lines[0]) ||
+        /^(?:walk me through|tell me about|explain|describe|pitch me)\b/i.test(list[0].Question))
+    )
+  }
 
   /* ---- Prep material ---- */
-  const FILES = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|md|key|pages|numbers)$/i, VIDEO = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|loom\.com)$/;
-  const nameIn = url => { try { return VIDEO.test(host(url)) ? '' : decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || '').replace(FILES, '').replace(/[-_+]+/g, ' ').trim().replace(/^./, c => c.toUpperCase()) } catch { return '' } };
-  const kindOf = (text, url) => VIDEO.test(host(url)) ? 'Video' : /\btemplate\b/i.test(text) ? 'Template' : /\b(practice|worksheet|exercises|problem set)\b/i.test(text) ? 'Practice set' : /\b(guide|cheat ?sheet|primer|handbook|how to)\b/i.test(text) ? 'Guide' : /\barticle|blog\b/i.test(text) ? 'Article' : url && /\.(pdf|docx?|xlsx?|pptx?)$/i.test(url.split(/[?#]/)[0]) ? 'File' : '';
+  const FILES = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|md|key|pages|numbers)$/i,
+    VIDEO = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|loom\.com)$/
+  const nameIn = (url) => {
+    try {
+      return VIDEO.test(host(url))
+        ? ''
+        : decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || '')
+            .replace(FILES, '')
+            .replace(/[-_+]+/g, ' ')
+            .trim()
+            .replace(/^./, (c) => c.toUpperCase())
+    } catch {
+      return ''
+    }
+  }
+  const kindOf = (text, url) =>
+    VIDEO.test(host(url))
+      ? 'Video'
+      : /\btemplate\b/i.test(text)
+        ? 'Template'
+        : /\b(practice|worksheet|exercises|problem set)\b/i.test(text)
+          ? 'Practice set'
+          : /\b(guide|cheat ?sheet|primer|handbook|how to)\b/i.test(text)
+            ? 'Guide'
+            : /\barticle|blog\b/i.test(text)
+              ? 'Article'
+              : url && /\.(pdf|docx?|xlsx?|pptx?)$/i.test(url.split(/[?#]/)[0])
+                ? 'File'
+                : ''
   function readMaterial(text, url, records) {
-    const lines = text.replace(URLS, ' ').split(/\r?\n/).map(x => x.trim().replace(/[\s:,–-]+$/, '')).filter(Boolean), title = lines[0] && lines[0].length <= 140 ? lines.shift() : nameIn(url || '');
-    const all = text + ' ' + nameIn(url || ''), topic = guess('Topic', all), kind = kindOf(all, url || ''), rest = lines.join('\n');
-    const out = { Title: title, Kind: kind, Link: url || '', 'What it covers': rest, Topic: topic, ...context(text, records) };
-    return Object.fromEntries(Object.entries(out).filter(([, v]) => v).map(([k, v]) => [k, { value: v, quote: '' }]));
+    const lines = text
+        .replace(URLS, ' ')
+        .split(/\r?\n/)
+        .map((x) => x.trim().replace(/[\s:,–-]+$/, ''))
+        .filter(Boolean),
+      title = lines[0] && lines[0].length <= 140 ? lines.shift() : nameIn(url || '')
+    const all = text + ' ' + nameIn(url || ''),
+      topic = guess('Topic', all),
+      kind = kindOf(all, url || ''),
+      rest = lines.join('\n')
+    const out = {
+      Title: title,
+      Kind: kind,
+      Link: url || '',
+      'What it covers': rest,
+      Topic: topic,
+      ...context(text, records),
+    }
+    return Object.fromEntries(
+      Object.entries(out)
+        .filter(([, v]) => v)
+        .map(([k, v]) => [k, { value: v, quote: '' }]),
+    )
   }
   /* A file someone drops becomes material, named after the file. */
-  const fileRow = (name, records, today) => { const title = name.replace(FILES, '').replace(/[-_]+/g, ' ').trim().replace(/^./, c => c.toUpperCase()), topic = guess('Topic', title); return judgeRow('material', { given: { Title: title, Kind: kindOf(title, '') || 'File', File: name, ...(topic && { Topic: topic }), ...context(title, records) }, source: '' }, records, today) };
-  const JOBISH = /\b(jobs?|careers?|apply|requisition|posting|internship|analyst|program(?:me)?s?|students?|campus|opportunit\w+|recruit\w*)\b/i;
+  const fileRow = (name, records, today) => {
+    const title = name
+        .replace(FILES, '')
+        .replace(/[-_]+/g, ' ')
+        .trim()
+        .replace(/^./, (c) => c.toUpperCase()),
+      topic = guess('Topic', title)
+    return judgeRow(
+      'material',
+      {
+        given: {
+          Title: title,
+          Kind: kindOf(title, '') || 'File',
+          File: name,
+          ...(topic && { Topic: topic }),
+          ...context(title, records),
+        },
+        source: '',
+      },
+      records,
+      today,
+    )
+  }
+  const JOBISH =
+    /\b(jobs?|careers?|apply|requisition|posting|internship|analyst|program(?:me)?s?|students?|campus|opportunit\w+|recruit\w*)\b/i
 
-  const URLS = /\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)]/g;
+  const URLS = /\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)]/g
   /* Whatever someone pastes or types into the one box. Nothing here is saved: it fills a form that a person checks. */
-  function read(text, records, today, owner) { // owner: whose website the text came from, when that is known
-    const t = String(text).trim();
-    if (!t) return { kind: 'empty' };
+  function read(text, records, today, owner) {
+    // owner: whose website the text came from, when that is known
+    const t = String(text).trim()
+    if (!t) return { kind: 'empty' }
     if (/^\S+$/.test(t) && /^(https?:\/\/|www\.|[\w-]+(\.[\w-]+)+\/)/i.test(t)) {
-      const l = readLink(t);
-      if (l.problem) return { kind: 'bad link', problem: l.problem };
-      const key = linkKey(l.value), saved = records.find(r => ['Application link', 'Website', 'Early careers page', 'Career office page', 'Link'].some(h => r.values[h] && linkKey(r.values[h]) === key));
-      if (saved) return { kind: 'link', url: l.value, record: saved };
-      const owner = ownerOfLink(l.value, records), plain = decodeURIComponent(l.value.replace(/%(?![0-9a-f]{2})/gi, '')).replace(/[-_/.?=&]+/g, ' ');
-      if (kindOf('', l.value) || !owner && !JOBISH.test(plain) || /\b(guide|template|cheat ?sheet|primer|worksheet|handbook)\b/i.test(plain)) return { kind: 'text', type: 'material', source: '', facts: readMaterial(l.value, l.value, records) };
-      return { kind: 'link', url: l.value, owner, type: owner?.type === 'school' ? 'club' : 'program' };
+      const l = readLink(t)
+      if (l.problem) return { kind: 'bad link', problem: l.problem }
+      const key = linkKey(l.value),
+        saved = records.find((r) =>
+          ['Application link', 'Website', 'Early careers page', 'Career office page', 'Link'].some(
+            (h) => r.values[h] && linkKey(r.values[h]) === key,
+          ),
+        )
+      if (saved) return { kind: 'link', url: l.value, record: saved }
+      const owner = ownerOfLink(l.value, records),
+        plain = decodeURIComponent(l.value.replace(/%(?![0-9a-f]{2})/gi, '')).replace(/[-_/.?=&]+/g, ' ')
+      if (
+        kindOf('', l.value) ||
+        (!owner && !JOBISH.test(plain)) ||
+        /\b(guide|template|cheat ?sheet|primer|worksheet|handbook)\b/i.test(plain)
+      )
+        return { kind: 'text', type: 'material', source: '', facts: readMaterial(l.value, l.value, records) }
+      return { kind: 'link', url: l.value, owner, type: owner?.type === 'school' ? 'club' : 'program' }
     }
-    const lines = t.split(/\r?\n/).filter(x => x.trim());
-    if (lines.length > 1 && (lines.filter(x => x.includes('\t')).length === lines.length || header(cells(lines[0], ','), 2))) {
-      const rows = readRows(t, records, today);
-      if (rows) return rows;
+    const lines = t.split(/\r?\n/).filter((x) => x.trim())
+    if (
+      lines.length > 1 &&
+      (lines.filter((x) => x.includes('\t')).length === lines.length || header(cells(lines[0], ','), 2))
+    ) {
+      const rows = readRows(t, records, today)
+      if (rows) return rows
     }
-    if (isQuestions(t) && !/\bhttps?:\/\//.test(t.split('\n')[0])) return readQuestions(t, records, today);
-    const url = (t.match(URLS) || [])[0], source = url && readLink(url), f = fold(t.replace(URLS, ' '));
-    const named = type => records.filter(r => r.type === type && (within(f, fold(titleOf(r))) || (type === 'firm' || type === 'school') && shortName(titleOf(r)).length > 4 && within(f, shortName(titleOf(r))))).sort((a, b) => titleOf(b).length - titleOf(a).length)[0];
-    const club = named('club'), firm = owner?.type === 'firm' ? owner : named('firm') || (url && ownerOfLink(url, records.filter(r => r.type === 'firm'))), school = named('school');
-    const base = { kind: 'text', source: source?.value || '', badSource: source?.problem || '' };
-    const programish = /\b(analyst|intern|internship|summer 20|20\d\d summer|spring week|insight|full[- ]time|program|role|posting)\b/i.test(t);
-    const about = t.replace(URLS, ' ');
-    if (!club && /\b(guide|template|cheat ?sheet|primer|worksheet|handbook|practice (?:set|questions|test)|flash ?cards|study plan)\b/i.test(about.split('\n')[0]) || url && !club && !firm && !school && (kindOf(about, url) || !JOBISH.test(t))) return { ...base, source: '', type: 'material', facts: readMaterial(t, source?.value, records) };
-    if (club) return { ...base, type: 'club', record: club, facts: facts('club', t, today) };
-    if (firm && programish || !firm && !school && /summer analyst|internship/i.test(t)) {
-      const line = lines.find(x => x.length < 200 && !/^https?:/.test(x) && /\b(analyst|intern|internship|spring week|insight|program)\b/i.test(x) && lines.length > 1);
-      const got = facts('program', t, today, line);
+    if (isQuestions(t) && !/\bhttps?:\/\//.test(t.split('\n')[0])) return readQuestions(t, records, today)
+    const url = (t.match(URLS) || [])[0],
+      source = url && readLink(url),
+      f = fold(t.replace(URLS, ' '))
+    const named = (type) =>
+      records
+        .filter(
+          (r) =>
+            r.type === type &&
+            (within(f, fold(titleOf(r))) ||
+              ((type === 'firm' || type === 'school') &&
+                shortName(titleOf(r)).length > 4 &&
+                within(f, shortName(titleOf(r))))),
+        )
+        .sort((a, b) => titleOf(b).length - titleOf(a).length)[0]
+    const club = named('club'),
+      firm =
+        owner?.type === 'firm'
+          ? owner
+          : named('firm') ||
+            (url &&
+              ownerOfLink(
+                url,
+                records.filter((r) => r.type === 'firm'),
+              )),
+      school = named('school')
+    const base = { kind: 'text', source: source?.value || '', badSource: source?.problem || '' }
+    const programish =
+      /\b(analyst|intern|internship|summer 20|20\d\d summer|spring week|insight|full[- ]time|program|role|posting)\b/i.test(
+        t,
+      )
+    const about = t.replace(URLS, ' ')
+    if (
+      (!club &&
+        /\b(guide|template|cheat ?sheet|primer|worksheet|handbook|practice (?:set|questions|test)|flash ?cards|study plan)\b/i.test(
+          about.split('\n')[0],
+        )) ||
+      (url && !club && !firm && !school && (kindOf(about, url) || !JOBISH.test(t)))
+    )
+      return { ...base, source: '', type: 'material', facts: readMaterial(t, source?.value, records) }
+    if (club) return { ...base, type: 'club', record: club, facts: facts('club', t, today) }
+    if ((firm && programish) || (!firm && !school && /summer analyst|internship/i.test(t))) {
+      const line = lines.find(
+        (x) =>
+          x.length < 200 &&
+          !/^https?:/.test(x) &&
+          /\b(analyst|intern|internship|spring week|insight|program)\b/i.test(x) &&
+          lines.length > 1,
+      )
+      const got = facts('program', t, today, line)
       if (line) {
         // A page's title often goes on with the site's name: "2028 Summer Analyst Program | Careers".
-        const name = (line.split(/\s*[|•·]\s*/).find(x => /\b(analyst|intern|internship|spring week|insight|program)\b/i.test(x)) || line).replace(new RegExp(firm ? titleOf(firm).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '$^', 'i'), '').replace(/^[\s,:|–-]+|[\s,:|–-]+$/g, '');
-        got['Program name'] = { value: name, quote: line };
+        const name = (
+          line
+            .split(/\s*[|•·]\s*/)
+            .find((x) => /\b(analyst|intern|internship|spring week|insight|program)\b/i.test(x)) || line
+        )
+          .replace(new RegExp(firm ? titleOf(firm).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '$^', 'i'), '')
+          .replace(/^[\s,:|–-]+|[\s,:|–-]+$/g, '')
+        got['Program name'] = { value: name, quote: line }
       }
-      const linked = source?.value && records.find(r => r.type === 'program' && r.values['Application link'] && linkKey(r.values['Application link']) === linkKey(source.value));
-      if (linked) return { ...base, type: 'program', record: linked, facts: got };
-      const mine = firm ? records.filter(r => r.type === 'program' && r.values.Firm === titleOf(firm)) : [];
-      const inCycle = mine.filter(r => !got.Cycle || r.values.Cycle === got.Cycle.value);
+      const linked =
+        source?.value &&
+        records.find(
+          (r) =>
+            r.type === 'program' &&
+            r.values['Application link'] &&
+            linkKey(r.values['Application link']) === linkKey(source.value),
+        )
+      if (linked) return { ...base, type: 'program', record: linked, facts: got }
+      const mine = firm ? records.filter((r) => r.type === 'program' && r.values.Firm === titleOf(firm)) : []
+      const inCycle = mine.filter((r) => !got.Cycle || r.values.Cycle === got.Cycle.value)
       // A posting has its own title, so it has to agree both ways. A firm runs many programs with near names.
-      const wanted = got['Program name']?.value || t, has = tokens(wanted), scored = inCycle.map(r => { const w = tokens(titleOf(r)), both = [...w].filter(x => has.has(x)).length; return [both / (line ? Math.max(w.size, has.size) : w.size), r] }).sort((a, b) => b[0] - a[0]);
-      const clear = scored[0] && scored[0][0] >= 0.75 && (!scored[1] || scored[1][0] < scored[0][0]) ? scored[0][1] : got.Cycle && inCycle.length === 1 && !line ? inCycle[0] : null;
-      if (clear) return { ...base, type: 'program', record: clear, facts: got };
-      const unsaved = firm ? '' : unsavedFirm(t), called = line ? '' : nameWithin(t.replace(URLS, ' '), firm ? titleOf(firm) : unsaved);
-      if (called) got['Program name'] = { value: called, quote: '' };
-      return { ...base, type: 'program', owner: firm, ...(!firm && { unsaved }), facts: got, maybe: line ? [] : inCycle.slice(0, 5) };
+      const wanted = got['Program name']?.value || t,
+        has = tokens(wanted),
+        scored = inCycle
+          .map((r) => {
+            const w = tokens(titleOf(r)),
+              both = [...w].filter((x) => has.has(x)).length
+            return [both / (line ? Math.max(w.size, has.size) : w.size), r]
+          })
+          .sort((a, b) => b[0] - a[0])
+      const clear =
+        scored[0] && scored[0][0] >= 0.75 && (!scored[1] || scored[1][0] < scored[0][0])
+          ? scored[0][1]
+          : got.Cycle && inCycle.length === 1 && !line
+            ? inCycle[0]
+            : null
+      if (clear) return { ...base, type: 'program', record: clear, facts: got }
+      const unsaved = firm ? '' : unsavedFirm(t),
+        called = line ? '' : nameWithin(t.replace(URLS, ' '), firm ? titleOf(firm) : unsaved)
+      if (called) got['Program name'] = { value: called, quote: '' }
+      return {
+        ...base,
+        type: 'program',
+        owner: firm,
+        ...(!firm && { unsaved }),
+        facts: got,
+        maybe: line ? [] : inCycle.slice(0, 5),
+      }
     }
-    const called = t.match(/(?:called|named) ["“]?([A-Z][\w&' -]+?)["”]?(?:[.,;]|$| (?:takes|at|that|which|and)\b)/) || t.match(/\b((?:[A-Z][\w&']+ ){1,5}(?:Club|Society|Fund|Group|Association))\b/);
-    if (school && called) return { ...base, type: 'club', owner: school, facts: { Club: { value: called[1].trim(), quote: '' }, ...facts('club', t, today) } };
-    if (firm) return { ...base, type: 'firm', record: firm, facts: facts('firm', t, today) };
-    if (school) return { ...base, type: 'school', record: school, facts: facts('school', t, today) };
-    return { ...base, matches: search(t, records) };
+    const called =
+      t.match(/(?:called|named) ["“]?([A-Z][\w&' -]+?)["”]?(?:[.,;]|$| (?:takes|at|that|which|and)\b)/) ||
+      t.match(/\b((?:[A-Z][\w&']+ ){1,5}(?:Club|Society|Fund|Group|Association))\b/)
+    if (school && called)
+      return {
+        ...base,
+        type: 'club',
+        owner: school,
+        facts: { Club: { value: called[1].trim(), quote: '' }, ...facts('club', t, today) },
+      }
+    if (firm) return { ...base, type: 'firm', record: firm, facts: facts('firm', t, today) }
+    if (school) return { ...base, type: 'school', record: school, facts: facts('school', t, today) }
+    return { ...base, matches: search(t, records) }
   }
 
   /* ---- Rows from a spreadsheet ---- */
   function cells(line, by) {
-    if (by === '\t') return line.split('\t').map(x => x.trim());
-    const out = []; let x = '', q = false;
+    if (by === '\t') return line.split('\t').map((x) => x.trim())
+    const out = []
+    let x = '',
+      q = false
     for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (q) { if (c === '"' && line[i + 1] === '"') { x += '"'; i++ } else if (c === '"') q = false; else x += c }
-      else if (c === '"') q = true; else if (c === by) { out.push(x.trim()); x = '' } else x += c;
+      const c = line[i]
+      if (q) {
+        if (c === '"' && line[i + 1] === '"') {
+          x += '"'
+          i++
+        } else if (c === '"') q = false
+        else x += c
+      } else if (c === '"') q = true
+      else if (c === by) {
+        out.push(x.trim())
+        x = ''
+      } else x += c
     }
-    return [...out, x.trim()];
+    return [...out, x.trim()]
   }
-  const known = (type, head) => T[type].fields.find(f => [f.name, label(f), ...(f.also || [])].some(n => fold(n) === fold(head)));
+  const known = (type, head) =>
+    T[type].fields.find((f) => [f.name, label(f), ...(f.also || [])].some((n) => fold(n) === fold(head)))
   function header(heads, least) {
-    const best = Object.keys(T).map(type => {
-      const hit = heads.map(h => known(type, h)).filter(Boolean), has = n => hit.some(f => f.name === n);
-      return [new Set(hit).size + (has(T[type].title) ? 2 : 0) + (T[type].parent && has(T[type].parent) ? 1 : 0), type];
-    }).sort((a, b) => b[0] - a[0])[0];
-    return best[0] >= least + 1 ? best[1] : '';
+    const best = Object.keys(T)
+      .map((type) => {
+        const hit = heads.map((h) => known(type, h)).filter(Boolean),
+          has = (n) => hit.some((f) => f.name === n)
+        return [
+          new Set(hit).size + (has(T[type].title) ? 2 : 0) + (T[type].parent && has(T[type].parent) ? 1 : 0),
+          type,
+        ]
+      })
+      .sort((a, b) => b[0] - a[0])[0]
+    return best[0] >= least + 1 ? best[1] : ''
   }
   function readRows(text, records, today) {
-    const lines = text.split(/\r?\n/).filter(x => x.trim()), by = lines[0].includes('\t') ? '\t' : ',';
-    const heads = cells(lines[0], by), type = header(heads, 1);
-    if (!type) return by === '\t' ? { kind: 'rows', problem: 'Include the row of headings, so each column is clear.' } : null;
-    const used = new Set(), map = heads.map(h => { const f = known(type, h); if (!f || used.has(f.name)) return null; used.add(f.name); return f.name });
-    const source = heads.findIndex(h => fold(h) === 'source');
-    const rows = lines.slice(1, 201).map(l => { const c = cells(l, by), given = {}; map.forEach((n, i) => { if (n && c[i]) given[n] = c[i] }); return { given, source: source < 0 ? '' : c[source] || '' } });
-    return { kind: 'rows', type, map: [...used], left: heads.filter((h, i) => !map[i] && i !== source && h), more: Math.max(0, lines.length - 201), rows: rows.map(r => judgeRow(type, r, records, today)) };
+    const lines = text.split(/\r?\n/).filter((x) => x.trim()),
+      by = lines[0].includes('\t') ? '\t' : ','
+    const heads = cells(lines[0], by),
+      type = header(heads, 1)
+    if (!type)
+      return by === '\t' ? { kind: 'rows', problem: 'Include the row of headings, so each column is clear.' } : null
+    const used = new Set(),
+      map = heads.map((h) => {
+        const f = known(type, h)
+        if (!f || used.has(f.name)) return null
+        used.add(f.name)
+        return f.name
+      })
+    const source = heads.findIndex((h) => fold(h) === 'source')
+    const rows = lines.slice(1, 201).map((l) => {
+      const c = cells(l, by),
+        given = {}
+      map.forEach((n, i) => {
+        if (n && c[i]) given[n] = c[i]
+      })
+      return { given, source: source < 0 ? '' : c[source] || '' }
+    })
+    return {
+      kind: 'rows',
+      type,
+      map: [...used],
+      left: heads.filter((h, i) => !map[i] && i !== source && h),
+      more: Math.max(0, lines.length - 201),
+      rows: rows.map((r) => judgeRow(type, r, records, today)),
+    }
   }
   /* One row is new, or changes something that is saved, or says nothing new, or needs a fix first. */
   function judgeRow(type, row, records, today) {
-    const t = T[type], values = {}, problems = {};
+    const t = T[type],
+      values = {},
+      problems = {}
     for (const f of t.fields) {
-      const c = check(type, f.name, row.given[f.name], today);
-      if (c.value) values[f.name] = c.value;
-      if (c.problem) problems[f.name] = c.problem;
+      const c = check(type, f.name, row.given[f.name], today)
+      if (c.value) values[f.name] = c.value
+      if (c.problem) problems[f.name] = c.problem
     }
-    for (const f of t.fields) if (f.kind === 'ref' && values[f.name]) {
-      const p = refRecord(f, values[f.name], records);
-      if (p) values[f.name] = refValue(p); else problems[f.name] = `“${values[f.name]}” is not saved yet. Add it first.`;
-    }
-    if (!Object.keys(problems).length && lacks(type, values)) problems[t.needsOneOf[0]] = lacks(type, values);
-    const s = row.source ? readLink(row.source) : { value: values[t.link] || '' };
-    if (s.problem) problems.Source = s.problem;
-    const same = twin(type, values, records), record = same?.sure ? same.record : null;
+    for (const f of t.fields)
+      if (f.kind === 'ref' && values[f.name]) {
+        const p = refRecord(f, values[f.name], records)
+        if (p) values[f.name] = refValue(p)
+        else problems[f.name] = `“${values[f.name]}” is not saved yet. Add it first.`
+      }
+    if (!Object.keys(problems).length && lacks(type, values)) problems[t.needsOneOf[0]] = lacks(type, values)
+    const s = row.source ? readLink(row.source) : { value: values[t.link] || '' }
+    if (s.problem) problems.Source = s.problem
+    const same = twin(type, values, records),
+      record = same?.sure ? same.record : null
     // A list of questions fills blanks in saved ones. It never replaces an answer somebody wrote.
     // A row that matches a saved record only has to have the fields it changes.
-    if (record) for (const n in problems) if (!row.given[n]) delete problems[n];
-    const changes = record ? Object.keys(values).filter(n => !fieldOf(type, n).fixed && n !== t.title && !(row.guessed || []).includes(n) && (needsSource(type) || !record.values[n]) && !equal(type, n, values[n], record.values[n])) : [];
-    const state = Object.keys(problems).length ? 'fix' : !record ? 'new' : changes.length ? 'change' : 'same';
-    return { given: row.given, source: s.value || row.source || '', values, problems, record, changes, state, near: same && !same.sure ? same.record : null };
+    if (record) for (const n in problems) if (!row.given[n]) delete problems[n]
+    const changes = record
+      ? Object.keys(values).filter(
+          (n) =>
+            !fieldOf(type, n).fixed &&
+            n !== t.title &&
+            !(row.guessed || []).includes(n) &&
+            (needsSource(type) || !record.values[n]) &&
+            !equal(type, n, values[n], record.values[n]),
+        )
+      : []
+    const state = Object.keys(problems).length ? 'fix' : !record ? 'new' : changes.length ? 'change' : 'same'
+    return {
+      given: row.given,
+      source: s.value || row.source || '',
+      values,
+      problems,
+      record,
+      changes,
+      state,
+      near: same && !same.sure ? same.record : null,
+    }
   }
 
   /* ---- Additions: made from a form, carried as text, decided by a person ---- */
-  let n = 0;
-  const newId = () => Date.now().toString(36) + (n++).toString(36) + Math.random().toString(36).slice(2, 6);
+  let n = 0
+  const newId = () => Date.now().toString(36) + (n++).toString(36) + Math.random().toString(36).slice(2, 6)
   /* What a form adds up to. One item for each changed cell, or one for a whole new record. */
   function items(form, records, by, at) {
-    const base = { by, at, source: form.source || '', note: form.note || '' }, group = newId();
-    const out = [];
-    if (form.parent) out.push({ ...base, id: newId(), group, kind: 'new', type: form.parent.type, values: form.parent.values, source: form.parent.source || base.source });
+    const base = { by, at, source: form.source || '', note: form.note || '' },
+      group = newId()
+    const out = []
+    if (form.parent)
+      out.push({
+        ...base,
+        id: newId(),
+        group,
+        kind: 'new',
+        type: form.parent.type,
+        values: form.parent.values,
+        source: form.parent.source || base.source,
+      })
     if (form.record) {
-      const r = records.find(x => x.id === form.record);
-      for (const [name, value] of Object.entries(form.values)) if (!equal(r.type, name, value, r.values[name])) out.push({ ...base, id: newId(), group, kind: 'change', type: r.type, record: r.id, label: nameOf(r), field: name, old: r.values[name] || '', value, quote: form.quotes?.[name] || '' });
-    } else out.push({ ...base, id: newId(), group, kind: 'new', type: form.type, values: form.values, ...(form.parent && { needs: out[0].id }) });
-    return out;
+      const r = records.find((x) => x.id === form.record)
+      for (const [name, value] of Object.entries(form.values))
+        if (!equal(r.type, name, value, r.values[name]))
+          out.push({
+            ...base,
+            id: newId(),
+            group,
+            kind: 'change',
+            type: r.type,
+            record: r.id,
+            label: nameOf(r),
+            field: name,
+            old: r.values[name] || '',
+            value,
+            quote: form.quotes?.[name] || '',
+          })
+    } else
+      out.push({
+        ...base,
+        id: newId(),
+        group,
+        kind: 'new',
+        type: form.type,
+        values: form.values,
+        ...(form.parent && { needs: out[0].id }),
+      })
+    return out
   }
-  const cellKey = x => x.kind === 'change' ? `${x.record}|${x.field}` : `new|${x.type}|${T[x.type].same.map(f => fold(x.values[f])).join('|')}`;
-  const sameThing = (a, b) => cellKey(a) === cellKey(b) && (a.kind === 'new' || a.value === b.value);
+  const cellKey = (x) =>
+    x.kind === 'change'
+      ? `${x.record}|${x.field}`
+      : `new|${x.type}|${T[x.type].same.map((f) => fold(x.values[f])).join('|')}`
+  const sameThing = (a, b) => cellKey(a) === cellKey(b) && (a.kind === 'new' || a.value === b.value)
   /* Two people who say the same thing count once, and both are named. */
   function join(queue, more) {
-    let added = 0, known = 0;
-    const became = {};
+    let added = 0,
+      known = 0
+    const became = {}
     for (const x of more) {
-      const old = queue.find(q => q.id === x.id) || queue.find(q => ['open', 'approved'].includes(q.state) && sameThing(q, x));
-      if (old) { became[x.id] = old.id; if (old.id !== x.id && !old.by.split(', ').includes(x.by)) old.by += ', ' + x.by; known++; continue }
-      queue.push({ ...x, ...(x.needs && { needs: became[x.needs] || x.needs }), state: 'open' });
-      added++;
+      const old =
+        queue.find((q) => q.id === x.id) || queue.find((q) => ['open', 'approved'].includes(q.state) && sameThing(q, x))
+      if (old) {
+        became[x.id] = old.id
+        if (old.id !== x.id && !old.by.split(', ').includes(x.by)) old.by += ', ' + x.by
+        known++
+        continue
+      }
+      queue.push({ ...x, ...(x.needs && { needs: became[x.needs] || x.needs }), state: 'open' })
+      added++
     }
-    return { added, known };
+    return { added, known }
   }
   /* What a reviewer should know before saying yes. */
   function concerns(x, queue, records, today) {
-    const out = [];
-    if (!x.source && needsSource(x.type)) out.push({ text: 'No public page backs this up yet.' });
+    const out = []
+    if (!x.source && needsSource(x.type)) out.push({ text: 'No public page backs this up yet.' })
     if (x.kind === 'change') {
-      const r = records.find(y => y.id === x.record);
-      if (!r) out.push({ stop: true, text: 'That record is not in the workbooks.' });
-      else if ((r.values[x.field] || '') === x.value) out.push({ stop: true, done: true, text: 'This is already saved.' });
-      else if ((r.values[x.field] || '') !== x.old) out.push({ text: `The saved value changed after this was written. It is now ${r.values[x.field] || 'blank'}.` });
-      const other = queue.filter(y => y.id !== x.id && ['open', 'approved'].includes(y.state) && y.kind === 'change' && cellKey(y) === cellKey(x));
-      if (other.length) out.push({ text: `Someone else says ${other.map(y => fieldOf(y.type, y.field).kind === 'date' ? say(y.value) : y.value).join(' or ')}.`, clash: true });
-      const c = check(x.type, x.field, x.value, today); if (c.problem) out.push({ stop: true, text: c.problem }); else if (c.warn) out.push({ text: c.warn });
+      const r = records.find((y) => y.id === x.record)
+      if (!r) out.push({ stop: true, text: 'That record is not in the workbooks.' })
+      else if ((r.values[x.field] || '') === x.value)
+        out.push({ stop: true, done: true, text: 'This is already saved.' })
+      else if ((r.values[x.field] || '') !== x.old)
+        out.push({ text: `The saved value changed after this was written. It is now ${r.values[x.field] || 'blank'}.` })
+      const other = queue.filter(
+        (y) =>
+          y.id !== x.id && ['open', 'approved'].includes(y.state) && y.kind === 'change' && cellKey(y) === cellKey(x),
+      )
+      if (other.length)
+        out.push({
+          text: `Someone else says ${other.map((y) => (fieldOf(y.type, y.field).kind === 'date' ? say(y.value) : y.value)).join(' or ')}.`,
+          clash: true,
+        })
+      const c = check(x.type, x.field, x.value, today)
+      if (c.problem) out.push({ stop: true, text: c.problem })
+      else if (c.warn) out.push({ text: c.warn })
     } else {
-      const same = twin(x.type, x.values, records);
-      if (same) out.push({ stop: same.sure, text: `${same.sure ? 'Already saved' : 'This may already be saved'}: ${nameOf(same.record)}. ${same.why}`, record: same.record.id });
-      const t = T[x.type], parent = t.parent && fieldOf(x.type, t.parent);
-      if (parent && !records.some(r => r.type === parent.to && titleOf(r) === x.values[t.parent])) {
-        const up = queue.find(q => q.id === x.needs && ['open', 'approved'].includes(q.state));
-        if (up?.state !== 'approved') out.push({ stop: true, text: up ? `Approve ${titleOf(up)} first.` : `${x.values[t.parent]} is not saved.` });
+      const same = twin(x.type, x.values, records)
+      if (same)
+        out.push({
+          stop: same.sure,
+          text: `${same.sure ? 'Already saved' : 'This may already be saved'}: ${nameOf(same.record)}. ${same.why}`,
+          record: same.record.id,
+        })
+      const t = T[x.type],
+        parent = t.parent && fieldOf(x.type, t.parent)
+      if (parent && !records.some((r) => r.type === parent.to && titleOf(r) === x.values[t.parent])) {
+        const up = queue.find((q) => q.id === x.needs && ['open', 'approved'].includes(q.state))
+        if (up?.state !== 'approved')
+          out.push({ stop: true, text: up ? `Approve ${titleOf(up)} first.` : `${x.values[t.parent]} is not saved.` })
       }
-      if (lacks(x.type, x.values)) out.push({ stop: true, text: lacks(x.type, x.values) });
-      for (const f of t.fields) { const c = check(x.type, f.name, x.values[f.name], today); if (c.problem) out.push({ stop: true, text: `${label(f)}: ${c.problem}` }); else if (c.warn) out.push({ text: `${label(f)}: ${c.warn}` }) }
+      if (lacks(x.type, x.values)) out.push({ stop: true, text: lacks(x.type, x.values) })
+      for (const f of t.fields) {
+        const c = check(x.type, f.name, x.values[f.name], today)
+        if (c.problem) out.push({ stop: true, text: `${label(f)}: ${c.problem}` })
+        else if (c.warn) out.push({ text: `${label(f)}: ${c.warn}` })
+      }
     }
-    return out;
+    return out
   }
-  const nextId = (type, records) => { const t = T[type]; return t.prefix + String(Math.max(0, ...records.filter(r => r.type === type).map(r => +r.id.slice(t.prefix.length))) + 1).padStart(t.digits, '0') };
+  const nextId = (type, records) => {
+    const t = T[type]
+    return (
+      t.prefix +
+      String(
+        Math.max(0, ...records.filter((r) => r.type === type).map((r) => +r.id.slice(t.prefix.length))) + 1,
+      ).padStart(t.digits, '0')
+    )
+  }
 
   /* A message people can read, with the same additions packed underneath. A cut-off or edited copy is refused. */
-  const MARK = /WSP1\.([\w-]+)\.([0-9a-f]{8})/g;
+  const MARK = /WSP1\.([\w-]+)\.([0-9a-f]{8})/g
   function crc(bytes) {
-    let c = ~0;
-    for (const b of bytes) { c ^= b; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0) }
-    return (~c >>> 0).toString(16).padStart(8, '0');
+    let c = ~0
+    for (const b of bytes) {
+      c ^= b
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
+    }
+    return (~c >>> 0).toString(16).padStart(8, '0')
   }
-  const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-  const line = x => x.kind === 'new' ? `New ${T[x.type].one}: ${nameOf({ type: x.type, values: x.values })}` : `${x.label}. ${x.field}: ${x.value} (was ${x.old || 'blank'})`;
+  const pipe = async (bytes, stream) =>
+    new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer())
+  const line = (x) =>
+    x.kind === 'new'
+      ? `New ${T[x.type].one}: ${nameOf({ type: x.type, values: x.values })}`
+      : `${x.label}. ${x.field}: ${x.value} (was ${x.old || 'blank'})`
   async function pack(list) {
-    const keep = list.map(({ id, group, kind, type, record, label, field, old, value, values, source, note, quote, by, at, needs }) => ({ id, group, kind, type, record, label, field, old, value, values, source, note: note || undefined, quote: quote || undefined, by, at, needs }));
-    const bytes = await pipe(new TextEncoder().encode(JSON.stringify(keep)), new CompressionStream('deflate-raw'));
-    const code = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return `WSP1.${code}.${crc(bytes)}`;
+    const keep = list.map(
+      ({ id, group, kind, type, record, label, field, old, value, values, source, note, quote, by, at, needs }) => ({
+        id,
+        group,
+        kind,
+        type,
+        record,
+        label,
+        field,
+        old,
+        value,
+        values,
+        source,
+        note: note || undefined,
+        quote: quote || undefined,
+        by,
+        at,
+        needs,
+      }),
+    )
+    const bytes = await pipe(new TextEncoder().encode(JSON.stringify(keep)), new CompressionStream('deflate-raw'))
+    const code = btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    return `WSP1.${code}.${crc(bytes)}`
   }
   async function messages(list, most = 3500) {
-    const by = [...new Set(list.map(x => x.by))].join(', ');
-    const whole = async part => { const shown = part.slice(0, 8).map(x => '- ' + line(x)); if (part.length > 8) shown.push(`- and ${part.length - 8} more`); return `${part.length} ${part.length === 1 ? 'addition' : 'additions'} for Wall Street Prep Recruiting from ${by}\n${shown.join('\n')}\n\nTo bring in: copy this whole message, open Updates, paste.\n${await pack(part)}` };
-    const text = await whole(list);
-    if (text.length <= most || list.length < 2) return [text];
+    const by = [...new Set(list.map((x) => x.by))].join(', ')
+    const whole = async (part) => {
+      const shown = part.slice(0, 8).map((x) => '- ' + line(x))
+      if (part.length > 8) shown.push(`- and ${part.length - 8} more`)
+      return `${part.length} ${part.length === 1 ? 'addition' : 'additions'} for Wall Street Prep Recruiting from ${by}\n${shown.join('\n')}\n\nTo bring in: copy this whole message, open Updates, paste.\n${await pack(part)}`
+    }
+    const text = await whole(list)
+    if (text.length <= most || list.length < 2) return [text]
     // A new firm and its program stay in one message.
-    const groups = Object.values(list.reduce((o, x) => ((o[x.group] ||= []).push(x), o), {}));
-    if (groups.length < 2) return [text];
-    const half = Math.ceil(groups.length / 2);
-    return [...await messages(groups.slice(0, half).flat(), most), ...await messages(groups.slice(half).flat(), most)];
+    const groups = Object.values(list.reduce((o, x) => ((o[x.group] ||= []).push(x), o), {}))
+    if (groups.length < 2) return [text]
+    const half = Math.ceil(groups.length / 2)
+    return [
+      ...(await messages(groups.slice(0, half).flat(), most)),
+      ...(await messages(groups.slice(half).flat(), most)),
+    ]
   }
   async function unpack(text) {
-    const found = [...String(text).matchAll(MARK)];
-    if (!found.length) return { problem: /WSP1\./.test(text) ? 'Part of the message is missing. Copy all of it, down to the last character.' : 'There are no additions in that text. Copy the whole message, including the long line at the end.' };
-    const out = [];
+    const found = [...String(text).matchAll(MARK)]
+    if (!found.length)
+      return {
+        problem: /WSP1\./.test(text)
+          ? 'Part of the message is missing. Copy all of it, down to the last character.'
+          : 'There are no additions in that text. Copy the whole message, including the long line at the end.',
+      }
+    const out = []
     for (const [, code, sum] of found) {
       try {
-        const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-        if (crc(bytes) !== sum) throw 0;
-        const list = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw'))));
-        for (const x of list) if (sound(x)) out.push(x); else throw 0;
-      } catch { return { problem: 'The message was changed or cut on the way. Ask for it again.' } }
+        const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+        if (crc(bytes) !== sum) throw 0
+        const list = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw'))))
+        for (const x of list)
+          if (sound(x)) out.push(x)
+          else throw 0
+      } catch {
+        return { problem: 'The message was changed or cut on the way. Ask for it again.' }
+      }
     }
-    return { items: out };
+    return { items: out }
   }
-  const text = (x, most = 600) => typeof x === 'string' && x.length <= most;
+  const text = (x, most = 600) => typeof x === 'string' && x.length <= most
   /* What arrives from outside is only ever this shape. Anything else is refused. */
   function sound(x) {
-    if (!x || !text(x.id, 40) || !/^[\w-]+$/.test(x.id) || !Object.hasOwn(T, x.type) || !text(x.by, 40) || !text(x.at, 40) || !text(x.source, 2000) || !(x.note === undefined || text(x.note)) || !(x.needs === undefined || text(x.needs, 40))) return false;
-    if (x.source && readLink(x.source).problem) return false;
-    if (x.kind === 'change') return text(x.record, 20) && text(x.label) && !!fieldOf(x.type, x.field) && !fieldOf(x.type, x.field).fixed && text(x.old, 10000) && text(x.value, 10000);
-    return x.kind === 'new' && !!x.values && typeof x.values === 'object' && Object.entries(x.values).every(([k, v]) => fieldOf(x.type, k) && text(v, 10000));
+    if (
+      !x ||
+      !text(x.id, 40) ||
+      !/^[\w-]+$/.test(x.id) ||
+      !Object.hasOwn(T, x.type) ||
+      !text(x.by, 40) ||
+      !text(x.at, 40) ||
+      !text(x.source, 2000) ||
+      !(x.note === undefined || text(x.note)) ||
+      !(x.needs === undefined || text(x.needs, 40))
+    )
+      return false
+    if (x.source && readLink(x.source).problem) return false
+    if (x.kind === 'change')
+      return (
+        text(x.record, 20) &&
+        text(x.label) &&
+        !!fieldOf(x.type, x.field) &&
+        !fieldOf(x.type, x.field).fixed &&
+        text(x.old, 10000) &&
+        text(x.value, 10000)
+      )
+    return (
+      x.kind === 'new' &&
+      !!x.values &&
+      typeof x.values === 'object' &&
+      Object.entries(x.values).every(([k, v]) => fieldOf(x.type, k) && text(v, 10000))
+    )
   }
 
   /* A page's title without the site's name at the end. */
   function pageTitle(title, url) {
-    const site = fold(host(url)).replace(/ /g, ''); let t = String(title || '').trim(), m;
-    while ((m = t.match(/^(.+)\s+[|•·–—-]\s+(.+?)$/)) && (last => last.length > 3 && site.includes(last))(fold(m[2]).replace(/ /g, ''))) t = m[1];
-    return t;
+    const site = fold(host(url)).replace(/ /g, '')
+    let t = String(title || '').trim(),
+      m
+    while (
+      (m = t.match(/^(.+)\s+[|•·–—-]\s+(.+?)$/)) &&
+      ((last) => last.length > 3 && site.includes(last))(fold(m[2]).replace(/ /g, ''))
+    )
+      t = m[1]
+    return t
   }
   /* A program is over once its deadline is past, whatever its status still says. */
-  const over = (r, today) => r.type === 'program' && r.values.Status === 'Opened' && /^\d{4}-/.test(r.values.Deadline || '') && r.values.Deadline < today;
+  const over = (r, today) =>
+    r.type === 'program' &&
+    r.values.Status === 'Opened' &&
+    /^\d{4}-/.test(r.values.Deadline || '') &&
+    r.values.Deadline < today
 
-  return { pageTitle, over, schema, T, fold, fieldOf, label, tidy, refValue, refRecord, needsSource, lacks, readQuestions, readMaterial, fileRow, readRows, shortName, check, person, readDate, readLink, linkKey, equal, host, say, days, titleOf, nameOf, twin, worksOut, worked, lastOpened, season, search, ownerOfLink, facts, read, judgeRow, items, cellKey, join, concerns, nextId, line, messages, pack, unpack, sound };
-})(SCHEMA);
+  return {
+    pageTitle,
+    over,
+    schema,
+    T,
+    fold,
+    fieldOf,
+    label,
+    tidy,
+    refValue,
+    refRecord,
+    needsSource,
+    lacks,
+    readQuestions,
+    readMaterial,
+    fileRow,
+    readRows,
+    shortName,
+    check,
+    person,
+    readDate,
+    readLink,
+    linkKey,
+    equal,
+    host,
+    say,
+    days,
+    titleOf,
+    nameOf,
+    twin,
+    worksOut,
+    worked,
+    lastOpened,
+    season,
+    search,
+    ownerOfLink,
+    facts,
+    read,
+    judgeRow,
+    items,
+    cellKey,
+    join,
+    concerns,
+    nextId,
+    line,
+    messages,
+    pack,
+    unpack,
+    sound,
+  }
+})(SCHEMA)

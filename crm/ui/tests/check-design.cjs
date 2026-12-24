@@ -1,45 +1,138 @@
 /* One look on every screen. Fails when a style, or anything drawn, uses a corner, a type size, a control height or a color
    that is not one of the shared values at the top of css/app.css.  node --test crm/ui/tests/check-design.cjs
    (build preview.html first: python3 crm/ui/build.py) */
-const { chromium } = require('playwright'), { test } = require('node:test'), A = require('node:assert/strict'), fs = require('fs'), path = require('path');
-const ui = path.join(__dirname, '..'), css = fs.readFileSync(path.join(ui, 'css/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), root = /:root \{[\s\S]*?\n\}/.exec(css)[0], rules = css.replace(root, '');
-const token = n => new RegExp(`--${n}: ([^;]+);`).exec(root)[1].trim();
+const { chromium } = require('playwright'),
+  { test } = require('node:test'),
+  A = require('node:assert/strict'),
+  fs = require('fs'),
+  path = require('path')
+const ui = path.join(__dirname, '..'),
+  css = fs.readFileSync(path.join(ui, 'css/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+  root = /:root \{[\s\S]*?\n\}/.exec(css)[0],
+  rules = css.replace(root, '')
+const token = (n) => new RegExp(`--${n}: ([^;]+);`).exec(root)[1].trim()
 
 test('styles use the shared values and no others', () => {
-  const bad = [], ok = { 'border-radius': /^(0|50%|var\(--r\)|var\(--R\)|\s)+$/, 'font-size': /^(var\(--t(-read|-big)?\)|16px)$/ }; // 16px: phones zoom into a smaller field
-  for (const [, name, value] of rules.matchAll(/(?<![\w-])(border-radius|font-size)\s*:\s*([^;}]+)/g)) if (!ok[name].test(value.replace('!important', '').trim())) bad.push(`${name}: ${value.trim()}`);
+  const bad = [],
+    ok = { 'border-radius': /^(0|50%|var\(--r\)|var\(--R\)|\s)+$/, 'font-size': /^(var\(--t(-read|-big)?\)|16px)$/ } // 16px: phones zoom into a smaller field
+  for (const [, name, value] of rules.matchAll(/(?<![\w-])(border-radius|font-size)\s*:\s*([^;}]+)/g))
+    if (!ok[name].test(value.replace('!important', '').trim())) bad.push(`${name}: ${value.trim()}`)
   /* Colors live in :root. What is left over is the veil behind a dialog and a hover on the dark message. */
-  for (const [c] of rules.replace(/url\("[^"]*"\)/g, '').matchAll(/#[0-9a-f]{3,8}\b(?=[^{]*\})|\brgba?\([^)]*\)/gi)) if (!['#0b0d1059', '#8882', '#7fd4f7', '#06709e'].includes(c)) bad.push('color: ' + c);
-  for (const [, value] of rules.matchAll(/(?<![\w-])font\s*:\s*([^;}]+)/g)) if (!/^(inherit|\d+ var\(--t\)|600 10px\/1 |500 var|var\(--t\)\/20px Inter)/.test(value)) bad.push('font: ' + value);
-  A.deepEqual(bad, []);
-});
+  for (const [c] of rules.replace(/url\("[^"]*"\)/g, '').matchAll(/#[0-9a-f]{3,8}\b(?=[^{]*\})|\brgba?\([^)]*\)/gi))
+    if (!['#0b0d1059', '#8882', '#7fd4f7', '#06709e'].includes(c)) bad.push('color: ' + c)
+  for (const [, value] of rules.matchAll(/(?<![\w-])font\s*:\s*([^;}]+)/g))
+    if (!/^(inherit|\d+ var\(--t\)|600 10px\/1 |500 var|var\(--t\)\/20px Inter)/.test(value)) bad.push('font: ' + value)
+  A.deepEqual(bad, [])
+})
 test('screens carry no styling of their own', () => {
-  const bad = [];
-  for (const f of fs.readdirSync(path.join(ui, 'js'), { recursive: true }).filter(f => f.endsWith('.js'))) for (const [, s] of fs.readFileSync(path.join(ui, 'js', f), 'utf8').matchAll(/style="([^"]*)/g)) if (/color|radius|font|background|padding|margin|#[0-9a-f]{3}/i.test(s)) bad.push(`${f}: ${s}`);
-  A.deepEqual(bad, []);
-});
+  const bad = []
+  for (const f of fs.readdirSync(path.join(ui, 'js'), { recursive: true }).filter((f) => f.endsWith('.js')))
+    for (const [, s] of fs.readFileSync(path.join(ui, 'js', f), 'utf8').matchAll(/style="([^"]*)/g))
+      if (/color|radius|font|background|padding|margin|#[0-9a-f]{3}/i.test(s)) bad.push(`${f}: ${s}`)
+  A.deepEqual(bad, [])
+})
 
-const SCREENS = ['home', 'programs', 'firms', 'universities', 'clubs', 'events', 'questions', 'material', 'shortlist', 'evidence', 'updates', 'blanks', 'fields', 'ask', 'PRG-0001', 'FRM-003', 'SCH-001', 'QUE-0001'];
-for (const [w, h, scheme] of [[1440, 900, 'light'], [1440, 900, 'dark'], [390, 844, 'light']]) test(`everything drawn at ${w} by ${h}, ${scheme}`, async () => {
-  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: w, height: h }, colorScheme: scheme, reducedMotion: 'reduce' }), bad = new Set();
-  try {
-    await p.goto('file://' + path.join(ui, 'preview.html')); await p.waitForSelector('.home');
-    const look = async name => { await p.waitForTimeout(120); for (const x of await p.evaluate(([r, R, sizes, control]) => {
-      const out = [], seen = e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-      for (const e of document.querySelectorAll('body *')) {
-        if (!seen(e) || e.closest('svg,.sr,#preview')) continue; const s = getComputedStyle(e), who = `${e.tagName.toLowerCase()}.${e.className}`;
-        for (const c of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) if (!['0px', r, R, '50%'].includes(s[`border${c}Radius`])) out.push(`${who} corner ${s[`border${c}Radius`]}`);
-        if ([...e.childNodes].some(n => n.nodeType === 3 && n.nodeValue.trim()) && !sizes.includes(s.fontSize) && !e.matches('.mono')) out.push(`${who} type ${s.fontSize}`);
-        if (!/^Inter/.test(s.fontFamily.replace(/"/g, ''))) out.push(`${who} font ${s.fontFamily}`);
-        if (e.matches('.btn,.iconbtn,select,input:not([type=checkbox],[type=radio],[type=file])') && e.getBoundingClientRect().height < control - .5 && !e.closest('.finder')) out.push(`${who} height ${e.getBoundingClientRect().height}`);
-        if (e.matches('.iconbtn') && Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) > 13) out.push(`${who} not square`);
+const SCREENS = [
+  'home',
+  'programs',
+  'firms',
+  'universities',
+  'clubs',
+  'events',
+  'questions',
+  'material',
+  'shortlist',
+  'evidence',
+  'updates',
+  'blanks',
+  'fields',
+  'ask',
+  'PRG-0001',
+  'FRM-003',
+  'SCH-001',
+  'QUE-0001',
+]
+for (const [w, h, scheme] of [
+  [1440, 900, 'light'],
+  [1440, 900, 'dark'],
+  [390, 844, 'light'],
+])
+  test(`everything drawn at ${w} by ${h}, ${scheme}`, async () => {
+    const b = await chromium.launch(),
+      p = await b.newPage({ viewport: { width: w, height: h }, colorScheme: scheme, reducedMotion: 'reduce' }),
+      bad = new Set()
+    try {
+      await p.goto('file://' + path.join(ui, 'preview.html'))
+      await p.waitForSelector('.home')
+      const look = async (name) => {
+        await p.waitForTimeout(120)
+        for (const x of await p.evaluate(
+          ([r, R, sizes, control]) => {
+            const out = [],
+              seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+            for (const e of document.querySelectorAll('body *')) {
+              if (!seen(e) || e.closest('svg,.sr,#preview')) continue
+              const s = getComputedStyle(e),
+                who = `${e.tagName.toLowerCase()}.${e.className}`
+              for (const c of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'])
+                if (!['0px', r, R, '50%'].includes(s[`border${c}Radius`]))
+                  out.push(`${who} corner ${s[`border${c}Radius`]}`)
+              if (
+                [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) &&
+                !sizes.includes(s.fontSize) &&
+                !e.matches('.mono')
+              )
+                out.push(`${who} type ${s.fontSize}`)
+              if (!/^Inter/.test(s.fontFamily.replace(/"/g, ''))) out.push(`${who} font ${s.fontFamily}`)
+              if (
+                e.matches('.btn,.iconbtn,select,input:not([type=checkbox],[type=radio],[type=file])') &&
+                e.getBoundingClientRect().height < control - 0.5 &&
+                !e.closest('.finder')
+              )
+                out.push(`${who} height ${e.getBoundingClientRect().height}`)
+              if (
+                e.matches('.iconbtn') &&
+                Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) > 13
+              )
+                out.push(`${who} not square`)
+            }
+            return out
+          },
+          [
+            token('r'),
+            token('R'),
+            [token('t'), token('t-read'), token('t-big'), ...(w < 760 ? ['16px'] : [])],
+            w < 760 ? 44 : parseInt(token('h')),
+          ],
+        ))
+          bad.add(`${name}: ${x}`)
       }
-      return out;
-    }, [token('r'), token('R'), [token('t'), token('t-read'), token('t-big'), ...(w < 760 ? ['16px'] : [])], w < 760 ? 44 : parseInt(token('h'))])) bad.add(`${name}: ${x}`) };
-    for (const s of SCREENS) { await p.evaluate(x => { location.hash = x }, s); await look(s) }
-    for (const l of ['board', 'calendar', 'timeline', 'tracker']) { await p.evaluate(l => App.openList('program', { look: l }), l); await look(l) }
-    await p.keyboard.press('n'); await look('add'); await p.keyboard.press('Escape'); await p.keyboard.press('Control+k'); await look('search'); await p.keyboard.press('Escape');
-    if (w > 1200) { await p.evaluate(() => App.openList('program', {})); await p.waitForSelector('td.title a'); await p.click('td.title a'); await look('beside a list'); await p.click('.askbtn'); await look('assistant') }
-  } finally { await b.close() }
-  A.deepEqual([...bad], []);
-});
+      for (const s of SCREENS) {
+        await p.evaluate((x) => {
+          location.hash = x
+        }, s)
+        await look(s)
+      }
+      for (const l of ['board', 'calendar', 'timeline', 'tracker']) {
+        await p.evaluate((l) => App.openList('program', { look: l }), l)
+        await look(l)
+      }
+      await p.keyboard.press('n')
+      await look('add')
+      await p.keyboard.press('Escape')
+      await p.keyboard.press('Control+k')
+      await look('search')
+      await p.keyboard.press('Escape')
+      if (w > 1200) {
+        await p.evaluate(() => App.openList('program', {}))
+        await p.waitForSelector('td.title a')
+        await p.click('td.title a')
+        await look('beside a list')
+        await p.click('.askbtn')
+        await look('assistant')
+      }
+    } finally {
+      await b.close()
+    }
+    A.deepEqual([...bad], [])
+  })

@@ -1,1 +1,1 @@
-App.start();
+App.start()
