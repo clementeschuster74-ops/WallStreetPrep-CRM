@@ -68,6 +68,8 @@ class Asked(unittest.TestCase):
         for q in ('what is due by Jan 31', 'Deadlines in the next two months?', 'Which programs close between Dec 25 and Jan 20?', 'What closes after Dec 24?'):
             self.shows(q, 'PRG-0001', 'PRG-0002')
         self.shows('What closes in January at Pell River?', 'PRG-0002')
+        self.assertNotIn('blank', self.shows('Which restructuring programs close in the next 14 days?', 'PRG-0001')['text'])  # only what closes then may fit too
+        self.shows('Which restructuring programs close in January?', says='1 more has “Track” blank, so it may fit too')
         self.shows('What closes on Thursday?', says='No open programs close on Dec 24.')
         self.shows('What closes today?')
         self.shows('What closes in 2027?', 'PRG-0002')

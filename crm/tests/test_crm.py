@@ -1006,7 +1006,7 @@ class Serving(Base):
         self.assertEqual(self.ask('/api/ask', {'text': 'x'}, origin='https://elsewhere.example')[0], 403)
 
     def out(self, words='You have hit your usage limit. Try again at Dec 26th, 2099 6:01 PM.'):
-        return self.codex({}, f'print({json.dumps({"type": "error", "message": words})!r}, flush=True); open({str(self.private.parent / "runs")!r}, "a").write("x"); time.sleep(30)')
+        return self.codex({}, f'open({str(self.private.parent / "runs")!r}, "a").write("x"); print({json.dumps({"type": "error", "message": words})!r}, flush=True); time.sleep(30)')
 
     def test_the_records_answer_when_codex_is_out_and_codex_never_sees_it(self):
         self.addCleanup(setattr, ask, 'resting', None)

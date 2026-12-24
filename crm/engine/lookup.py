@@ -461,8 +461,9 @@ def held(r, field, saved):
     return r['values'].get(field, '')
 
 
-def narrow(q, saved, type_=''):
-    """(records that fit, sentences about records left out only because something is blank, `where` for a list or None)."""
+def narrow(q, saved, type_='', could=lambda r: r['values'].get('Status') not in CLOSED):
+    """(records that fit, sentences about records left out only because something is blank, `where` for a list or None).
+    `could` says which of those left out would have been in the answer."""
     kind, tests, where = type_ or q['type'], [], {}
     for field, wanted in q['where'].items():
         tests.append((field, lambda r, f=field, v=wanted: fits(r, f, v, saved, saved.today), lambda r, f=field: held(r, f, saved)))
@@ -498,7 +499,7 @@ def narrow(q, saved, type_=''):
         if not failed:
             rows.append(r)
         elif all(not t[2](r) and '' not in (q['where'].get(t[0]) or ()) for t in failed):
-            short[failed[0][0]] += r['values'].get('Status') not in CLOSED
+            short[failed[0][0]] += bool(could(r))
     gone = [(f, n) for f, n in short.most_common(2) if n]
     blank = [listed([f'{some(n, "more has", "more have") if not i else f"{n:,}"} “{f if f != "city" else "City"}” blank' for i, (f, n) in enumerate(gone)]) + f', so {"it" if sum(n for _, n in gone) == 1 else "they"} may fit too.'] if gone else []
     return rows, blank, where
@@ -536,13 +537,13 @@ def dates(field, rows, span, today):
 
 
 def due(q, saved):
-    rows, blank, where = narrow(q, saved)
     today = saved.today
     late = dt.timedelta(days=4000)
     span = q['span'] or (today, today + late, '')
+    rows, blank, where = narrow(q, saved, could=lambda r: when([r], 'Deadline', span) and (span[1] < today or r['values'].get('Status') == 'Opened'))
     if span[1] < today:
         rows = when(rows, 'Deadline', span)
-        return reply(f'{said(q, len(rows))} had a deadline {span[2]}.', rows, None, EXAMPLES[:2])
+        return reply(' '.join([f'{said(q, len(rows))} had a deadline {span[2]}.', *blank]), rows, None, EXAMPLES[:2])
     live = [r for r in rows if r['values'].get('Status') == 'Opened']
     good, unsure = when(live, 'Deadline', span), when([r for r in rows if r['values'].get('Status') not in ('Opened', *CLOSED)], 'Deadline', span)
     none = [r for r in live if not r['values'].get('Deadline')]
@@ -564,7 +565,7 @@ def opened(q, saved):
     if not q['span'] and q['firm']:
         q = dict(q, span=(dt.date(2000, 1, 1), saved.today, 'so far'))
     span = q['span'] or (saved.today - dt.timedelta(days=14), saved.today, 'in the last 14 days')
-    rows, blank, where = narrow(q, saved)
+    rows, blank, where = narrow(q, saved, could=lambda r: when([r], 'Opened on', span))
     good = when(rows, 'Opened on', span)[::-1]
     unknown_ = sum(r['values'].get('Status') == 'Opened' and not r['values'].get('Opened on') for r in rows)
     shut = sum(r['values'].get('Status') == 'Closed' for r in good)
@@ -576,7 +577,7 @@ def opened(q, saved):
 
 def opens(q, saved):
     today, span = saved.today, q['span']
-    rows, blank, where = narrow(q, saved)
+    rows, blank, where = narrow(q, saved, could=lambda r: r['values'].get('Status') in ('Expected', 'Estimated'))
     wait = [r for r in rows if r['values'].get('Status') in ('Expected', 'Estimated')]
     firms = {r['values'].get('Firm') for r in rows} if any((q['where'], q['place'], q['firm'])) else None
     days = sorted((x for x in saved.seen.get('openings', []) if x['on'] >= today.isoformat() and (not span or span[0].isoformat() <= x['on'] <= span[1].isoformat()) and (firms is None or x['firm'] in firms or x['firm'] == q['firm'])), key=lambda x: x['on'])
@@ -695,7 +696,7 @@ def hires(q, saved):
 
 
 def closed(q, saved):
-    rows, blank, where = narrow(q, saved)
+    rows, blank, where = narrow(q, saved, could=lambda r: r['values'].get('Status') == 'Closed')
     if not q['span']:
         good = [r for r in rows if r['values'].get('Status') == 'Closed']
         live = sum(r['values'].get('Status') == 'Opened' for r in rows)
