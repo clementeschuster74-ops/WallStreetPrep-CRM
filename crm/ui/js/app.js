@@ -449,10 +449,15 @@ const App = (() => {
           : tile(r.type))
     )
   }
-  /* A picture that does not load gives way to the first letters. */
+  /* A picture that does not load is asked for once more, and then gives way to the first letters. */
+  const askedAgain = new WeakSet()
   document.addEventListener(
     'error',
     ({ target: e }) => {
+      if (e.matches?.('img') && !askedAgain.has(e)) {
+        askedAgain.add(e)
+        return setTimeout(() => e.setAttribute('src', e.getAttribute('src')), 500)
+      }
       const id = e.matches?.('img.mono') && Object.keys(D.logos || {}).find((k) => D.logos[k] === e.getAttribute('src'))
       if (id) {
         delete D.logos[id]
