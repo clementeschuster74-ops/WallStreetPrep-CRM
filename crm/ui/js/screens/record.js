@@ -120,7 +120,7 @@
       toField(e.dataset.f)
     },
     rtab: (e) => {
-      S.tab = e.dataset.to
+      S.tab = e.dataset.name
       render()
     },
     stage: (e) => App.openEdit(App.rec(e.dataset.id), 'Status', { raw: { Status: e.dataset.v }, touched: ['Status'] }),
@@ -341,12 +341,15 @@
       walk =
         at < 0 || order.length < 2
           ? ''
-          : html`<span class="walk">${at + 1} of ${order.length}<button class="iconbtn" data-do="walk" data-id="${order[at - 1] || ''}" data-page="${page ? 1 : ''}" aria-disabled="${!at}" aria-label="Previous">${icon('down', 'up')}</button><button class="iconbtn" data-do="walk" data-id="${order[at + 1] || ''}" data-page="${page ? 1 : ''}" aria-disabled="${at === order.length - 1}" aria-label="Next">${icon('down')}</button></span>`
+          : html`<span class="walk"><span>${at + 1} of ${order.length}</span><button class="iconbtn" data-do="walk" data-id="${order[at - 1] || ''}" data-page="${page ? 1 : ''}" aria-disabled="${!at}" aria-label="Previous">${icon('down', 'up')}</button><button class="iconbtn" data-do="walk" data-id="${order[at + 1] || ''}" data-page="${page ? 1 : ''}" aria-disabled="${at === order.length - 1}" aria-label="Next">${icon('down')}</button></span>`
     /* On its own page each kind of related record is a table of its own. The one that matters most is on the overview too. */
     const full = ([k, list, title]) =>
       html`<section class="block" data-key="full-${k}-${title ? 'more' : ''}"><header><h3>${title || names[k] || T[k].menu}<span class="count">${list.length}</span></h3>${title || D.readOnly ? '' : html`<button class="btn" data-do="addfor" data-type="${k}" data-id="${r.id}">${icon('plus')}Add</button>`}</header>${list.length ? App.grid(k, list, k === 'program' ? 'Cycle' : '', { skip: T[k].fields.filter((f) => f.kind === 'ref' && (f.to === r.type || (r.type === 'program' && f.to === 'firm'))).map((f) => f.name) }) : html`<p class="blank">${title ? 'Nothing else saved here.' : 'None yet.'}</p>`}</section>`
     const tabs = (l) =>
-      html`<div class="tabs" role="group" aria-label="Show">${l.map(([k, name, n]) => html`<button data-do="rtab" data-to="${k}" aria-pressed="${tab === k}">${name}${n ? html`<span class="count">${n}</span>` : ''}</button>`)}</div>`
+      App.tabs(
+        'Show',
+        l.map(([k, name, n]) => ({ name, n: n || undefined, do: 'rtab', data: k, on: tab === k })),
+      )
     if (page)
       return html`${App.head({ mark: App.tile(r.type), crumb: [t.many, t.menu], title: r.id, h1: false, acts: html`${walk}${copy}${go}` })}<div class="record"><div class="side">${top}${facty}</div><div class="rest-of">${tabs([['overview', 'Overview'], ...links.map(([k, l, title]) => ['rel-' + k + (title ? '-more' : ''), title || names[k] || T[k].menu, l.length]).filter((x) => x[2]), ['activity', 'Activity', events.length]])}<div class="tabbed">${
         tab === 'activity'

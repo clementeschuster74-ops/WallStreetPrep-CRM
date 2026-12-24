@@ -54,7 +54,17 @@
   screen('fields', () => {
     if (!T[F.type]) F.type = Object.keys(T)[0]
     const t = T[F.type]
-    return html`${App.head({ mark: icon('fields'), title: 'Fields' })}<div class="page narrow fields"><p class="sub intro">What each kind of record holds. A change here shows up in every form, list and filter.</p><div class="tabs" role="group" aria-label="Kind of record">${Object.entries(T).map(([k, x]) => html`<button data-do="ftype" data-type="${k}" aria-pressed="${k === F.type && F.adding !== 'kind'}">${x.menu}</button>`)}${Data.can.schema ? html`<button data-do="fadd" data-to="kind" aria-pressed="${F.adding === 'kind'}">${icon('plus')}New kind</button>` : ''}</div>
+    return html`${App.place('fields')}<div class="viewbar">${App.tabs('Kind of record', [
+      ...Object.entries(T).map(([k, x]) => ({
+        name: x.menu,
+        do: 'ftype',
+        data: k,
+        on: k === F.type && F.adding !== 'kind',
+      })),
+      ...(Data.can.schema
+        ? [{ name: 'New kind', do: 'fkind', data: 'kind', icon: 'plus', on: F.adding === 'kind' }]
+        : []),
+    ])}</div><div class="page fields"><p class="sub intro">What each kind of record holds. A change here shows up in every form, list and filter.</p>
       ${F.adding === 'kind' ? newKind() : html`<ul class="fieldlist">${t.fields.map((f) => row(F.type, f))}</ul>${F.adding === 'field' ? newField() : Data.can.schema ? html`<div class="acts"><button class="btn" data-do="fadd" data-to="field">${icon('plus')}Add a field</button></div>` : html`<p class="hint">Fields can be changed here once the CRM’s own server is running.</p>`}`}</div>`
   })
   onInput({
@@ -65,11 +75,12 @@
   })
   on({
     ftype: (e) => {
-      F.type = e.dataset.type
+      F.type = e.dataset.name
       F.adding = ''
       F.open = ''
       render()
     },
+    fkind: () => App.acts.fadd({ dataset: { to: 'kind' } }),
     fadd: (e) => {
       F.adding = e.dataset.to
       F.d = { kind: 'text', to: Object.keys(T)[0] }

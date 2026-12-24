@@ -38,11 +38,29 @@ Shared pieces, so that a new screen looks like the others:
 | Piece                                                                   | What it draws                                                              |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `App.head({mark, title, after, acts})`                                  | The bar at the top: name on the left, actions on the right                 |
+| `App.place(name)`, `App.tabs(label, list)`                              | The bar of a screen from its line in `PLACES`, and the tabs under it       |
 | `App.grid(type, rows, by)`                                              | A table of records, with groups and colored tags                           |
 | `App.mark(record)`, `App.tile(type)`                                    | A firm's logo or first letter, and a kind's colored icon                   |
 | `App.star(record)`                                                      | The shortlist star, always first in its row                                |
 | `App.offers.push(...)`                                                  | An action people can find by name in Search. Every new action belongs here |
 | `.btn`, `.btn.main`, `.btn.quiet`, `.iconbtn`, `.seg`, `.pill`, `.tabs` | The only buttons, switches, tags and tabs                                  |
+
+## Nothing moves
+
+A thing on the screen moves only when the person moved it. `tests/check-still.cjs` measures every heading, tab, button and
+column before and after each action, and fails on a shift of a pixel. What keeps it so:
+
+- A column's width comes from its field, never from what is in it: `widthOf` in `js/screens/list.js`, `COLS` in the tracker.
+- A row holds two lines at most. `App.fit(text)` ends a longer text after a whole word and shows the rest on hover;
+  `App.several(text)` turns a long list of places into the first one and "and 5 more".
+- The bar, the tabs, the filters and the line under them each have one height and never wrap.
+- An open record and the assistant lie over the page. Messages float. Neither pushes anything.
+- What the job boards bring waits behind "Show them" in the menu until the person asks for it or goes to another screen.
+- Going back returns to the same row.
+
+Text never lies over other text. `tests/check-text.cjs` fills every kind of record with the longest values there are.
+
+Home is one table with tabs. Each tab is an entry in `TABS` in `js/screens/home.js`: its rows, columns and headings. No charts.
 
 Looks of a list (List, Tracker, Timeline, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
 The tracker's columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
@@ -98,6 +116,8 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
 
     node --test crm/ui/tests/check-rules.cjs          what a paste means and what may be saved; no browser
     python3 crm/ui/build.py && node --test crm/ui/tests/check-flows.cjs       every flow in a real browser; needs Playwright
+    node --test crm/ui/tests/check-still.cjs          nothing moves unless the person moved it, with about 4,000 records
+    node --test crm/ui/tests/check-text.cjs           no text over other text or cut, with the longest values, at seven widths
     node --test crm/ui/tests/check-design.cjs         corners, heights, type and colors on every screen; needs the preview and Playwright
 
 The second also opens ten screens at seven sizes, light and dark, and fails on anything that runs off the side, a control

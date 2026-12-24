@@ -51,8 +51,17 @@
       total = Object.keys(T)
         .map((k) => [k, gaps(k).length])
         .filter(([k, n]) => n || k === B.kind)
-    const top = App.head({ mark: icon('fill'), title: 'Fill in blanks' }),
-      head = html`<p class="sub intro">One question at a time. Each answer fills one blank, and you can skip anything you cannot find.</p><div class="tabs" role="group" aria-label="Ask about"><button data-do="bkind" data-to="" aria-pressed="${!B.kind}">Everything<span class="count">${gaps('').length}</span></button>${total.map(([k, n]) => html`<button data-do="bkind" data-to="${k}" aria-pressed="${B.kind === k}">${T[k].menu}<span class="count">${n}</span></button>`)}</div>`
+    const top = html`${App.place('blanks')}<div class="viewbar">${App.tabs(
+        'Ask about',
+        [['', gaps('').length], ...total].map(([k, n]) => ({
+          name: k ? T[k].menu : 'Everything',
+          n,
+          do: 'bkind',
+          data: k,
+          on: B.kind === k,
+        })),
+      )}</div>`,
+      head = html`<p class="sub intro">One question at a time. Each answer fills one blank, and you can skip anything you cannot find.</p>`
     if (!r)
       return html`${top}<div class="page">${head}${App.empty(B.skip.length ? 'Only the ones you skipped are left' : 'No blanks left here', B.done ? `You filled in ${plural(B.done, 'blank')}.` : 'Everything worth asking about is filled in.', B.skip.length ? html`<button class="btn" data-do="unskip">Show the ${B.skip.length} skipped</button>` : '')}</div>`
     const J = Form.judge(B.draft),
@@ -115,7 +124,7 @@
   }
   on({
     bkind: (e) => {
-      B.kind = e.dataset.to
+      B.kind = e.dataset.name
       B.key = ''
       render()
     },
