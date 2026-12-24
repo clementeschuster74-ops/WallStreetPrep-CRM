@@ -13,6 +13,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No private address on a commit # the repository is public, and a commit keeps its author for good
+        env:
+          FROM: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TO: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git cat-file -e "$FROM" 2>/dev/null || FROM="$TO~1"
+          bad=$(git log --format='%h %ae %ce' "$FROM..$TO" | awk '$2 !~ /noreply|\.invalid$/ || $3 !~ /noreply|\.invalid$/ {print $1}')
+          [ -z "$bad" ] || { echo "Give these commits a noreply author, as crm/MAINTAINING.md says:" $bad; exit 1; }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
