@@ -2,6 +2,7 @@
 
     python3 -B crm/engine/watch.py                reads the boards that are due and saves what changed
     python3 -B crm/engine/watch.py --push         the same, then commits data/ and pushes this branch
+    python3 -B crm/engine/watch.py --share        puts what the app on this computer read into the repository, and pushes it
     python3 -B crm/engine/watch.py --leads FILE   puts programs found by search in the review queue
 
 While the app is open it does this by itself, without a pause (keep): see `pace` for how often each board is read.
@@ -18,9 +19,12 @@ import contextlib
 import concurrent.futures
 import datetime as dt
 import json
+import os
 import re
 import subprocess
+import tempfile
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import boards
@@ -34,6 +38,7 @@ EVERY, HOT, SLOW = 5 * 60, 60, 2.5 * 3600  # seconds between reads of a board: m
 SHARE, LATELY = 10, 7 * 86400  # no site is kept busy for more than a tenth of the time; how long a no is remembered
 AGAIN, EMPTY = 20 * 60, 6 * 3600  # seconds before one missing posting is believed, and a whole empty board
 BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
+SHARED = 3 * 3600  # between two shares of what this copy read, on a computer where `git config crm.share true` was set
 RETRY, RETRY_LONGEST = 10 * 60, 3600  # after a fault: no internet, or a broken answer
 NO = (401, 403, 429)  # answers that mean: not now, not you
 WORKERS, STOP = 10, 480  # boards at once; seconds after which no further board is started
@@ -398,13 +403,18 @@ def keep(store):
     """For as long as the app runs. A run takes the ten boards that have waited longest, so an opening shows as soon as those are in."""
     store.settle_in()
     workbooks.bring_in(store)
-    sources, sites, since = boards.sources(), boards.Sites(), time.monotonic()
+    sources, sites, since, shared = boards.sources(), boards.Sites(), time.monotonic(), time.monotonic()
     while True:
         if time.monotonic() - since > 6 * 3600:  # what robots.txt says is looked up again
             sites, since = boards.Sites(), time.monotonic()
         found = {'due': 0}
         with contextlib.suppress(OSError):  # a full disk, say: the next run may do better
             found = run(sources, data=store.data, sites=sites, most=WORKERS)
+        if time.monotonic() - shared > SHARED:
+            shared = time.monotonic()
+            with contextlib.suppress(OSError, subprocess.CalledProcessError, SystemExit):  # no git, no internet: next time
+                if git(HERE, 'config', '--type=bool', 'crm.share', ok=True).stdout.strip() == 'true':
+                    print(f'What this copy read, for the repository: {share(store)}', flush=True)
         if found['due'] < WORKERS:
             time.sleep(10)
 
@@ -433,20 +443,75 @@ def leads(found, data=DATA, at=None):
     return said
 
 
-def push():
+# ---- What another copy read ----
+def join(there, data=DATA):
+    """Takes over what another copy's updater saw of each program, when that copy read its boards more recently. Returns how many changed.
+
+    Some boards answer one computer and turn another away. Two copies number their programs differently, so a program is
+    found by its postings or its name, and keeps the number it has here. What people added is not in these files."""
+    with locked(data):
+        public, memory, other, seen = load(data, PUBLIC), load(data, SOURCES), load(there, PUBLIC), load(there, SOURCES)['sources']
+        of, when = {}, lambda sources, id_: sources.get(id_, {}).get('read', '')
+        for id_, x in seen.items():
+            of.setdefault(x.get('firm'), []).append(id_)
+        fresher = lambda ids: all(when(seen, i) >= when(memory['sources'], i) for i in ids) and any(when(seen, i) > when(memory['sources'], i) for i in ids)
+        book, number, took = Book(public, now()), {}, 0
+        for x in (r for r in other['records'] if r['type'] == 'program' and r['values']['Firm'] in book.firm):
+            if not fresher({i for p in x['postings'] for i in p['src']} or of.get(x['values']['Firm'], ())):
+                continue
+            links = {p['link'] for p in x['postings']}
+            own = [r for r in book.programs if r['values']['Firm'] == x['values']['Firm'] and r['values']['Cycle'] == x['values']['Cycle']]
+            r = next((r for r in own if links & {p['link'] for p in r['postings']}), None) or next((r for r in own if fold(r['values']['Program name']) == fold(x['values']['Program name'])), None)
+            if not r:
+                r = dict(id=next_id('program', public['records']), type='program')
+                public['records'].append(r)
+                book.programs.append(r)
+            number[x['id']], took = r['id'], took + (r.get('values') != x['values'])
+            r.update(values=x['values'], postings=x['postings'])
+        said = {(a['record'], a['field'], a['value']) for a in public['activity']}
+        public['activity'] += [dict(a, record=number[a['record']]) for a in other['activity'] if a['record'] in number and (number[a['record']], a['field'], a['value']) not in said]
+        public['activity'].sort(key=lambda a: a['at'])
+        asked = {q['id'] for q in public['queue']}
+        public['queue'] += [q for q in other['queue'] if q['kind'] == 'new' and q['id'] not in asked and q['row'].get('Firm') in book.firm]
+        book.tidy()
+        for id_, s in seen.items():
+            if when(seen, id_) > when(memory['sources'], id_):  # when to try again is each copy's own
+                memory['sources'].setdefault(id_, {}).update({k: v for k, v in s.items() if k in ('firm', 'url', 'read', 'listed', 'looked', 'unread', 'forms', 'jobs', 'empty')})
+        save(data, PUBLIC, public)
+        save(data, SOURCES, memory)
+    return took
+
+
+def git(where, *a, ok=False):
+    return subprocess.run(['git', '-C', str(where), *a], capture_output=True, text=True, check=not ok, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+
+
+def share(store):
+    """Puts what this copy's updater read into the repository it came from, and pushes it. Job postings only: nothing that people added.
+    It works in a copy of its own, so the files this app runs from stay as they are."""
+    origin = git(HERE, 'remote', 'get-url', 'origin').stdout.strip()
+    with tempfile.TemporaryDirectory() as folder:
+        git(folder, 'clone', '-q', '--depth', '5', origin, 'repo')
+        crm = Path(folder) / 'repo' / HERE.name
+        for k in ('user.name', 'user.email'):
+            if who := git(HERE, 'config', k, ok=True).stdout.strip():
+                git(crm, 'config', k, who)
+        return push(crm) if join(store.data, crm / 'data') else 'nothing new to push'
+
+
+def push(crm=HERE):
     """Commits data/ alone and pushes the branch it is on. Never to main of the interview prep app."""
-    git = lambda *a, ok=False: subprocess.run(['git', '-C', str(HERE), *a], capture_output=True, text=True, check=not ok)
-    branch, where = git('branch', '--show-current').stdout.strip(), git('remote', 'get-url', 'origin', ok=True).stdout
+    branch, where = git(crm, 'branch', '--show-current').stdout.strip(), git(crm, 'remote', 'get-url', 'origin', ok=True).stdout
     if not branch or branch == 'main' and 'wsp-career-prep' in where:  # that repository is the interview prep app's
         raise SystemExit('Not pushed: the CRM never goes to main there.')
-    git('add', '--', 'data')
-    if git('diff', '--cached', '--quiet', '--', 'data', ok=True).returncode == 0:
+    git(crm, 'add', '--', 'data')
+    if git(crm, 'diff', '--cached', '--quiet', '--', 'data', ok=True).returncode == 0:
         return 'nothing new to push'
-    git('commit', '-m', 'CRM: job boards read', '--', 'data')
+    git(crm, 'commit', '-m', 'CRM: job boards read', '--', 'data')
     for _ in range(3):
-        if git('push', '-u', 'origin', f'HEAD:{branch}', ok=True).returncode == 0:
+        if git(crm, 'push', '-u', 'origin', f'HEAD:{branch}', ok=True).returncode == 0:
             return f'pushed to {branch}'
-        git('pull', '--rebase', 'origin', branch)
+        git(crm, 'pull', '--rebase', 'origin', branch)
     raise SystemExit('Committed, but the push was refused three times.')
 
 
@@ -455,7 +520,10 @@ if __name__ == '__main__':
     ask.add_argument('--all', action='store_true', help='read every board, not only those that are due')
     ask.add_argument('--push', action='store_true', help='commit data/ and push this branch')
     ask.add_argument('--leads', metavar='FILE', help='programs found by search, as JSON')
+    ask.add_argument('--share', action='store_true', help='put what the app on this computer read into the repository')
     args = ask.parse_args()
+    if args.share:
+        raise SystemExit(print(share(Store())))
     where = DATA if args.push else Store().data
     if args.leads:
         for title, what in leads(json.load(open(args.leads, encoding='utf-8')), where):

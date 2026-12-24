@@ -115,6 +115,27 @@ class Watching(Base):
         self.assertEqual(self.programs()[0]['values']['Status'], 'Opened')
         self.assertEqual([x['what'] for x in self.store.view()['drops']], ['opened again', 'closed'])
 
+    def test_what_another_copy_could_read_is_taken_over(self):
+        """The other computer reads both boards, this one only the first. Each keeps its own numbers, and whoever read a board last is right."""
+        both, one = (A, dict(A, id='b')), row(1)
+        extra, late = row(2, '2028 Restructuring Summer Analyst'), row(3, '2028 Private Equity Summer Analyst')
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            self.data = there
+            self.run_(T.format(1, 0), sources=both, a=[], b=[extra])
+            self.run_(T.format(1, 6), sources=both, a=[one], b=[extra, late])
+            self.data = here
+            self.run_(T.format(1, 0), sources=both, a=[one], b='showed a bot check')
+            first = self.programs()[0]['id']
+            self.assertEqual((watch.join(there, here), watch.join(there, here)), (2, 0))
+            self.assertEqual([(r['id'], r['values']['Program name']) for r in self.programs()], [(first, one['title']), ('PRG-0002', extra['title']), ('PRG-0003', late['title'])])
+            self.assertEqual([d['title'] for d in self.store.view()['drops']], [late['title']])
+            for hour in (0, 9, 12):  # what this one cannot read stays as it was told
+                self.run_(T.format(2, hour), sources=both, a=[], b='showed a bot check')
+            self.assertEqual([r['values']['Status'] for r in self.programs()], ['Closed', 'Opened', 'Opened'])
+            self.assertEqual(watch.join(there, here), 0)  # an older look at the first board changes nothing
+            self.assertEqual(self.programs()[0]['values']['Status'], 'Closed')
+
     def test_a_board_that_fails_or_goes_blank_closes_nothing(self):
         self.run_(T.format(1, 0), a=[row(1)])
         for h, answer in ((3, 'showed a bot check'), (6, []), (9, [])):

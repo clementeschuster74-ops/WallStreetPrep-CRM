@@ -6,13 +6,16 @@ the firms' own job boards, and Ask answers questions about all of it. Everything
     python3 -B crm/engine/server.py                      the app, at http://127.0.0.1:4310
                                                          (on a Mac, double-click Start Recruiting CRM.command)
     python3 -B crm/engine/watch.py                       read the job boards that are due (add --push to commit and push)
+    python3 -B crm/engine/watch.py --share               push what the app on this computer read, job postings only
     python3 -B crm/engine/watch.py --leads FILE          put programs found by search in the review queue
     python3 -B crm/engine/workbooks.py                   write this copy's workbook records and logos into data/
     python3 -B -m unittest discover -s crm/tests         the engine's tests; no network
 
 Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`. While the app is
 open it reads the job boards itself, into its own copy of the records in `private/data/`: each board every 5 minutes, a
-firm that is about to open every minute, and a board that turned it away in the last week every 2.5 hours.
+firm that is about to open every minute, and a board that turned it away in the last week every 2.5 hours. Some boards
+answer one computer and not another. After `git config crm.share true` the app puts what it read into `data/` on GitHub
+every 3 hours, so that new copies start with it. Only job postings go, never what people added.
 
 | Where                                              | What                                                                                                                            |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
