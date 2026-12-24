@@ -151,6 +151,8 @@ const Data =
         },
         remember: (text) => json('/api/ask/memory', { body: { text } }),
         forget: (id) => json('/api/ask/memory/' + encodeURIComponent(id), { method: 'DELETE' }),
+        rename: (id, title) =>
+          optional('rename', () => json('/api/ask/thread/' + encodeURIComponent(id), { body: { title } }), null),
         drop: (id) => json('/api/ask/thread/' + encodeURIComponent(id), { method: 'DELETE' }),
       },
     }

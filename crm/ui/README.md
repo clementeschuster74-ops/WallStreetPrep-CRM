@@ -16,6 +16,7 @@ records. `python3 crm/ui/build.py` makes it; it is not in git.
 | `js/form.js`   | The boxes for each kind of field, shared by Add, editing and Fill in blanks                                           |
 | `js/screens/`  | One file for each screen                                                                                              |
 | `css/app.css`  | The one set of values, at the top, then the shared pieces                                                             |
+| `css/ask.css`  | The assistant's page and its panel, made from those values                                                            |
 | `preview/`     | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                 |
 | `tests/`       | See below                                                                                                             |
 
@@ -55,10 +56,12 @@ column before and after each action, and fails on a shift of a pixel. What keeps
   `App.several(text)` turns a long list of places into the first one and "and 5 more".
 - The bar, the tabs, the filters and the line under them each have one height and never wrap.
 - An open record and the assistant lie over the page. Messages float. Neither pushes anything.
+- A new question goes to the top of the conversation and stays there while its answer fills in below. The page never follows
+  the words down by itself; the arrow beside Send does.
 - What the job boards bring waits behind "Show them" in the menu until the person asks for it or goes to another screen.
 - Going back returns to the same row.
 
-Text never lies over other text. `tests/check-text.cjs` fills every kind of record with the longest values there are.
+Text never lies over other text; `tests/overlap.js` finds it. `tests/check-text.cjs` fills every kind of record with the longest values there are.
 
 Home is a welcome, what to add, and cards of one size. Each card is an entry in `CARDS` in `js/screens/home.js`: its rows, its
 lines, where the rest is, and what it says when it is empty. A card shows five lines at most, one for each firm. No charts.
@@ -122,6 +125,7 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
     python3 crm/ui/build.py && node --test crm/ui/tests/check-flows.cjs       every flow in a real browser; needs Playwright
     node --test crm/ui/tests/check-still.cjs          nothing moves unless the person moved it, with about 4,000 records
     node --test crm/ui/tests/check-text.cjs           no text over other text or cut, with the longest values, at seven widths
+    node --test crm/ui/tests/check-ask.cjs            the assistant: every part of an answer, and that nothing moves while one comes in
     node --test crm/ui/tests/check-design.cjs         corners, heights, type and colors on every screen; needs the preview and Playwright
 
 The second also opens ten screens at seven sizes, light and dark, and fails on anything that runs off the side, a control

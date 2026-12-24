@@ -7,7 +7,10 @@ const { chromium } = require('playwright'),
   fs = require('fs'),
   path = require('path')
 const ui = path.join(__dirname, '..'),
-  css = fs.readFileSync(path.join(ui, 'css/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+  css = ['app', 'ask']
+    .map((n) => fs.readFileSync(path.join(ui, `css/${n}.css`), 'utf8'))
+    .join('')
+    .replace(/\/\*[\s\S]*?\*\//g, ''),
   root = /:root \{[\s\S]*?\n\}/.exec(css)[0],
   rules = css.replace(root, '')
 const token = (n) => new RegExp(`--${n}: ([^;]+);`).exec(root)[1].trim()
