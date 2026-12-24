@@ -497,7 +497,7 @@ const App = (() => {
       evidence: ['log', 'Evidence log'],
       blanks: ['fill', 'Fill in blanks'],
       fields: ['fields', 'Fields'],
-      people: ['people', 'People'],
+      people: ['person', 'People'],
     },
     place = (name, more) => head({ mark: tile(PLACES[name][0]), title: PLACES[name][1], ...more })
   /* A number beside a name keeps the width of the largest it can be, so what comes after it stays where it is. */
@@ -638,7 +638,7 @@ const App = (() => {
       .flatMap(([k, l]) => (T[k] ? l.filter((v) => v.pin !== false).map((v) => [k, v.name]) : []))
       .slice(0, 8)
     return v.length
-      ? html`<div class="links" role="group" aria-label="Saved views"><b>Saved views</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}</div>`
+      ? html`<div class="links kept" role="group" aria-label="Saved views"><b>Saved views</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}</div>`
       : ''
   }
   const keyName = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
@@ -652,12 +652,11 @@ const App = (() => {
     return [...g, ...(rest.length ? [{ name: 'More', types: rest }] : [])].filter((x) => x.menu !== false)
   } // left out of the menu: found on a firm's or university's page, and in Search
   const nav =
-    () => html`<div class="side-top">${logo()}<button class="iconbtn" data-do="fold" aria-pressed="${!!S.fold}" aria-label="${S.fold ? 'Show the menu’s names' : 'Fold the menu'}">${icon('fold')}</button></div>
-    <div class="side-find"><button class="find" data-do="find" aria-label="Search">${icon('search')}<span>Search</span><kbd>${keyName}K</kbd></button>${D.readOnly ? '' : html`<button class="btn main" data-do="add" aria-label="Add">${icon('plus')}</button>`}</div>
-    <div class="links">${link('home')}${link('programs', 'Programs', tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
+    () => html`<div class="side-top">${logo()}<button class="iconbtn" data-do="fold" aria-expanded="${!S.fold}" aria-label="${S.fold ? 'Widen the menu' : 'Narrow the menu'}">${icon(S.fold ? 'unfold' : 'fold')}</button><button class="find" data-do="find" aria-label="Search">${icon('search')}<span>Search</span><kbd>${keyName}K</kbd></button>${D.readOnly ? '' : html`<button class="find add" data-do="add" aria-label="Add">${icon('plus')}<span>Add</span></button>`}</div>
+    <div class="side-mid"><div class="links">${link('home')}${link('programs', 'Programs', tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
     ${groups().map((g) => html`<div class="links" role="group" aria-label="${g.name}"><b>${g.name}</b>${g.types.map((k) => link(T[k].many, T[k].menu, tile(k)))}</div>`)}
-    <div class="links" role="group" aria-label="Sources"><b>Sources</b>${link('evidence')}${link('blanks')}${link('fields')}<button data-do="hotkeys">${tile('keys')}<span>Shortcuts</span></button></div>
-    ${kept()}<div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? `Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.` : ''}</p>`}</div>`
+    <div class="links" role="group" aria-label="Sources"><b>Sources</b>${link('evidence')}${link('blanks')}${link('fields')}<button class="keys" data-do="hotkeys">${tile('keys')}<span>Shortcuts</span></button></div>
+    ${kept()}</div><div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? `Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.` : ''}</p>`}</div>`
   const bar = () =>
     html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`
   /* While the records load: the page's own bar and name, and lines where its rows will be. */
@@ -923,12 +922,11 @@ const App = (() => {
       } else render()
     })
   })
-  /* A control that is only an icon says what it is: at once beside the folded menu, and after a moment under any other. */
+  /* A control that is only an icon says what it is: at once beside the menu, and after a moment under any other. */
   let tipTimer
   const tipOf = (e) => {
     const b = e.closest?.('button, a')
-    if (!b || (b.innerText.trim() && !(S.fold && b.closest('#nav')))) return null
-    return b
+    return b && !b.innerText.trim() ? b : null
   }
   function tip(b) {
     const e = $('#tip'),

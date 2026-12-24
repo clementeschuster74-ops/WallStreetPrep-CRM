@@ -66,7 +66,7 @@
       : []),
     ['help', 'Fields and choices', 'fields', () => App.go('fields'), '', 'settings columns custom'],
     ...(D.me && App.may('rule')
-      ? [['help', 'People who may sign in', 'people', () => App.go('people'), '', 'settings users access']]
+      ? [['help', 'People who may sign in', 'person', () => App.go('people'), '', 'settings users access']]
       : []),
     ['help', 'Keyboard shortcuts', 'keys', () => App.show('hotkeys'), '?', 'help keys'],
     ...(D.me ? [['help', 'Sign out', 'leave', () => App.acts.signout()]] : []),
