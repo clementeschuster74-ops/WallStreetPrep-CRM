@@ -38,7 +38,7 @@ class Facts(unittest.TestCase):
             ('Rising seniors (class of 2029) at an accredited college', 'Class of 2029'),
             ('Top interns get full-time offers upon graduation.', ''),
         ])
-        self.check('Minimum GPA', [('A minimum cumulative GPA of 3.5', '3.5'), ('Strong record (3.5+ GPA on a 4.0 scale)', '3.5'), ('Cumulative GPA of 3.50 or above preferred', '3.5 preferred'), ('Please put your GPA on your resume', ''), ('GPA on a 4.0 scale', '')])
+        self.check('Minimum GPA', [('A minimum cumulative GPA of 3.5', '3.5'), ('Strong record (3.5+ GPA on a 4.0 scale)', '3.5'), ('Cumulative GPA of 3.50 or above preferred', '3.5 preferred'), ('Strong record (min 3.7 GPA), preferably in finance', '3.7'), ('Please put your GPA on your resume', ''), ('GPA on a 4.0 scale', '')])
         self.check('Year of study', [('A program for rising seniors.', 'Penultimate year'), ('For penultimate or final year students.', ''), ('Work with junior and senior bankers.', '')])
 
     def test_pay(self):

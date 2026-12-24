@@ -139,7 +139,7 @@ def gpa(text):
             for n in re.findall(r'(?<![\d.$/])([234]\.\d{1,2})(?![\d%])(?!\s*(?:scale|/))', re.sub(r'(?:/|out of|on an?)\s*4\.0+(?:\s*scale)?', '', near)):
                 if 2.5 <= float(n) < 4:
                     value = f'{float(n):g}'
-                    return (value + ('' if '.' in value else '.0') + (' preferred' if re.search(r'\bprefer|\bopen to all\b', s, I) else '')), said(s)
+                    return (value + ('' if '.' in value else '.0') + (' preferred' if re.search(r'\bpreferred\b|\bopen to all\b', s, I) else '')), said(s)
 
 
 AMOUNT = r'[$£]\s?\d[\d,]*(?:\.\d+)?(?![\d,.]*\s*(?:billion|million|trillion|bn|[bmk]\b))'
