@@ -502,5 +502,9 @@ def where(place, title):
             return region, tidy('; '.join(p for p, k in zip(parts, kinds) if k == region))
     if 'abroad' in kinds:
         return 'abroad', place
-    region = country(title)
-    return region, '; '.join(dict.fromkeys(CITY[c.lower()] for c in KNOWN.findall(title))) if region == 'US' else ''
+    return country(title), ''
+
+
+def named(title):
+    """The US cities in a title, for a posting whose board has not said where it is. A title may leave some out."""
+    return '; '.join(dict.fromkeys(CITY[c.lower()] for c in KNOWN.findall(re.sub(r'\bD\.?C\b', 'Washington', title)))) if country(title) == 'US' else ''

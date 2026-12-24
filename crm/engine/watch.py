@@ -236,6 +236,7 @@ class Book:
             for k in ('place', 'opened'):
                 if row[k]:
                     p[k] = row[k] if k != 'opened' or not p[k] else min(p[k], row[k])
+            p['place'] = p['place'] or boards.named(row['title'])
             if sid == p['src'][0]:
                 p['title'] = row['title']
             # What the posting's own page says goes before the list, and a deadline the page dropped is dropped. Of two boards, the earlier day counts.
@@ -348,7 +349,7 @@ class Book:
         saved = any(p['link'] == row['link'] for r in self.programs for p in r['postings'])
         if saved or any(q['id'] == id_ for q in self.public['queue']):
             return False
-        values = {'Firm': src['firm'], 'Program name': row['title'], 'Cycle': row['cycle'], 'Region': row['region'], 'Location': row['place'], 'Status': 'Opened', 'Deadline': row['due'], 'Application link': row['link'], 'Program type': row['kind'], 'Opened on': row.get('opened', '')}
+        values = {'Firm': src['firm'], 'Program name': row['title'], 'Cycle': row['cycle'], 'Region': row['region'], 'Location': row['place'] or boards.named(row['title']), 'Status': 'Opened', 'Deadline': row['due'], 'Application link': row['link'], 'Program type': row['kind'], 'Opened on': row.get('opened', '')}
         self.public['queue'].append(dict(id=id_, kind='new', type='program', record='', label=f'{src["firm"]}, {row["title"]}', column='', old='', new='', row={k: v for k, v in values.items() if v}, url=row['link'],
                                          quote=quote[:400] or row['title'], why=why, how=how, by=by, state='open', found=self.at))
         self.count['review'] += 1

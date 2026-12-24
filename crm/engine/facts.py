@@ -8,7 +8,7 @@ import re
 
 import boards
 
-EDITION = 3  # one higher when the rules change: every posting is then read again at its board's next turn
+EDITION = 4  # one higher when the rules change: every posting is then read again at its board's next turn
 FIELDS = ('Review type', 'Visa sponsorship', 'Graduating class', 'Year of study', 'Minimum GPA', 'Pay', 'Deadline time', 'Announced last day', 'Cover letter', 'Transcript', 'Written questions', 'Online test', 'Test provider', 'Track', 'Eligibility focus')
 I = re.I
 MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?'
