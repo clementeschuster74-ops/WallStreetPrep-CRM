@@ -8,7 +8,9 @@ What people added, their corrections, chats and sign-ins are never written out.
 """
 import contextlib
 import json
+import re
 import shutil
+from collections import Counter
 
 import intake
 from intake import Refused, TYPES, fold
@@ -33,41 +35,66 @@ def logos(folder):
 
 
 # ---- Out
+def look_at(rows):
+    """What a person should read before it is made public: a handle, a profile, or two words that could be a name."""
+    words = lambda t: re.findall(r'[^\W\d_]+', t)
+    texts = [(r['type'], k, v) for r in rows for k, v in r['values'].items() if isinstance(v, str)]
+    often = Counter(w for _, _, v in texts for w in set(words(v)))
+    usual = {w for w, n in often.items() if n > 5} | {w for v in [*intake.SCHEMA['notPeople'], *(t for terms in intake.SCHEMA['lists'].values() for t in terms)] for w in words(v)}
+    out = {}
+    for type_, k, v in texts:
+        pairs = [] if v.startswith('http') else re.findall(r"\b[A-Z][a-z'’]+ (?:[A-Z]\. )?[A-Z][a-zA-Z'’-]+", v)
+        for m in [*re.findall(r'(?<![\w/.])@\w{3,}|(?:instagram|facebook|twitter|linkedin|tiktok)\.com/\S+', v), *(p for p in pairs if not usual & set(words(p)))]:
+            out.setdefault(m, f'{type_}, {k}: {v[:160]}')
+    return out
+
+
 def export(store, out=DATA):
     """Writes each record and field that the workbooks gave, with the value it has now. No history, nothing removed, nothing waiting.
-    A value that a person gave since is left out, unless the record cannot be named without it."""
+    A value that a person gave since is left out; a record they renamed goes under the workbook's name. So does nothing that only they added."""
     own, public, seen = load(store.private, OWN), {r['id']: r for r in load(store.data, PUBLIC)['records']}, store.view()
     page, at = {r['id']: r for r in seen['records']}, {x['id']: x['record'] for x in seen['activity']}  # at: where a line's record is by now
-    left, made, sets, theirs = dict(names_and_contacts=0, added_by_people=0), {}, {}, set()
-    for x in own['activity']:
-        if not x.get('undone') and not x.get('undoes'):
-            put = theirs.discard if BY in x['by'].split(', ') else theirs.add
-            for k in x['values'] if x['field'] == '' and x.get('values') else [x['field']]:
-                put((at.get(x['id']), k))
+    left, made, sets, theirs, gave = dict(names_and_contacts=0, added_by_people=0), {}, {}, set(), {}
+    lines = [(x, page[at[x['id']]]) for x in own['activity'] if not x.get('undone') and not x.get('undoes') and at.get(x['id']) in page]
+    for x, r in lines:
+        mine = BY in x['by'].split(', ')
+        for k, v in (x['values'] if x['field'] == '' and x.get('values') else {x['field']: x['value']}).items():
+            (theirs.discard if mine else theirs.add)((r['id'], k))
+            if mine:
+                gave.setdefault(r['id'], {})[k] = v
+        if mine and x['field'] == '':
+            made[r['id']] = {}
+    plain = lambda r: {**public.get(r['id'], {'values': {}})['values'], **gave.get(r['id'], {})}  # without what people said
+    ours = {i: dict(r, values=plain(r)) for i, r in page.items() if i in public or i in made}
+    named = {(r['type'], fold(intake.title_of(r))) for r in ours.values()}
+    only_theirs = {(r['type'], fold(intake.title_of(r))) for i, r in page.items() if i not in ours} - named
 
     def private(text):
         left['names_and_contacts'] += (bad := bool(text and intake.person(text)))
         return bad
 
     def clean(type_, values):
-        """Without a value that names or reaches someone. A record that is named by its number is written out by name."""
+        """Without a value that reaches someone, or names what only people added. None when the record makes no sense without it."""
         out = {}
         for k, v in values.items():
             f = intake.field_of(type_, k)
-            if f and v and not private(v):
-                r = page.get(v) if f['kind'] == 'ref' else None
-                out[k] = {'of': name_of(r['type'], r['values'])} if r else v
+            if not f or not v:
+                continue
+            r = ours.get(v) if f['kind'] == 'ref' else None
+            if private(v) or f['kind'] == 'ref' and not r and (v in page or (f['to'], fold(v)) in only_theirs):
+                if f.get('need') or k in TYPES[type_]['same'][:2]:
+                    return None
+                continue
+            out[k] = {'of': name_of(r['type'], r['values'])} if r else v  # a record that is named by its number is written out by name
         return out
-    for x in own['activity']:
-        r = page.get(at.get(x['id']))
-        if x.get('undone') or x.get('undoes') or not r:
-            continue
+    made = {}
+    for x, r in lines:
         if BY not in x['by'].split(', '):
             left['added_by_people'] += 1
             continue
         new = x['field'] == '' and bool(x.get('values'))
         needed = {*name_of(r['type'], r['values']), *(f['name'] for f in TYPES[r['type']]['fields'] if f.get('need'))}
-        now = {k: r['values'].get(k, '') for k in (x['values'] if new else [x['field']]) if (r['id'], k) not in theirs or new and k in needed}
+        now = {k: gave[r['id']][k] if (r['id'], k) in theirs else r['values'].get(k, '') for k in (x['values'] if new else [x['field']]) if (r['id'], k) not in theirs or new and k in needed}
         same = now == (x['values'] if new else {x['field']: x['value']})
         base = dict(type=r['type'], at=x['at'], **{k: x[k] for k in ('source', 'quote') if x.get(k) and (same or new and k == 'source') and not private(x[k])})
         if new:
@@ -81,6 +108,7 @@ def export(store, out=DATA):
         own = load(store.private, OWN)
         own['brought'] = sorted({*own.get('brought', ()), *map(mark, rows)})
         save(store.private, OWN, own)
+
     def used(c):
         """A field, a choice or a kind of record that people made goes along only when something written here is in it."""
         if not c.get('by') or BY in c['by'].split(', '):
@@ -95,10 +123,10 @@ def export(store, out=DATA):
     (out / 'logos').mkdir(exist_ok=True)
     pictures = 0
     for f in sorted((store.private / 'logos').glob('*')):
-        if f.suffix in PICTURES and f.stem in page:
-            shutil.copyfile(f, out / 'logos' / (logo_name(page[f.stem]) + f.suffix))
+        if f.suffix in PICTURES and f.stem in ours:
+            shutil.copyfile(f, out / 'logos' / (logo_name(ours[f.stem]) + f.suffix))
             pictures += 1
-    return dict(records=len(made), corrections=len(sets), fields=len(fields), logos=pictures, left_out=left)
+    return dict(records=len(made), corrections=len(sets), fields=len(fields), logos=pictures, left_out=left, look_at=look_at(rows))
 
 
 # ---- In
@@ -121,9 +149,12 @@ def bring_in(store):
     with locked(store.private):
         own, public = load(store.private, OWN), load(store.data, PUBLIC)
         page, wrote, done = view(public, own), [], own.setdefault('brought', [])
-        ours = {x['record'] for x in own['activity'] if x['field'] == '' and x.get('values')}
+        at = {x['id']: x['record'] for x in page['activity']}  # a record that the updater has too goes by its number
+        lines = [(x, at.get(x['id'], x['record'])) for x in own['activity'] if not x.get('undoes')]
+        ours = {i for x, i in lines if x['field'] == '' and x.get('values')}
+        gone = intake.Saved([dict(type=x['type'], values=x['values']) for x, _ in lines if x.get('undone') and x['field'] == '' and x.get('values')])
         here, last = intake.Saved(page['records']), {}
-        theirs = {(x['record'], x['field']) for x in own['activity'] if BY not in x['by'].split(', ') and not x.get('undone')}
+        theirs = {(i, k) for x, i in lines if BY not in x['by'].split(', ') and not x.get('undone') for k in ([k for k, v in x['values'].items() if v] if x['field'] == '' and x.get('values') else [x['field']])}
         for r in [*page['records'], *({'id': x['record']} for x in own['activity'])]:
             head, _, n = r['id'].rpartition('-A')
             if head and n.isdigit():
@@ -154,6 +185,9 @@ def bring_in(store):
                     later.append(row)
                     continue
                 found = here.find(row['type'], row.get('of') or values)
+                if not found and gone.find(row['type'], row.get('of') or values):  # someone took it out here
+                    done.append(mark(row))
+                    continue
                 if 'of' in row and not found:
                     later.append(row)
                     continue

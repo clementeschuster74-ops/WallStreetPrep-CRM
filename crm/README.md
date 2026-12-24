@@ -39,7 +39,7 @@ firm that is about to open every minute, and a board that turned it away in the 
 it `XLSX`, and never puts it over a person's answer. Records are matched by name, not by number, so the updater can add
 firms and programs meanwhile. To publish a change made on a copy that has the workbooks: close the app there, run
 `workbooks.py`, look through what it wrote, and commit it. It leaves out names and contact details of people, chat invite links,
-what people added, and all history, and says how many it left out.
+what people added, and all history. It says how many it left out, and lists words that could be a name for you to read first.
 
 ## Rules
 

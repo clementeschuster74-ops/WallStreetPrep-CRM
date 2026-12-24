@@ -558,6 +558,38 @@ class People(Base):
             page = {(r['type'], store.title_of(r)): r['values'] for r in copy_.view()['records']}
             self.assertEqual((page['firm', 'Pell River']['HQ'], page['club', 'Lake Capital']['What it runs']), ('Rome', 'Words later'))
 
+    def test_what_people_said_stays_with_them(self):
+        """Out: nothing that only people added, under the workbook's names. In: a workbook row never replaces what a person typed."""
+        add = lambda by, item, to=None: (to or self.store).add([dict(item, by=by)], approve=True)[0].get('record')
+        change = lambda type_, record, field, old, value: dict(id=f'x{field[:3]}{value[:5]}'.replace(' ', ''), kind='change', type=type_, record=record, label='x', field=field, old=old, value=value, source='', at=self.at)
+        uni = self.item('school', {'School': 'Lake University', 'Country': 'United States', 'Website domain': 'lake.example'})
+        own_uni = add('AB', self.item('school', {'School': 'Mine College', 'Country': 'United States', 'Website domain': 'mine.example'}))
+        lake = add('XLSX', uni)
+        add('XLSX', self.item('club', {'Club': 'Lake Capital', 'School': 'Lake University', 'What it runs': 'A fund', 'Website': 'https://lakecap.example'}))
+        add('XLSX', self.item('club', {'Club': 'Gone Club', 'School': 'Lake University'}))
+        add('XLSX', self.item('club', {'Club': 'Stray Club', 'School': 'Mine College'}))
+        add('AB', change('school', lake, 'School', 'Lake University', 'Mine Renamed'))
+        (self.private / 'logos').mkdir()
+        for i in (own_uni, lake):
+            (self.private / f'logos/{i}.png').write_bytes(b'x')
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder) / 'data'
+            shutil.copytree(self.data, data)
+            workbooks.export(self.store, data)
+            text = (data / 'workbooks.json').read_text()
+            self.assertNotRegex(text, 'Mine|Stray')
+            self.assertEqual([f.name for f in (data / 'logos').iterdir()], ['school-lake-university.png'])
+            copy_ = Store(data, Path(folder) / 'private', lambda: self.at)
+            add('AB', uni, copy_)
+            add('AB', self.item('club', {'Club': 'Lake Capital', 'School': 'Lake University', 'What it runs': 'My words'}), copy_)
+            workbooks.bring_in(copy_)
+            clubs = lambda: {r['values']['Club']: r['values'] for r in copy_.view()['records'] if r['type'] == 'club'}
+            self.assertEqual(clubs()['Lake Capital'], {'Club': 'Lake Capital', 'School': 'Lake University', 'What it runs': 'My words', 'Website': 'https://lakecap.example'})
+            copy_.undo(next(x['id'] for x in copy_.view()['activity'] if 'Gone' in x['label']))
+            (data / 'workbooks.json').write_text(text.replace('"Club": "Gone Club"', '"Club": "Gone Club", "What it runs": "Later"'))
+            workbooks.bring_in(copy_)
+            self.assertEqual(set(clubs()), {'Lake Capital'})
+
     def test_ask_can_be_switched_off(self):
         with mock.patch.dict(os.environ, CRM_ASK='off'), mock.patch.object(ask, 'codex', side_effect=AssertionError):
             self.assertRaisesRegex(Refused, 'switched off', ask.answer, self.store, {'text': 'What closes next?'}, lambda _: None)

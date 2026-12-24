@@ -41,6 +41,8 @@
     ["club", "Club", "Contact Jordan Smith", null, "person"],
     ["club", "Club", "info@club.example", null, "email"],
     ["club", "Club", "Call 212-555-0100", null, "phone"],
+    ["club", "Club", "Text 2125550147", null, "phone"],
+    ["club", "Club", "jo [at] club dot example", null, "email"],
     ["club", "Club", "Harvard Smith Society", "Harvard Smith Society", ""],
     ["firm", "Website domain", "https://www.Evergreen.com/careers", "evergreen.com", ""],
     ["firm", "Website domain", "evergreen", null, "web address"],

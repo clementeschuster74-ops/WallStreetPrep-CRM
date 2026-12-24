@@ -145,9 +145,9 @@ CHAT = re.compile(r'\b(?:groupme\.com|chat\.whatsapp\.com|wa\.me/|discord\.(?:gg
 
 def person(text):
     """Why a text may not be saved: it holds a way to reach someone, or names them."""
-    if re.search(r'[\w.+-]+@[\w-]+\.\w+', text, A):
+    if re.search(r'[\w.+-]+(?:@|%40)[\w-]+\.\w+|\w ?[\[(]at[\])] ?\w', text, A | re.I):
         return 'Take out the email address. Contact details are never saved.'
-    if re.search(r'(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}', text, A):
+    if re.search(r'(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}|(?:^|\s)[2-9]\d{2}[2-9]\d{6}(?![\w-])', text, A):
         return 'Take out the phone number. Contact details are never saved.'
     if re.search(r'linkedin\.com/in/', text, re.I):
         return 'Take out the profile link. People are never saved.'
