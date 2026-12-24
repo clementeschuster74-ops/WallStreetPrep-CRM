@@ -15,7 +15,7 @@
   const COLS = [
     ['Opening', r => opening(r)], ['Closes', r => v(r, 'Deadline') ? html`<span class="when ${live(r) && daysLeft(r) <= 7 ? 'hot' : ''}">${Kit.day(v(r, 'Deadline'))}${live(r) && daysLeft(r) >= 0 ? html` <small>${Kit.away(v(r, 'Deadline'))}</small>` : ''}</span>` : live(r) && !App.unread(r) && r.postings?.length ? html`<small>Not stated</small>` : ''],
     ['Rolling', r => ({ Rolling: 'Rolling', 'Fixed window': 'Fixed window' })[v(r, 'Review type')]], ['Opened last year', r => { const { day, from } = last(r); return from ? html`<a href="#${from.id}" data-do="open" data-id="${from.id}">${Kit.day(day)}</a>` : Kit.day(day) }], ['Latest stage', r => v(r, 'Latest stage')], ['Location', r => v(r, 'Location')],
-    ['Test', r => v(r, 'Test provider') || (v(r, 'Online test') === 'Required' ? 'Yes' : '')], ['What to send', send], ['Visa', r => v(r, 'Visa sponsorship')], ['Class year', r => v(r, 'Graduating class') || v(r, 'Year of study')], ['Who it is for', r => ({ 'Open to all': '' })[v(r, 'Eligibility focus')] ?? v(r, 'Eligibility focus')], ['Pay', r => v(r, 'Pay')],
+    ['Test', r => v(r, 'Test provider') || (v(r, 'Online test') === 'Required' ? 'Yes' : '')], ['What to send', send], ['Visa', r => v(r, 'Visa sponsorship')], ['Class year', r => v(r, 'Graduating class') || v(r, 'Year of study')], ['Minimum GPA', r => v(r, 'Minimum GPA')], ['Who it is for', r => ({ 'Open to all': '' })[v(r, 'Eligibility focus')] ?? v(r, 'Eligibility focus')], ['Pay', r => v(r, 'Pay')],
     ['Page last read', (r, firm) => { const s = D.sources.find(s => s.firm === firm); return s?.read ? html`<span class="${s.problem ? 'warn' : ''}">${Kit.ago(s.read)}</span>` : '' }],
   ];
   const last = r => R.lastOpened(r, D.records);

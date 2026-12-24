@@ -73,5 +73,7 @@ const Kit = (() => {
     set: (k, v) => { try { localStorage.setItem('crm-' + k, JSON.stringify(v)) } catch { } },
   };
   const id = x => String(x).replace(/\W+/g, '-').toLowerCase();
-  return { html, esc, Safe, draw, today, plus, between, isDay, day, fullDay, written, away, ago, daysAgo, clock, dayOf, show, plural, link, site, icon, store, id };
+  /* Words from a page, in quotation marks. What the reader says about an application form is ours, so it has none. */
+  const words = t => /^(On the|The) application form/.test(t) ? html`<span class="ours">${t}</span>` : html`<q>${t}</q>`;
+  return { words, html, esc, Safe, draw, today, plus, between, isDay, day, fullDay, written, away, ago, daysAgo, clock, dayOf, show, plural, link, site, icon, store, id };
 })();

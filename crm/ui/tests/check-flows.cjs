@@ -28,6 +28,11 @@ flow('tracker: a line for every firm, newest opening first, the rest unfold', 'h
   await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was + n - 1); await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was);
 });
 
+flow('a posting is quoted, our own words about an application form are not', 'home', async p => {
+  const id = await p.evaluate(() => { const r = App.D.records.find(r => r.type === 'program'); Object.assign(r.values, { 'Cover letter': 'Required', Pay: '$110,000' }); const x = quote => ({ url: r.values['Application link'], at: new Date().toISOString(), by: 'watcher', quote }); r.from = { ...r.from, 'Cover letter': x('On the application form: Cover Letter'), Pay: x('The salary is $110,000.') }; location.hash = r.id; return r.id });
+  A.ok(id); await p.waitForSelector('.ours:has-text("On the application form")'); await p.waitForSelector('q:has-text("The salary is")'); A.equal(await p.locator('q:has-text("application form")').count(), 0);
+});
+
 /* Adding */
 flow('a link to a posting: filled in, saved, undone', 'home', async (p, { saved }) => {
   await add(p, 'https://summitferry.example/jobs/5512098'); await p.waitForSelector('text=Filled in from'); A.equal(await p.inputValue('[id$="-program-name"]'), '2028 Summer Analyst, Real Assets');
