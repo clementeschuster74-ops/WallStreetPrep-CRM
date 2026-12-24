@@ -22,18 +22,29 @@ const SCRIPTS = [
   'screens/find',
   'start',
 ]
+/* A file can be refused when the server is busy. The page then opens again by itself, three times at most, and says so if that
+   did not help. Nothing is drawn before every file is here, so it is never half a page. */
+const add = (n) =>
+  new Promise((done, failed) => {
+    const e = document.createElement('script')
+    e.src = `js/${n}.js`
+    e.async = false
+    e.onload = done
+    e.onerror = () => failed(new Error(e.src))
+    document.body.append(e)
+  })
 fetch('../schema.json', { cache: 'no-store' })
   .then((r) => (r.ok ? r.json() : fetch('schema.json').then((r) => r.json())))
   .then((s) => {
     window.SCHEMA = s
-    for (const n of SCRIPTS) {
-      const e = document.createElement('script')
-      e.src = `js/${n}.js`
-      e.async = false
-      document.body.append(e)
-    }
+    if ([...document.querySelectorAll('link[rel=stylesheet]')].some((l) => !l.sheet)) throw new Error('css')
+    return Promise.all(SCRIPTS.slice(0, -1).map(add))
   })
+  .then(() => add(SCRIPTS.at(-1)))
   .catch(() => {
+    const tries = (history.state?.tries || 0) + 1
+    history.replaceState({ ...history.state, tries: tries % 4 }, '')
+    if (tries < 4) return setTimeout(() => location.reload(), 300 * tries)
     document.getElementById('main').textContent =
-      'The CRM could not load its fields. Start it from its own server and reload.'
+      'The CRM did not finish opening. Check that its server is running, then reload the page.'
   })
