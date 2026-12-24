@@ -115,7 +115,7 @@
   "groups": [
     {"name": "Look up", "types": ["firm", "school", "club"]},
     {"name": "On campus", "types": ["event", "headhunter", "calendar"]},
-    {"name": "What we know", "types": ["interview", "insight", "hiring"]},
+    {"name": "What we know", "types": ["interview", "insight", "hiring"], "menu": false},
     {"name": "Prepare", "types": ["question", "material"]}
   ],
   "types": {
@@ -123,6 +123,8 @@
       "one": "program",
       "many": "programs",
       "menu": "Programs",
+      "about": "Internships and analyst programs, with when they open, when they close, and the page that says so.",
+      "example": {"Program name": "2028 Investment Banking Summer Analyst", "Firm": "Northgate Securities", "Status": "Opened", "Deadline": "Jan 12, 2027"},
       "book": 0,
       "sheet": "Programs and dates",
       "id": "Program ID",
@@ -169,8 +171,12 @@
         {"name": "Checked on", "kind": "date", "also": ["Last checked"]}
       ],
       "icon": "case",
-      "columns": ["Firm", "Cycle", "Region", "Status", "Deadline"],
-      "filters": ["Status", "Cycle", "Region", "Program type", "Track", "Year of study", "Visa sponsorship", "Cover letter", "Review type", "Test provider"],
+      "columns": ["Deadline", "Firm", "Program name", "Status", "Program type", "Location"],
+      "worked": [{"name": "Firm type", "through": "Firm", "show": "field"}],
+      "seasons": "Cycle",
+      "by": "Deadline",
+      "tags": ["Program type", "Firm type"],
+      "filters": ["Deadline", "Status", "Firm type", "Track", "Region", "Cycle", "Program type", "Year of study", "Visa sponsorship", "Cover letter", "Review type", "Test provider"],
       "sort": "Deadline",
       "group": "Status",
       "views": [
@@ -184,6 +190,8 @@
       "one": "firm",
       "many": "firms",
       "menu": "Firms",
+      "about": "The banks and funds that recruit, with where they are and what they say about visas.",
+      "example": {"Firm": "Northgate Securities", "Firm type": "Middle market bank", "HQ": "New York"},
       "book": 0,
       "sheet": "Firms",
       "id": "Firm ID",
@@ -220,6 +228,7 @@
       "filters": ["Firm type", "Segment", "How fast to apply", "Sector focus", "Visa sponsorship stated", "Office rule"],
       "sort": "Firm",
       "group": "Firm type",
+      "tags": ["Firm type", "Segment"],
       "views": [
         {"name": "Deadline ahead", "where": {"Next deadline": ["any"]}},
         {"name": "No programs saved", "where": {"Programs": ["0"]}},
@@ -230,6 +239,8 @@
       "one": "university",
       "many": "universities",
       "menu": "Universities",
+      "about": "Where students apply from: the career office, the term system and the recruiting platform.",
+      "example": {"School": "Lakeshore University", "Country": "United States", "Recruiting platform": "Handshake"},
       "book": 1,
       "sheet": "Schools",
       "id": "School ID",
@@ -264,12 +275,16 @@
       "filters": ["Standing", "Country", "Term system", "Public or private", "Recruiting platform"],
       "sort": "School",
       "group": "Country",
+      "by": "Standing",
+      "tags": ["Standing"],
       "views": [{"name": "No career office page", "where": {"Career office page": [""]}}]
     },
     "club": {
       "one": "club",
       "many": "clubs",
       "menu": "Clubs",
+      "about": "Student finance clubs, with when they take new members and how they choose them.",
+      "example": {"Club": "Lakeshore Investment Group", "School": "Lakeshore University", "Takes new members": "Fall"},
       "book": 1,
       "sheet": "Clubs",
       "id": "Club ID",
@@ -302,6 +317,8 @@
       "filters": ["Type", "Takes new members", "How it selects", "Class years it recruits", "Status"],
       "sort": "Club",
       "group": "Type",
+      "by": "School",
+      "tags": ["Type"],
       "views": [
         {"name": "Recruits in the fall", "where": {"Takes new members": ["Fall", "Fall and spring"]}},
         {"name": "Open to all", "where": {"How it selects": ["Open to all"]}},
@@ -329,6 +346,8 @@
       "filters": ["Type", "Status", "Who may attend"],
       "sort": "Date",
       "group": "Type",
+      "by": "Date",
+      "tags": ["Type"],
       "views": [{"name": "Next 30 days", "where": {"Date": ["next 30 days"]}}, {"name": "With a firm", "where": {"Firm": ["any"]}}],
       "fields": [
         {"name": "Event", "kind": "text", "need": true, "first": true, "also": ["Name", "Title"]},
@@ -366,6 +385,8 @@
       "filters": ["Format", "What the source shows", "Source type"],
       "sort": "Date",
       "group": "Format",
+      "by": "Date",
+      "tags": ["Format"],
       "views": [{"name": "Next 30 days", "where": {"Date": ["next 30 days"]}}],
       "fields": [
         {"name": "Search firm", "kind": "text", "need": true, "first": true, "hint": "The firm, not a person", "also": ["Headhunter", "Recruiting firm"]},
@@ -401,6 +422,8 @@
       "filters": ["Item", "Applies to"],
       "sort": "Starts",
       "group": "Item",
+      "by": "Starts",
+      "tags": ["Applies to"],
       "views": [{"name": "Next 30 days", "where": {"Starts": ["next 30 days"]}}],
       "fields": [
         {"name": "Item", "kind": "list", "list": "Calendar item", "need": true, "first": true, "also": ["Event"]},
@@ -526,6 +549,8 @@
       "one": "question",
       "many": "questions",
       "menu": "Questions",
+      "about": "Questions asked in interviews, each with its topic and, once someone writes it, a good answer.",
+      "example": {"Question": "Walk me through a DCF.", "Topic": "DCF", "Difficulty": "Medium"},
       "icon": "question",
       "book": null,
       "sheet": "Questions",
@@ -540,6 +565,7 @@
       "filters": ["Topic", "Question type", "Difficulty", "Round"],
       "sort": "",
       "group": "Topic",
+      "tags": ["Topic"],
       "views": [{"name": "No answer yet", "where": {"Good answer": [""]}}, {"name": "Heard at a firm", "where": {"Firm": ["any"]}}],
       "fields": [
         {"name": "Question", "kind": "long", "need": true, "first": true, "hint": "As it was asked", "also": ["Q", "Prompt", "Interview question"]},
@@ -558,6 +584,8 @@
       "one": "material",
       "many": "material",
       "menu": "Material",
+      "about": "Guides, templates, videos and files to prepare with, tied to a topic or a firm.",
+      "example": {"Title": "LBO in ten minutes", "Kind": "Video", "Topic": "LBO"},
       "icon": "material",
       "book": null,
       "sheet": "Material",
@@ -573,6 +601,7 @@
       "filters": ["Kind", "Topic", "Round"],
       "sort": "",
       "group": "Kind",
+      "tags": ["Kind"],
       "views": [{"name": "Guides", "where": {"Kind": ["Guide"]}}, {"name": "Tied to a firm", "where": {"Firm": ["any"]}}],
       "fields": [
         {"name": "Title", "kind": "text", "need": true, "first": true, "also": ["Name", "Material"]},

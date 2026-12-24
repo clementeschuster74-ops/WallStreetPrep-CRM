@@ -163,6 +163,7 @@ const Rules = (schema => {
   function worked(r, name, records, today = new Date().toLocaleDateString('en-CA')) {
     const w = worksOut(r.type, name), none = { text: '', value: '', sort: '' }, say = (text, value, sort = value) => ({ text, value, sort });
     if (!w) return none;
+    if (w.show === 'field') { const p = refRecord(fieldOf(r.type, w.through), r.values[w.through], records), v = p?.values[name] || ''; return say(v, v) } // the same field of its firm or school
     const its = kin(r, w.from, records).filter(x => Object.entries(w.where || {}).every(([f, v]) => v.includes(x.values[f] || '')));
     if (w.show === 'count') return say(String(its.length), String(its.length), String(its.length).padStart(6, '0'));
     if (w.show === 'next') { const day = its.filter(x => !['Closed', 'Cancelled'].includes(x.values.Status)).map(x => x.values[w.field]).filter(d => d >= today).sort()[0]; return day ? say(brief(day), day) : none }

@@ -1,0 +1,37 @@
+/* The tracker: one line for each firm in a season, under its firm type. Firms with something open come first, the newest
+   opening on top, then those not open yet by when they opened last year, then the closed ones, then firms with nothing
+   listed. A firm with several programs shows the one that matters most; the rest unfold under it. A look of the Programs list. */
+{
+  const { D, S, R, T, on, render, openedOn, daysLeft } = App, { html, icon, plural } = Kit, OPEN = {}, SHUT = new Set();
+  const v = (r, f) => r.values[f] || '', live = App.isOpen, state = r => v(r, 'Status') === 'Opened' && !live(r) ? 'Closed' : v(r, 'Status');
+  /* When it opens: the state in words, in the color of that state. */
+  function opening(r) {
+    const s = state(r), on = openedOn(r), when = v(r, 'Expected window');
+    if (s === 'Opened') return html`<span class="pill ${on && Kit.between(on, Kit.today()) <= 7 ? 'fresh' : 'open'}">${on ? `Opened ${Kit.day(on)}` : 'Open now'}</span>`; if (s === 'Closed') return html`<span class="pill">Closed${on ? `, opened ${Kit.day(on)}` : ''}</span>`;
+    return ['Expected', 'Estimated'].includes(s) ? html`<span class="pill soon">${on ? `Opens ${Kit.day(on)}` : when ? `${s}: ${when}` : 'Not open yet'}</span>` : html`<span class="none">Not known</span>`;
+  }
+  const none = html`<span class="none">–</span>`, NEED = { Required: '', Optional: ' (optional)' };
+  const send = r => ['Cover letter', 'Transcript', 'Written questions'].filter(f => NEED[v(r, f)] !== undefined).map((f, i) => (i ? f.toLowerCase() : f) + NEED[v(r, f)]).join(', ');
+  const COLS = [
+    ['Opening', r => opening(r)], ['Closes', r => v(r, 'Deadline') ? html`<span class="when ${live(r) && daysLeft(r) <= 7 ? 'hot' : ''}">${Kit.day(v(r, 'Deadline'))}${live(r) && daysLeft(r) >= 0 ? html` <small>${Kit.away(v(r, 'Deadline'))}</small>` : ''}</span>` : live(r) && !App.unread(r) && r.postings?.length ? html`<small>Not stated</small>` : ''],
+    ['Rolling', r => ({ Rolling: 'Rolling', 'Fixed window': 'Fixed window' })[v(r, 'Review type')]], ['Opened last year', r => { const { day, from } = last(r); return from ? html`<a href="#${from.id}" data-do="open" data-id="${from.id}">${Kit.day(day)}</a>` : Kit.day(day) }], ['Latest stage', r => v(r, 'Latest stage')], ['Location', r => v(r, 'Location')],
+    ['Test', r => v(r, 'Test provider') || (v(r, 'Online test') === 'Required' ? 'Yes' : '')], ['What to send', send], ['Visa', r => v(r, 'Visa sponsorship')], ['Class year', r => v(r, 'Graduating class') || v(r, 'Year of study')], ['Minimum GPA', r => v(r, 'Minimum GPA')], ['Who it is for', r => ({ 'Open to all': '' })[v(r, 'Eligibility focus')] ?? v(r, 'Eligibility focus')], ['Pay', r => v(r, 'Pay')],
+    ['Page last read', (r, firm) => { const s = D.sources.find(s => s.firm === firm); return s?.read ? html`<span class="${s.problem ? 'warn' : ''}">${Kit.ago(s.read)}</span>` : '' }],
+  ];
+  const last = r => R.lastOpened(r, D.records);
+  App.tracker = rows => {
+    const order = R.season(D.records, Kit.today());
+    const L = S.lists.program, on = L.where, narrowed = L.q || L.stars || Object.keys(on).some(k => on[k].length && !['Cycle', 'Firm type'].includes(k)), firms = D.records.filter(r => r.type === 'firm' && (!on['Firm type']?.length || on['Firm type'].includes(v(r, 'Firm type')))), by = new Map(); for (const r of rows) by.has(v(r, 'Firm')) ? by.get(v(r, 'Firm')).push(r) : by.set(v(r, 'Firm'), [r]);
+    /* A column nobody has filled in yet stays out of the way. */
+    const cols = COLS.filter(([name, draw]) => ['Opening', 'Closes', 'Location'].includes(name) || rows.some(r => String(draw(r, v(r, 'Firm')) || ''))), field = R.fieldOf('firm', 'Firm type'), kinds = [...R.schema.lists[field.list], ''], span = cols.length + 4;
+    const cells = (r, firm) => cols.map(([name, draw]) => { const x = r ? draw(r, firm) : name === 'Page last read' ? draw(null, firm) : ''; return html`<td data-l="${name}" class="${String(x || '') ? String(x.s ?? x).length < 24 || x.s ? 'term' : '' : 'blankcell'}">${String(x || '') ? x : none}</td>` });
+    const program = r => html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}"><span>${R.titleOf(r)}</span></a></td>`;
+    App.order = [];
+    const groups = kinds.map(k => ({ k, l: firms.filter(f => v(f, 'Firm type') === k).map(f => ({ f, name: R.titleOf(f), l: (by.get(R.titleOf(f)) || []).sort(order) })).filter(x => x.l.length || !narrowed).sort((a, b) => a.l.length && b.l.length ? order(a.l[0], b.l[0]) : b.l.length - a.l.length || (a.name < b.name ? -1 : 1)) })).filter(g => g.l.length);
+    return html`<div class="tablewrap" tabindex="0" role="region" aria-label="Tracker"><table class="grid tracker"><thead><tr><th class="tick"><span class="sr">Star</span></th><th scope="col"><span>Firm</span></th><th scope="col" class="num"><span>Programs</span></th><th scope="col" class="title"><span>Program</span></th>${cols.map(([n]) => html`<th scope="col"><span>${n}</span></th>`)}</tr></thead>${groups.map(({ k, l }) => { const shut = SHUT.has(k), n = l.filter(x => x.l.length && live(x.l[0])).length;
+      return html`<tbody data-key="tg-${k}"><tr class="grouphead"><td colspan="${span}"><button data-do="trackshut" data-k="${k}" aria-expanded="${!shut}">${icon(shut ? 'right' : 'down')}<b class="pill h${k ? Groups.tint(field, k) : 9}">${k || 'Firm type not recorded'}</b><small>${plural(l.length, 'firm')}, ${n ? `${n} open` : 'none open'}</small></button></td></tr>${shut ? '' : l.flatMap(({ f, name, l }) => { const r = l[0], open = OPEN[f.id]; App.order.push(...(open ? l : l.slice(0, 1)).map(r => r.id));
+        return [html`<tr data-key="tf-${f.id}" class="${r && S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r || f)}</td><td data-l="Firm"><a href="#${f.id}" data-do="open" data-id="${f.id}" class="refchip">${App.mark(f)}${name}</a></td><td data-l="Programs" class="num ${l.length ? '' : 'blankcell'}">${l.length > 1 ? html`<button class="btn quiet" data-do="trackopen" data-id="${f.id}" aria-expanded="${!!open}" aria-label="${open ? 'Fold' : 'Show'} all ${l.length} programs at ${name}">${l.length}${icon('down', open ? 'up' : '')}</button>` : l.length || none}</td>${r ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}"><span>${R.titleOf(r)}</span></a></td>` : html`<td class="title"><span class="none">Nothing listed</span></td>`}${cells(r, name)}</tr>`,
+          ...(open ? l.slice(1).map(r => html`<tr data-key="tp-${r.id}" class="${S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r)}</td><td class="blankcell"></td><td class="blankcell"></td>${program(r)}${cells(r, name)}</tr>`) : [])] })}</tbody>` })}</table></div>`;
+  };
+  on({ trackopen: e => { OPEN[e.dataset.id] = !OPEN[e.dataset.id]; render() }, trackshut: e => { const k = e.dataset.k; SHUT.has(k) ? SHUT.delete(k) : SHUT.add(k); render() } });
+}

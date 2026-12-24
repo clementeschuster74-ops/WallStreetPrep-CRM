@@ -67,7 +67,7 @@ test('last season\'s opening, and the order inside a firm type', () => {
 });
 test('schema: groups and worked columns name things that exist', () => {
   for (const g of R.schema.groups) for (const t of g.types) A.ok(R.T[t], t);
-  for (const [k, t] of Object.entries(R.T)) { for (const w of t.worked || []) { A.ok(R.T[w.from].fields.some(f => f.to === k), w.name); A.ok(!R.fieldOf(k, w.name), w.name) } for (const c of [...t.columns, t.sort, t.group].filter(Boolean)) A.ok(R.fieldOf(k, c) || R.worksOut(k, c), k + ' ' + c) }
+  for (const [k, t] of Object.entries(R.T)) { for (const w of t.worked || []) { A.ok(w.through ? R.fieldOf(R.fieldOf(k, w.through).to, w.name) : R.T[w.from].fields.some(f => f.to === k), w.name); A.ok(!R.fieldOf(k, w.name), w.name) } for (const c of [...t.columns, t.sort, t.group].filter(Boolean)) A.ok(R.fieldOf(k, c) || R.worksOut(k, c), k + ' ' + c) }
 });
 test('one search firm at one university twice is two records, unless the day is the same', () => {
   const at = Date => ({ type: 'headhunter', values: { 'Search firm': 'Alder Search', School: 'Hollis University', Date } });

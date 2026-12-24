@@ -44,6 +44,7 @@ const Data = window.PreviewData || (() => {
     file: file => optional('file', () => json('/api/file', { body: file, headers: { 'X-File-Name': encodeURIComponent(file.name) } }), null),
     fileUrl: name => '/files/' + encodeURIComponent(name),
     schema: async patch => { const r = await optional('schema', () => json('/api/schema', { body: patch }), null); if (!r) throw new Trouble('Fields cannot be changed from here yet. Add a line to schema.json.'); return r },
+    mine: what => json('/api/mine', { body: what }),
     changed: () => json('/api/changed'),
     people: change => json('/api/people', change && { body: change }),
     signOut: async () => { await fetch('/auth/out', { method: 'POST' }).catch(() => { }); location.assign('/sign-in') },

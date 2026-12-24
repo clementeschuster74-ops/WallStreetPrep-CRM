@@ -24,6 +24,12 @@ const Query = (() => {
     const by = order(type, sort, records), late = v => Kit.isDay(v) && v < Kit.today();
     return [...list].sort((a, b) => { const x = by(a), y = by(b); if (!x !== !y) return x ? -1 : 1; if (late(x) !== late(y)) return late(x) ? 1 : -1; return x < y ? -dir : x > y ? dir : (a.values['Opened on'] || '') < (b.values['Opened on'] || '') ? 1 : -1 });
   }
+  /* A column by name, typed or worked out, with the kind of thing it holds. */
+  function column(type, name) {
+    const f = R.fieldOf(type, name), w = !f && R.worksOut(type, name); if (!w) return f;
+    return { ...(w.show === 'field' ? R.fieldOf(R.fieldOf(type, w.through).to, name) : { kind: { count: 'count', next: 'date' }[w.show] || 'text' }), name, worked: true, fixed: true };
+  }
+  const text = (r, name, records) => R.worksOut(r.type, name) ? R.worked(r, name, records, Kit.today()).text : r.values[name] || '';
   const say = w => w === '' ? 'Blank' : w === 'any' ? 'Filled in' : Kit.isDay(w) ? Kit.day(w) : w[0].toUpperCase() + w.slice(1);
-  return { run, matches, fits, held, say };
+  return { run, matches, fits, held, text, column, say };
 })();

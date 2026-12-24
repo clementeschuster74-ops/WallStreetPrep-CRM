@@ -59,7 +59,7 @@ const Form = (() => {
   }
   function said(d, f, J, name = f.name, raw = d.raw[f.name]) {
     const p = J.problems[name], c = J.checks[f.name];
-    if (name === f.name && c?.either) return html`<span class="bad">Which day? ${c.either.map(x => html`<button type="button" class="btn small" data-do="setdate" data-d="${d.key}" data-f="${f.name}" data-v="${x}">${Kit.fullDay(x)}</button>`)}</span>`;
+    if (name === f.name && c?.either) return html`<span class="bad">Which day? ${c.either.map(x => html`<button type="button" class="btn" data-do="setdate" data-d="${d.key}" data-f="${f.name}" data-v="${x}">${Kit.fullDay(x)}</button>`)}</span>`;
     if (p && (raw || d.tried)) return html`<span class="bad">${p}</span>`;
     if (name !== f.name) return '';
     if (c?.warn) return html`<span class="warn">${f.kind === 'date' ? Kit.fullDay(c.value) + '. ' : ''}${c.warn}</span>`;
@@ -74,7 +74,7 @@ const Form = (() => {
   }
   function source(key, d, J) {
     const s = sourceOf(d), needs = R.needsSource(d.type), bad = J.problems.Source && s;
-    return html`<div class="field"><label class="name" for="${key}-source">Where it says so<small>${needs ? 'An official public page' : 'If there is a page'}</small></label><div><input type="text" id="${key}-source" data-in="source" data-d="${key}" value="${s}" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://" aria-invalid="${!!bad}" aria-describedby="${key}-source-say"><p class="say" id="${key}-source-say">${bad ? html`<span class="bad">${J.problems.Source}</span>` : needs && !s ? 'Without a page, it goes to Updates for someone to check.' : d.guessed && !d.sourceTouched ? 'This is the page on record. Change it if another page says so.' : ''}</p></div></div>`;
+    return html`<div class="field"><label class="name" for="${key}-source">Where it says so<small>${needs ? 'An official public page' : 'If there is a page'}</small></label><div><input type="text" id="${key}-source" data-in="source" data-d="${key}" value="${s}" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://" aria-invalid="${!!bad}" aria-describedby="${key}-source-say"><p class="say" id="${key}-source-say">${bad ? html`<span class="bad">${J.problems.Source}</span>` : needs && !s ? App.may('save') ? 'Without a page it is saved with your letters, and marked as having no public page yet.' : 'Someone checks it in Updates first.' : d.guessed && !d.sourceTouched ? 'This is the page on record. Change it if another page says so.' : ''}</p></div></div>`;
   }
   /* Puts the cursor on the first thing that needs fixing. */
   function focusProblem(key, J) { const n = Object.keys(J.problems)[0], id = n === 'Source' ? key + '-source' : n.startsWith('parent ') ? idOf(key + '-p', n.slice(7)) : idOf(key, n); setTimeout(() => { const e = document.getElementById(id); (e?.matches('.pick') ? e.querySelector('input') : e)?.focus(); e?.scrollIntoView({ block: 'center' }) }, 0) }

@@ -10,12 +10,47 @@ records. `python3 crm/ui/build.py` makes it; it is not in git.
 | `js/kit.js` | Safe markup, drawing without losing the cursor, dates, icons |
 | `js/rules.js` | What a good value is, and what a pasted text is about. No screen code. `crm/engine/intake.py` repeats the checks |
 | `js/query.js` | One way to filter and sort, shared by lists, saved views and Ask |
+| `js/groups.js` | How a list splits into groups, and which tint each value has |
 | `js/data.js` | Every call to the server. Nothing else in here talks to it |
 | `js/app.js` | The frame: addresses, clicks, keys, menus, messages, undo |
 | `js/form.js` | The boxes for each kind of field, shared by Add, editing and Fill in blanks |
 | `js/screens/` | One file for each screen |
+| `css/app.css` | The one set of values, at the top, then the shared pieces |
 | `preview/` | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex |
 | `tests/` | See below |
+
+## How it stays consistent
+
+Every size, corner and color is a value at the top of `css/app.css`. Nothing else sets its own, and
+`tests/check-design.cjs` fails when a screen does.
+
+| Value | What it is for |
+| --- | --- |
+| `--r` 4px, `--R` 8px | Corners: controls and tags, then panels |
+| `--h` 32px (44px on touch), `--bar` 48px | Height of every control, then of the bar at the top of a screen |
+| `--t` 13px, `--t-read` 15px, `--t-big` 20px | Type: the app, text to read, one headline |
+| `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together |
+| `--brand` | The one main button on a screen, links and what is chosen |
+| `--c0` to `--c9`, `--b0` to `--b9` | Ten tints, for tags and for the icon of each kind of record. Never for a control |
+
+Shared pieces, so that a new screen looks like the others:
+
+| Piece | What it draws |
+| --- | --- |
+| `App.head({mark, title, after, acts})` | The bar at the top: name on the left, actions on the right |
+| `App.grid(type, rows, by)` | A table of records, with groups and colored tags |
+| `App.mark(record)`, `App.tile(type)` | A firm's logo or first letter, and a kind's colored icon |
+| `App.star(record)` | The shortlist star, always first in its row |
+| `App.offers.push(...)` | An action people can find by name in Search. Every new action belongs here |
+| `.btn`, `.btn.main`, `.btn.quiet`, `.iconbtn`, `.seg`, `.pill`, `.tabs` | The only buttons, switches, tags and tabs |
+
+Looks of a list (List, Tracker, Timeline, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
+The tracker's columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
+order comes from `Rules.season`.
+
+In `schema.json`, beside fields and views: `groups` is the menu on the left (`"menu": false` keeps a group out of it), `by` is
+how a kind's table is grouped at first, `tags` are fields drawn as colored tags, `worked` are columns worked out from other
+records, and `seasons` is the field behind the season switch.
 
 ## To add something
 
@@ -34,6 +69,8 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 `/api/file` as in `crm/README.md`. A part whose call answers 404 is hidden, or says so:
 
 - `/api/check {}` gives `{data}` as it is now.
+- `logos: {"FRM-001": "/logos/..."}` in the data: a picture for a record. Without one, its first letter is drawn.
+- `/api/mine {stars, views}` keeps a person's shortlist and saved views. Without it they stay in the browser.
 - `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
 - `/api/people`: `GET` gives `{people: [{id, email, by, role, been}], me}`. `POST` takes `{email, by, role}`, `{id, by?, role?}` or `{id, gone: true}`.
 - `/api/schema` takes one of `{type, field: {name, kind, ...}}`, `{list, term}`, `{list, terms: [...]}` or `{type, make: {...}}`, and gives `{schema}`.
@@ -61,6 +98,7 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
 
     node --test crm/ui/tests/check-rules.cjs          what a paste means and what may be saved; no browser
     python3 crm/ui/build.py && node --test crm/ui/tests/check-flows.cjs       every flow in a real browser; needs Playwright
+    node --test crm/ui/tests/check-design.cjs         corners, heights, type and colors on every screen; needs the preview and Playwright
 
 The second also opens ten screens at seven sizes, light and dark, and fails on anything that runs off the side, a control
 with no name, a small target on a phone, cut text, or weak contrast. 720 by 450 stands for 200% zoom.

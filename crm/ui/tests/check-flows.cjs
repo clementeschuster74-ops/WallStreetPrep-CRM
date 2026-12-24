@@ -17,6 +17,22 @@ const flow = (name, hash, run, o = {}) => test(name, async () => {
 });
 const add = async (p, text) => { await p.keyboard.press('n'); await p.fill('#addbox', text) };
 
+flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
+  await p.evaluate(() => App.openList('program', { look: 'tracker' })); const d = await data(), firms = d.records.filter(r => r.type === 'firm');
+  A.equal(await p.locator('.tracker [data-l="Firm"]').count(), firms.length);
+  for (const l of await p.locator('.tracker tbody').evaluateAll(l => l.map(b => [...b.querySelectorAll('tr:not(.grouphead)')].map(r => r.querySelector('td.title a')?.dataset.id || '')))) {
+    const rows = l.map(id => d.records.find(r => r.id === id)?.values || {}), rank = rows.map(v => ({ Opened: 0, Expected: 1, Estimated: 1, Closed: 2 })[v.Status] ?? 3), on = rows.filter(v => v.Status === 'Opened').map(v => v['Opened on'] || '');
+    A.deepEqual(rank, [...rank].sort()); A.deepEqual(on, [...on].sort().reverse());
+  }
+  const more = p.locator('[data-do=trackopen]').first(), n = +(await more.innerText()), was = await p.locator('.tracker tbody tr').count();
+  await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was + n - 1); await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was);
+});
+
+flow('a posting is quoted, our own words about an application form are not', 'home', async p => {
+  const id = await p.evaluate(() => { const r = App.D.records.find(r => r.type === 'program'); Object.assign(r.values, { 'Cover letter': 'Required', Pay: '$110,000' }); const x = quote => ({ url: r.values['Application link'], at: new Date().toISOString(), by: 'watcher', quote }); r.from = { ...r.from, 'Cover letter': x('On the application form: Cover Letter'), Pay: x('The salary is $110,000.') }; location.hash = r.id; return r.id });
+  A.ok(id); await p.waitForSelector('.ours:has-text("On the application form")'); await p.waitForSelector('q:has-text("The salary is")'); A.equal(await p.locator('q:has-text("application form")').count(), 0);
+});
+
 /* Adding */
 flow('a link to a posting: filled in, saved, undone', 'home', async (p, { saved }) => {
   await add(p, 'https://summitferry.example/jobs/5512098'); await p.waitForSelector('text=Filled in from'); A.equal(await p.inputValue('[id$="-program-name"]'), '2028 Summer Analyst, Real Assets');
@@ -29,7 +45,7 @@ flow('a list of questions, then the next thing', 'home', async (p, { data }) => 
   A.equal(d.records.find(r => r.values.Question === 'Walk me through a DCF.').values.Firm, 'Harborfield & Co'); await p.click('#addagain'); A.equal(await p.evaluate(() => document.activeElement.id), 'addbox');
 });
 flow('one question by hand, its topic follows, then another for the same firm', 'questions', async (p, { saved }) => {
-  await p.click('header.title [data-do=addtype]'); await p.keyboard.type('What is a covenant in a loan agreement when creditors lend?'); await p.waitForSelector('[role=dialog], dialog[open]'); A.equal(await p.evaluate(() => App.S.add.draft.raw.Topic), 'Restructuring');
+  await p.click('.head [data-do=addtype]'); await p.keyboard.type('What is a covenant in a loan agreement when creditors lend?'); await p.waitForSelector('[role=dialog], dialog[open]'); A.equal(await p.evaluate(() => App.S.add.draft.raw.Topic), 'Restructuring');
   await p.keyboard.press('Control+Enter'); await p.waitForSelector('.done'); A.ok(await saved('question', 'What is a covenant in a loan agreement when creditors lend?')); await p.click('#addagain'); await p.waitForSelector('.draft');
 });
 flow('rows from a sheet: saves the good ones, keeps the one to fix, which is then fixed', 'home', async (p, { saved, toast }) => {
@@ -67,7 +83,7 @@ flow('open a row beside the list, move with the keyboard, close', 'programs', as
   await p.click('td.title a >> nth=1'); A.equal(await p.evaluate(() => document.querySelector('#peek h2') === document.activeElement), true); const one = await p.textContent('#peek h2'); await p.keyboard.press('j'); await p.waitForTimeout(80); A.notEqual(await p.textContent('#peek h2'), one); await p.keyboard.press('Escape'); A.equal(await p.isVisible('#peek'), false);
 });
 flow('filter, save as a view, find it again after a reload', 'programs', async p => {
-  await p.click('#f-region'); await p.click('.pop label:has-text("UK")'); await p.keyboard.press('Escape'); const n = await p.locator('tbody tr').count(); A.ok(n > 0 && n < 25); await p.click('#saveview'); await p.keyboard.type('London season'); await p.keyboard.press('Enter'); await p.waitForSelector('.tabs button:has-text("London season")'); await p.reload(); await p.waitForSelector('.tabs button:has-text("London season")'); A.equal(await p.locator('tbody tr').count(), n);
+  await p.click('#f-firm-type'); await p.click('.pop label:has-text("Bulge bracket")'); await p.keyboard.press('Escape'); const n = await p.locator('tbody tr:not(.grouphead, .more)').count(); A.ok(n > 0 && n < 25); await p.click('#saveview'); await p.keyboard.type('London season'); await p.keyboard.press('Enter'); await p.waitForSelector('.tabs button:has-text("London season")'); await p.reload(); await p.waitForSelector('.tabs button:has-text("London season")'); A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), n);
 });
 flow('several rows at once, and back', 'programs', async (p, { data, toast, undo }) => {
   const s = async () => (await data()).records.filter(r => r.values.Status === 'Closed' && r.type === 'program').length, was = await s(); await p.click('tbody .tick label >> nth=0'); await p.click('tbody .tick label >> nth=1'); await p.selectOption('#bulkv', 'Closed'); await p.click('.bulk .btn.main'); await toast('saved'); A.equal(await s(), was + 2); await undo(); await toast('Undone'); A.equal(await s(), was);
@@ -76,7 +92,7 @@ flow('a card dragged on the board opens the change', 'programs', async (p, { dat
   await p.click('[data-to=board]'); await p.dragAndDrop('.col[data-drop=Expected] .card >> nth=0', '.col[data-drop=Opened]', { targetPosition: { x: 100, y: 20 } }); await p.waitForTimeout(400); const open = await p.evaluate(() => App.S.edit && [App.S.edit.open[0], App.S.edit.raw.Status]), n = (await data()).activity[0]; A.ok(open ? open.join() === 'Status,Opened' : n.field === 'Status' && n.value === 'Opened', JSON.stringify([open, n]));
 });
 flow('columns can be chosen, sorted, and rows starred', 'firms', async p => {
-  await p.click('#cols'); await p.click('.pop label:has-text("Office rule")'); await p.keyboard.press('Escape'); await p.waitForSelector('th:has-text("Office rule")'); await p.click('th button:has-text("HQ")'); A.equal(await p.getAttribute('th:has-text("HQ")', 'aria-sort'), 'ascending'); await p.click('tbody .star >> nth=0'); await p.click('[data-do=starred]'); A.equal(await p.locator('tbody tr').count(), 1);
+  await p.click('#cols'); await p.click('.pop label:has-text("Office rule")'); await p.keyboard.press('Escape'); await p.waitForSelector('th:has-text("Office rule")'); await p.click('th button:has-text("HQ")'); A.equal(await p.getAttribute('th:has-text("HQ")', 'aria-sort'), 'ascending'); await p.click('tbody .star >> nth=0'); await p.click('[data-do=starred]'); A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), 1);
 });
 flow('practice: answer, look, next', 'questions', async p => { await p.click('[data-to=cards]'); const q = await p.textContent('#practiceq'); await p.click('[data-do=reveal]'); await p.waitForSelector('.answer'); await p.click('[data-do=turn][data-by="1"]'); A.notEqual(await p.textContent('#practiceq'), q); A.equal(await p.$('.answer'), null) });
 
@@ -88,7 +104,7 @@ flow('a find with no page can be given one before it is saved', 'updates', async
   const li = p.locator('.decide:has-text("Carrow Investment Group")'); A.equal(await li.locator('[data-do=yes]').getAttribute('aria-disabled'), 'false'); await li.locator('input').fill('https://carrow.example/investment'); await li.locator('button:has-text("Add link")').click(); await li.locator('[data-do=yes]').click(); await toast('Saved'); A.equal((await data()).records.find(r => r.values.Club === 'Carrow Investment Group').values['Takes new members'], 'Fall');
 });
 flow('a new program found on its own is added, or left out for good', 'updates', async (p, { data, saved, toast }) => { await p.click('.decide:has-text("2028 Energy Summer Analyst") [data-do=no]'); await toast('Left out'); A.equal(await saved('program', '2028 Energy Summer Analyst'), undefined); A.ok(!(await data()).queue.some(q => q.state === 'open' && q.kind === 'new')) });
-flow('checking the job boards shows what just opened', 'home', async (p, { toast }) => { await p.click('[data-do=check]'); await toast('Just opened: Pell River Capital'); await p.waitForSelector('.stack :text("Pell River Capital")') });
+flow('checking the job boards shows what just opened', 'home', async (p, { toast }) => { await p.click('[data-do=check]'); await toast('Just opened: Pell River Capital'); await p.waitForSelector('.part :text("Pell River Capital")') });
 flow('fill in blanks: answer one, skip one', 'blanks', async (p, { data }) => {
   await p.click('.tabs button:has-text("Clubs")'); const n = +(await p.textContent('.tabs [aria-pressed=true] .count')), acts = (await data()).activity.length, q = await p.textContent('.question h2') + await p.textContent('.question'); await p.click('.question button:has-text("Skip")'); A.notEqual(await p.textContent('.question h2') + await p.textContent('.question'), q);
   const b = p.locator('.answers .btn').first(); if (await b.count()) { await b.click(); await p.waitForTimeout(300); A.ok((await data()).activity.length === acts + 1 || (await data()).queue.length > 6, 'saved or sent') } A.ok(n > 1);
@@ -100,14 +116,14 @@ flow('a new field shows up in the form, the list and the record', 'fields', asyn
 });
 flow('search finds a record and opens it', 'home', async p => { await p.keyboard.press('Control+k'); await p.keyboard.type('quayside'); await p.waitForSelector('.finder li'); await p.keyboard.press('Enter'); await p.waitForTimeout(150); A.match(await p.textContent('body'), /Quayside Markets/); A.equal(await p.evaluate(() => App.S.peek || App.S.at.arg), 'FRM-011') });
 flow('Ask answers from saved records, follows up, remembers and forgets', 'home', async p => {
-  await p.fill('#homeask', 'What closes in the next 14 days?'); await p.keyboard.press('Enter'); await p.waitForSelector('.them .rows li'); await p.waitForSelector('[data-do=askstop]', { state: 'detached' }); A.match(p.url(), /#ask-/); const n = await p.locator('.them .rows li').count(); A.equal(n, 4); // it remembers that this person works on US programs
-  await p.fill('#askbox', 'Remember that I only want UK programs'); await p.keyboard.press('Enter'); await p.waitForSelector('.memories :text("UK")'); await p.click('.memories li:has-text("UK") button'); await p.waitForTimeout(200); A.equal(await p.locator('.memories li:has-text("UK")').count(), 0); await p.click('.col-threads a:has-text("New")'); await p.waitForSelector('.hello'); await p.click('.threads a'); await p.waitForSelector('.messages');
+  await p.click('.quick [data-do=ask]'); await p.waitForSelector('.them .mini-table tbody tr'); await p.waitForSelector('[data-do=askstop]', { state: 'detached' }); A.match(p.url(), /#ask-/); const n = await p.locator('.them .mini-table tbody tr').count(); A.equal(n, 4); // it remembers that this person works on US programs
+  await p.fill('#askbox', 'Remember that I only want UK programs'); await p.keyboard.press('Enter'); await p.waitForSelector('.memories :text("UK")'); await p.click('.memories li:has-text("UK") button'); await p.waitForTimeout(200); A.equal(await p.locator('.memories li:has-text("UK")').count(), 0); await p.click('#main .head [href="#ask"], #main .head :text("New")'); await p.waitForSelector('.hello'); await p.click('.threads a'); await p.waitForSelector('.messages');
 });
-flow('Ask about one record', 'PRG-0004', async p => { await p.click('[data-do=askabout]'); await p.waitForSelector('.about'); await p.fill('#askbox', 'When does it close?'); await p.keyboard.press('Enter'); await p.waitForSelector('.them .said') });
+flow('Ask about one record', 'PRG-0004', async p => { await p.click('.head [data-do=chat]'); await p.waitForSelector('.about'); await p.fill('#chatbox', 'When does it close?'); await p.keyboard.press('Enter'); await p.waitForSelector('.them .said') });
 flow('text in a record can never become part of the page', 'home', async (p, { saved }) => { await p.keyboard.press('n'); await p.click('[data-do=blankform][data-type=question]'); await p.keyboard.type('<img src=x onerror=window.bad=1> what is it?'); await p.click('[data-do=saveadd]'); await p.waitForSelector('.done'); A.equal(await p.evaluate(() => window.bad), undefined); A.equal(await p.locator('.done img').count(), 0) });
 
 /* Every screen at every size: nothing runs off the side, every control has a name and room to press */
-const SCREENS = ['home', 'programs', 'firms', 'questions', 'PRG-0001', 'QUE-0001', 'updates', 'blanks', 'fields', 'ask'];
+const SCREENS = ['home', 'programs', 'firms', 'universities', 'events', 'questions', 'PRG-0001', 'FRM-003', 'QUE-0001', 'shortlist', 'evidence', 'updates', 'blanks', 'fields', 'ask'];
 /* Every piece of text against what is behind it: 4.5 to 1, or 3 to 1 when it is large. */
 const contrast = s => {
   const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), rgba = x => { c.clearRect(0, 0, 1, 1); c.fillStyle = x; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255] }, lum = v => { const [r, g, b] = v.map(x => (x /= 255) <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b }, bad = [];
@@ -135,21 +151,21 @@ for (const [w, h, dark] of [[320, 640], [390, 844, true], [720, 450], [768, 1024
   }
   A.deepEqual([...new Set(out)], []);
 }, { w, h, dark });
-for (const [w, h] of [[1440, 900], [1280, 720], [1920, 1080], [1100, 800]]) flow(`Home ends at the end of a section at ${w} by ${h}`, 'home', async p => { const b = await p.evaluate(() => [document.querySelector('.first').getBoundingClientRect().bottom, ...[...document.querySelectorAll('.first li')].filter(e => !e.hidden).map(e => e.getBoundingClientRect().bottom - e.closest('.tile').getBoundingClientRect().bottom)]); A.ok(b[0] <= h && b[0] > h - 60, String(b[0])); A.ok(b.slice(1).every(x => x < 0), b.join()) }, { w, h });
+for (const [w, h] of [[1440, 900], [1280, 720], [1920, 1080], [1100, 800]]) flow(`Home ends at the end of a section at ${w} by ${h}`, 'home', async p => { const [end, pane] = await p.evaluate(() => [document.querySelector('.home .also').getBoundingClientRect().top, App.pane().getBoundingClientRect().bottom]); A.ok(end >= pane - 2 && end < pane + 60, `${end} for ${pane}`) }, { w, h });
 /* What the updater can hand over: many openings on one day, and a deadline that passed since */
 const program = (n, v) => ({ id: 'PRG-9' + String(n).padStart(3, '0'), type: 'program', values: { Firm: 'Pell River Capital', 'Program name': `2028 Analyst ${n}`, Cycle: 'Summer 2028', Region: 'US', Status: 'Opened', 'Application link': `https://pellriver.example/jobs/9${n}`, ...v } });
 flow('twelve openings on one day are one line in the calendar, which opens the twelve', 'home', async (p) => {
   await p.evaluate(l => { const day = Kit.today(); App.take({ ...App.D, records: [...App.D.records, ...l.map(r => ({ ...r, values: { ...r.values, 'Opened on': day } }))] }); App.openList('program', { look: 'calendar' }) }, Array.from({ length: 12 }, (_, i) => program(i, {})));
-  const one = p.locator('.cal a', { hasText: 'Pell River Capital' }).filter({ hasText: '12 opened' }); A.equal(await one.count(), 1); await one.click(); await p.waitForSelector('table.grid'); A.equal(await p.locator('table.grid tbody tr').count(), 12); A.match(await p.textContent('.filters'), /Pell River Capital/);
+  const one = p.locator('.cal a', { hasText: 'Pell River Capital' }).filter({ hasText: '12 opened' }); A.equal(await one.count(), 1); await one.click(); await p.waitForSelector('table.grid'); A.equal(await p.locator('table.grid tbody tr:not(.grouphead, .more)').count(), 12); A.match(await p.textContent('.filters'), /Pell River Capital/);
 });
 flow('a program past its deadline is closed on every screen', 'home', async (p) => {
   const n = () => p.evaluate(() => Query.run(App.D.records, { type: 'program', where: { Status: ['Opened'] } }).length), was = await n();
   await p.evaluate(l => { App.take({ ...App.D, records: [...App.D.records, { ...l[0], values: { ...l[0].values, Deadline: Kit.plus(Kit.today(), -1) } }, { ...l[1], values: { ...l[1].values, Deadline: Kit.today() } }] }); App.render() }, [program(1, {}), program(2, {})]);
-  A.equal(await n(), was + 1); await p.evaluate(() => App.go('PRG-9001')); await p.waitForSelector('text=Its deadline has passed'); A.match(await p.textContent('.top'), /Closed/); A.match(await p.textContent('.top'), /Open the posting/); A.doesNotMatch(await p.textContent('.top'), /Open the application/);
+  A.equal(await n(), was + 1); await p.evaluate(() => App.go('PRG-9001')); await p.waitForSelector('text=Its deadline has passed'); A.match(await p.textContent('#main'), /Closed/); A.match(await p.textContent('#main'), /Open the posting/); A.doesNotMatch(await p.textContent('#main'), /Open the application/);
   await p.evaluate(() => App.go('PRG-9002')); await p.waitForSelector('text=Open the application');
 });
 flow('no deadline given, or a posting nobody has read', 'home', async (p) => {
-  await p.evaluate(l => { App.D.records.filter(r => r.type === 'program').forEach(r => { r.values.Status = 'Closed' }); const read = x => ({ postings: [{ link: 'https://pellriver.example/jobs/1', due: '', ...x }] }); App.take({ ...App.D, openings: [], records: [...App.D.records, { ...l[0], ...read({ read: '2026-12-23' }) }, { ...l[1], values: { ...l[1].values, Firm: 'Stonevale Bank' }, ...read({}) }] }); App.render() }, [program(1, {}), program(2, {})]);
+  await p.evaluate(l => { App.D.records.filter(r => r.type === 'program').forEach(r => { r.values.Status = 'Closed' }); const read = x => ({ postings: [{ link: 'https://pellriver.example/jobs/1', due: '', ...x }] }); App.take({ ...App.D, openings: [], records: [...App.D.records, { ...l[0], ...read({ read: '2026-12-23' }) }, { ...l[1], values: { ...l[1].values, Firm: 'Stonevale Bank' }, ...read({}) }] }); App.openList('program', { look: 'timeline' }); App.render() }, [program(1, {}), program(2, {})]);
   const row = f => p.locator('.lanes li', { hasText: f }).textContent(); A.match(await row('Pell River Capital'), /No deadline given/); A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/);
 });
 });
