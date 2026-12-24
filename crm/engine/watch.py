@@ -122,7 +122,7 @@ def read(src, seen, sites, at):
                 day, words, sure = boards.deadline(more['text'], today)
                 due = min(filter(None, [more.get('due') or due, sure and day]), default='')  # when a page gives two, the earlier is safe
                 page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']),
-                            facts=facts.facts(r['role'], more['text'], more.get('form') or ()))
+                            facts=facts.facts(r['role'], more['text'], more.get('form') or (), boards.where(place, r['role'])[1]))
                 looked[r['url']] = done
             except (boards.Blocked, boards.HTTPError) as e:  # the site has had enough: the rest are asked for on a later run
                 shut = True
@@ -231,6 +231,11 @@ class Book:
 
     def settle(self, r):
         """A program's own values, worked out from its postings."""
+        for x in (*r['postings'], r['values']):  # a firm that uses one posting again and again: its first day is from another season
+            name = 'Opened on' if x is r['values'] else 'opened'
+            if x.get(name) and x[name] < boards.first_day(r['values']['Cycle']):
+                x[name] = ''
+        r['values'] = {k: v for k, v in r['values'].items() if v}
         up = [p for p in r['postings'] if not p.get('closed') and not (p['due'] and p['due'] < self.today)]
         best = min(up, key=lambda p: (p['due'] or '9999', p['link'])) if up else None
         last = max(r['postings'], key=lambda p: (p.get('closed', ''), p['due']))

@@ -192,17 +192,19 @@ test("last season's opening, and the order inside a firm type", () => {
     last(next, old('2027 Summer Analyst, M&A', '2026-01-10'), old('2027 Summer Analyst, Tech', '2026-01-05')).day,
     '2026-01-10',
   )
-  A.equal(last(next, old('Summer intern', '2026-01-07')).from.id, 'Summer intern')
+  const track = { Track: 'Private equity' }
+  A.equal(last(p('Analyst', track), old('Summer intern', '2026-01-07', track)).from.id, 'Summer intern')
+  A.equal(last(p('Analyst', track), old('Quant intern', '2026-01-07')).day, '', 'another program of the firm')
   A.equal(
-    last(next, old('One', '2026-01-07'), old('Two', '2026-01-08')).day,
+    last(p('Analyst', track), old('One', '2026-01-07', track), old('Two', '2026-01-08', track)).day,
     '',
     'two that fit are not guessed between',
   )
   A.equal(last(next, old('One', '2026-01-07', { Region: 'UK' }), old('Two', '2026-01-08', { Firm: 'Ash' })).day, '')
   A.equal(last(p('x', { 'Opened last year': '2025-12-01' }), old('x', '2026-01-07')).day, '2025-12-01')
   const open = p('2028 Summer Analyst, M&A', { Status: 'Opened', 'Opened on': '2026-12-02' })
-  A.equal(last(open, old('One', '2026-11-23')).day, '', 'two seasons that opened in one autumn')
-  A.equal(last(open, old('One', '2026-01-07')).day, '2026-01-07')
+  A.equal(last(open, old('2027 Summer Analyst, M&A', '2026-11-23')).day, '', 'two seasons that opened in one autumn')
+  A.equal(last(open, old('2027 Summer Analyst, M&A', '2026-01-07')).day, '2026-01-07')
   const l = [
     p('closed', { Status: 'Closed', 'Opened on': '2026-11-01' }),
     p('someday'),

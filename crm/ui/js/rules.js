@@ -383,7 +383,7 @@ const Rules = ((schema) => {
   }
 
   /* The day last season's program opened: {day, from}. The record says it, or the same firm's program of the season before does
-     (from), when its name differs by the year alone or it is the only one of that kind. Else {day: ''}. */
+     (from), when its name differs by the year alone or it is the only one on the same track. Else {day: ''}. */
   function lastOpened(r, records) {
     const v = r.values,
       said = v['Opened last year'],
@@ -401,7 +401,7 @@ const Rules = ((schema) => {
         !(v.Status === 'Opened' && v['Opened on'] && days(v['Opened on'], x.values['Opened on']) < 180),
     )
     const named = same.filter((x) => noYear(x.values['Program name']) === noYear(v['Program name'])),
-      one = named.length ? named : same
+      one = named.length ? named : same.filter((x) => v.Track && x.values.Track === v.Track)
     return one.length === 1 ? { day: one[0].values['Opened on'], from: one[0] } : { day: '' }
   }
   /* The order inside one firm type, for sort(): open programs, the newest opening first; then those not open yet, by the day

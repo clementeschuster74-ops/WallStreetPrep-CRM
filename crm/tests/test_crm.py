@@ -153,6 +153,15 @@ class Watching(Base):
         self.assertEqual(self.programs()[0]['values']['Opened on'], '2027-01-01')
         self.assertEqual((self.programs()[0]['values']['Status'], self.store.view()['drops'][0]['what']), ('Opened', 'opened'))
 
+    def test_a_posting_used_again_and_again_does_not_give_its_first_day(self):
+        self.run_(T.format(1, 0), a=[row(1, opened='2024-08-15'), row(2, 'Other 2028 Summer Analyst', opened='2026-09-25')])
+        self.assertEqual([p['values'].get('Opened on') for p in self.programs()], [None, '2026-09-25'])
+        state = load(self.data, PUBLIC)
+        next(r for r in state['records'] if r['type'] == 'program')['values']['Opened on'] = '2024-08-15'  # saved before this rule
+        save(self.data, PUBLIC, state)
+        self.run_(T.format(1, 6), a=[row(1, opened='2024-08-15'), row(2, 'Other 2028 Summer Analyst', opened='2026-09-25')])
+        self.assertNotIn('Opened on', self.programs()[0]['values'])
+
     def test_a_new_season_is_one_new_choice(self):
         with own_schema():
             title = '2030 Investment Banking Summer Analyst'

@@ -1,12 +1,14 @@
 """What a posting says about itself: visa, rolling review, cover letter, tests, class year, GPA and pay.
 
-facts(title, text, form) gives {field: (value, the posting's own words)}. A field is there only when the posting
+facts(title, text, form, place) gives {field: (value, the posting's own words)}. A field is there only when the posting
 states it. When it says two things, or something these rules cannot read, the field is left out: blank means "the
 posting does not say", never "no". To teach it a new wording, add it here and to test_facts.py.
 """
 import re
 
-EDITION = 1  # one higher when the rules change: every posting is then read again at its board's next turn
+import boards
+
+EDITION = 2  # one higher when the rules change: every posting is then read again at its board's next turn
 FIELDS = ('Review type', 'Visa sponsorship', 'Graduating class', 'Year of study', 'Minimum GPA', 'Pay', 'Deadline time', 'Cover letter', 'Transcript', 'Written questions', 'Online test', 'Test provider', 'Track', 'Eligibility focus')
 I = re.I
 MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?'
@@ -144,21 +146,45 @@ def gpa(text):
 
 AMOUNT = r'[$£]\s?\d[\d,]*(?:\.\d+)?(?![\d,.]*\s*(?:billion|million|trillion|bn|[bmk]\b))'
 PAY = re.compile(rf'(?P<a>{AMOUNT})(?:\s*(?:/ ?(?:hr|hour)|USD)?\s*(?:-|–|—|to|and)\s*(?P<b>[$£]?\s?\d[\d,]*(?:\.\d+)?))?', I)
-PAID = re.compile(r'\b(?:salary|pay|paid|compensation|hourly|wage|annuali[sz]ed|pro-?rated|per (?:hour|year|month|week|annum))\b|/ ?(?:hr|hour)\b', I)
+PAID = re.compile(r'\b(?:salary|pay|paid|compensation|hourly|wage|annuali[sz]ed|pro-?rated|per (?:hour|year|month|week|annum)|weekly|monthly)\b|/ ?(?:hr|hour)\b', I)
 NOT_PAY = re.compile(r'\b(?:sign[- ]?on|signing|stipend|housing|relocat\w*|tuition|401|insurance|prize|win|aum|assets|transactions?|revenue|deals?)\b', I)
 
 
-def pay(text):
+STATES = dict(zip(boards.CODES.split('|'), boards._words('STATES').split('|')))
+BY_PLACE = re.compile(r'(?P<label>[A-Z][^$£:]{1,60}):\s*(?=[$£]\s?\d)')
+A_PLACE = re.compile(rf'\b(?:{boards.CODES}|NYC|{"|".join(STATES.values())})\b')
+
+
+def is_for(label, place):
+    """Whether "Virginia Range" or "NY (New York)" is for one of "Richmond, VA; New York, NY"."""
+    capital = re.search(r'\bD\.?C\b|District of Columbia', label)
+    for one_place in place.split('; '):
+        city, _, code = one_place.rpartition(', ')
+        if code == 'DC' or capital:
+            if code == 'DC' and capital:
+                return True
+        elif code in STATES and re.search(rf'\b(?:{re.escape(city)}|(?<!West ){STATES[code]}|{code}{"|NYC" if code == "NY" else ""})\b', label):
+            return True
+    return False
+
+
+def pay(text, place=''):
+    lines = [(m['label'], s) for s in sentences(text) if (m := BY_PLACE.match(s)) and A_PLACE.search(m['label']) and PAY.search(s)]
+    if lines:  # one amount for each place: the program's own, or none
+        told = [amount(s, PAY.search(s)) for label, s in lines if not place or is_for(label, place)]
+        return told[0] if len({value for value, _ in told}) == 1 else None
     for s in sentences(text):
-        alone = re.fullmatch(rf'{PAY.pattern}(?: ?USD| ?GBP)?', s, I)
-        m = alone or PAID.search(s) and not NOT_PAY.search(s) and PAY.search(s)
-        if not m:
-            continue
-        number = lambda x: float(re.sub(r'[^\d.]', '', x).rstrip('.'))
-        low, high, mark = number(m['a']), number(m['b']) if m['b'] else 0, m['a'][0]
-        per = 'an hour' if re.search(r'hour|/ ?hr\b', s, I) or low < 200 else 'a month' if re.search(r'\bmonth', s, I) and low < 40_000 else 'a week' if re.search(r'per week|weekly', s, I) else 'a year' if low >= 60_000 or re.search(r'salary|annual|per year', s, I) and low >= 20_000 else 'in all'
-        show = lambda n: mark + (f'{n:,.0f}' if n == int(n) else f'{n:,.2f}')
-        return (f'{show(low)} to {show(high)}' if high > low else show(low)) + f' {per}', said(s)
+        m = re.fullmatch(rf'{PAY.pattern}(?: ?USD| ?GBP)?', s, I) or PAID.search(s) and not NOT_PAY.search(s) and PAY.search(s)
+        if m:
+            return amount(s, m)
+
+
+def amount(s, m):
+    number = lambda x: float(re.sub(r'[^\d.]', '', x).rstrip('.'))
+    low, high, mark = number(m['a']), number(m['b']) if m['b'] else 0, m['a'][0]
+    per = 'an hour' if re.search(r'hour|/ ?hr\b', s, I) or low < 200 else 'a month' if re.search(r'\bmonth', s, I) and low < 40_000 else 'a week' if re.search(r'per week|weekl ?y', s, I) else 'a year' if low >= 60_000 or re.search(r'salary|annual|per year', s, I) and low >= 20_000 else 'in all'
+    show = lambda n: mark + (f'{n:,.0f}' if n == int(n) else f'{n:,.2f}')
+    return (f'{show(low)} to {show(high)}' if high > low else show(low)) + f' {per}', said(s)
 
 
 def closing_time(text):
@@ -178,11 +204,11 @@ def by_title(title, choices):
     return next(((name, title) for name, p in choices if re.search(p, title, I)), None)
 
 
-def facts(title, text, form=()):
+def facts(title, text, form=(), place=''):
     form = [x for x in form if x[0]]
     cover, script = asked_for(text, r'cover letters?'), asked_for(text, r'transcripts?')
     out = {
-        'Review type': review(text), 'Visa sponsorship': visa(text), 'Graduating class': graduates(title, text), 'Year of study': year_of_study(title, text), 'Minimum GPA': gpa(text), 'Pay': pay(text), 'Deadline time': closing_time(text),
+        'Review type': review(text), 'Visa sponsorship': visa(text), 'Graduating class': graduates(title, text), 'Year of study': year_of_study(title, text), 'Minimum GPA': gpa(text), 'Pay': pay(text, place), 'Deadline time': closing_time(text),
         'Cover letter': cover or (on_form(form, r'cover letter') if form else None), 'Transcript': script or (on_form(form, r'transcript') if form else None), 'Written questions': writing(form) if form else None,
         'Track': by_title(title, TRACKS), 'Eligibility focus': by_title(title, FOCUS.items()), **tests(text),
     }

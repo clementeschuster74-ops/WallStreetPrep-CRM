@@ -343,6 +343,12 @@ def nearly(title):
     return (f'Summer {year}', 'Summer analyst') if summer and year in years('Summer') else (f'Full-time {year}', 'Full-time analyst') if not summer and year in years('Full-time') else None
 
 
+def first_day(cycle):
+    """No program for this season opens before this day. The earliest seen opened 21 months before June of its year."""
+    year = re.search(r'20\d\d', cycle)
+    return f'{int(year[0]) - 2}-06-01' if year else ''
+
+
 def program(title, bank=True):
     """(cycle, program type) or None. A year is never guessed."""
     said = set(re.findall(r'\b20\d\d\b', CLASS_OF.sub('', title)))

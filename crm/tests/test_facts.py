@@ -41,6 +41,17 @@ class Facts(unittest.TestCase):
         self.check('Minimum GPA', [('A minimum cumulative GPA of 3.5', '3.5'), ('Strong record (3.5+ GPA on a 4.0 scale)', '3.5'), ('Cumulative GPA of 3.50 or above preferred', '3.5 preferred'), ('Strong record (min 3.7 GPA), preferably in finance', '3.7'), ('Please put your GPA on your resume', ''), ('GPA on a 4.0 scale', '')])
         self.check('Year of study', [('A program for rising seniors.', 'Penultimate year'), ('For penultimate or final year students.', ''), ('Work with junior and senior bankers.', '')])
 
+    def test_pay_for_each_place(self):
+        bank = 'NC (Charlotte): $2,115.00 Weekly\nDC (Washington): $2,115.00 Weekl y\nPay Range\n$90,000.00 - $150,000.00'
+        states = 'California Range: $40.00/hr - $45.00/hr\nNYC/Long Island/Westchester Range: $36.00/hr - $40.00/hr\nVirginia Range: $28.00/hr - $32.00/hr\nWashington Range: $35.00/hr - $41.00/hr\nWashington DC Range: $34.00/hr - $38.00/hr'
+        for text, place, want in (
+            (bank, 'New York, NY; Charlotte, NC', '$2,115 a week'), (bank, '', '$2,115 a week'), (bank, 'Washington, DC', '$2,115 a week'),
+            (states, 'Richmond, VA', '$28 to $32 an hour'), (states, 'New York, NY', '$36 to $40 an hour'), (states, 'Washington, DC', '$34 to $38 an hour'), (states, 'Seattle, WA', '$35 to $41 an hour'),
+            (states, 'Houston, TX', ''), (states, 'Charleston, WV', ''), (states, '', ''), (states, 'Richmond, VA; San Francisco, CA', ''),
+        ):
+            with self.subTest(place, text=text[:9]):
+                self.assertEqual(facts('2028 Summer Analyst', text, (), place).get('Pay', ('',))[0], want)
+
     def test_pay(self):
         self.check('Pay', [
             ('The annual base salary is $90,000 (USD), prorated for the summer.', '$90,000 a year'),
