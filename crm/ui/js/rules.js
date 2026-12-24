@@ -140,8 +140,41 @@ const Rules = (schema => {
       const d = values['Website domain'] && records.find(r => r.type === type && r.values['Website domain'] === values['Website domain']);
       if (d) return { record: d, sure: true, why: 'It has the same website.' };
     }
-    const near = own.filter(r => type !== 'program' || r.values.Cycle === values.Cycle).map(r => [alike(titleOf(r), values[t.title]), r]).sort((a, b) => b[0] - a[0])[0];
+    const near = own.filter(r => t.same.every(n => n === t.title || fold(r.values[n]) === fold(values[n]))).map(r => [alike(titleOf(r), values[t.title]), r]).sort((a, b) => b[0] - a[0])[0];
     return near && near[0] >= (type === 'question' ? 0.7 : 0.6) ? { record: near[1], sure: false, why: type === 'question' ? 'The wording is close.' : 'The names are close.' } : null;
+  }
+
+  /* Columns nobody types: worked out from the records that point here, so they can never disagree with them. schema.json
+     lists them under "worked". Gives {text: to show, value: to filter by, sort}; all three are '' when nothing is known. */
+  const worksOut = (type, name) => T[type]?.worked?.find(w => w.name === name);
+  const pointing = new WeakMap(); // the records array: {type: {title: [records]}}, made once for each load
+  function kin(r, from, records) {
+    if (!pointing.has(records)) pointing.set(records, {});
+    const all = pointing.get(records), f = T[from].fields.find(f => f.kind === 'ref' && f.to === r.type)?.name;
+    if (!all[from]) { all[from] = new Map(); for (const x of records) if (x.type === from) { const k = x.values[f]; all[from].has(k) ? all[from].get(k).push(x) : all[from].set(k, [x]) } }
+    return all[from].get(titleOf(r)) || [];
+  }
+  const brief = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const PART = { early: '05', mid: '15', late: '25' };
+  function roughly(text) { // "early Jan 2027" sorts between the days around it
+    const m = /(?:(early|mid|late)[- ]*)?([a-z]{3,9})\.? (\d{4})/i.exec(text || ''), month = m ? MONTHS.findIndex(x => x.startsWith(m[2].toLowerCase())) + 1 : 0;
+    return month ? `${m[3]}-${pad(month)}-${PART[m[1]?.toLowerCase()] || '15'}` : '9999';
+  }
+  function worked(r, name, records, today = new Date().toLocaleDateString('en-CA')) {
+    const w = worksOut(r.type, name), none = { text: '', value: '', sort: '' }, say = (text, value, sort = value) => ({ text, value, sort });
+    if (!w) return none;
+    if (w.show === 'field') { const p = refRecord(fieldOf(r.type, w.through), r.values[w.through], records), v = p?.values[name] || ''; return say(v, v) } // the same field of its firm or school
+    const its = kin(r, w.from, records).filter(x => Object.entries(w.where || {}).every(([f, v]) => v.includes(x.values[f] || '')));
+    if (w.show === 'count') return say(String(its.length), String(its.length), String(its.length).padStart(6, '0'));
+    if (w.show === 'next') { const day = its.filter(x => !['Closed', 'Cancelled'].includes(x.values.Status)).map(x => x.values[w.field]).filter(d => d >= today).sort()[0]; return day ? say(brief(day), day) : none }
+    /* An opening. The summer analyst program speaks for the season when there is one. */
+    const main = its.filter(x => (x.values['Program type'] || 'Summer analyst') === 'Summer analyst'), all = main.length ? main : its, are = (...s) => all.filter(x => s.includes(x.values.Status)), first = (l, f) => l.map(x => x.values[f]).filter(Boolean).sort()[0];
+    const past = x => x.values.Deadline && x.values.Deadline < today, open = are('Opened').filter(x => !past(x)), shut = [...are('Closed'), ...are('Opened').filter(past)];
+    if (open.length) { const on = first(open, 'Opened on'), due = first(open, 'Deadline'); return say((on ? 'Opened ' + brief(on) : 'Open') + (due ? ', closes ' + brief(due) : ''), 'Opened', '1' + (on || '9999')) }
+    const waits = are('Expected')[0] ? are('Expected') : are('Estimated');
+    if (waits.length) { const word = waits[0].values.Status, on = first(waits, 'Opened on'), when = first(waits, 'Expected window'); return say(on ? `${word} ${brief(on)}` : when ? `${word}: ${when}` : word, word, '2' + (on || roughly(when))) }
+    if (shut.length) { const due = shut.map(x => x.values.Deadline).filter(Boolean).sort().at(-1); return say(due ? `Closed (deadline was ${brief(due)})` : 'Closed', 'Closed', '3' + (due || '')) }
+    return none;
   }
 
   function search(text, records, most = 6) {
@@ -474,5 +507,5 @@ const Rules = (schema => {
   /* A program is over once its deadline is past, whatever its status still says. */
   const over = (r, today) => r.type === 'program' && r.values.Status === 'Opened' && /^\d{4}-/.test(r.values.Deadline || '') && r.values.Deadline < today;
 
-  return { pageTitle, over, schema, T, fold, fieldOf, label, tidy, refValue, refRecord, needsSource, lacks, readQuestions, readMaterial, fileRow, readRows, shortName, check, person, readDate, readLink, linkKey, equal, host, say, days, titleOf, nameOf, twin, search, ownerOfLink, facts, read, judgeRow, items, cellKey, join, concerns, nextId, line, messages, pack, unpack, sound };
+  return { pageTitle, over, schema, T, fold, fieldOf, label, tidy, refValue, refRecord, needsSource, lacks, readQuestions, readMaterial, fileRow, readRows, shortName, check, person, readDate, readLink, linkKey, equal, host, say, days, titleOf, nameOf, twin, worksOut, worked, search, ownerOfLink, facts, read, judgeRow, items, cellKey, join, concerns, nextId, line, messages, pack, unpack, sound };
 })(SCHEMA);

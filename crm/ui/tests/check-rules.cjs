@@ -40,6 +40,26 @@ test('twins', () => {
   A.equal(R.twin('club', { School: 'Carrow College', Club: 'Hollis Finance Society' }, SAMPLE), null);
   A.ok(R.twin('firm', { Firm: 'HF', 'Website domain': 'harborfield.example' }, SAMPLE).sure);
 });
+test('columns worked out from the programs', () => {
+  const firm = { id: 'F', type: 'firm', values: { Firm: 'Pell' } }, p = (Status, more = {}) => ({ type: 'program', values: { Firm: 'Pell', Region: 'US', Cycle: 'Summer 2028', Status, ...more } });
+  const say = (name, ...l) => R.worked(firm, name, [firm, ...l], '2026-12-23').text, us = (...l) => say('US summer 2028', ...l);
+  A.equal(us(), ''); A.equal(us(p('Opened', { Region: 'UK' })), '');
+  A.equal(us(p('Opened', { 'Opened on': '2026-11-05' }), p('Closed')), 'Opened Nov 5, 2026');
+  A.equal(us(p('Opened', { 'Opened on': '2026-11-05', Deadline: '2027-01-15' })), 'Opened Nov 5, 2026, closes Jan 15, 2027');
+  A.equal(us(p('Opened', { Deadline: '2026-11-30' })), 'Closed (deadline was Nov 30, 2026)');
+  A.equal(us(p('Expected', { 'Expected window': 'early Jan 2027' })), 'Expected: early Jan 2027');
+  A.equal(us(p('Expected', { 'Expected window': 'early Jan 2027' }), p('Opened', { 'Program type': 'Sophomore program' })), 'Expected: early Jan 2027');
+  A.equal(say('Programs', p('Closed'), p('Opened')), '2'); A.equal(say('Programs'), '0');
+  A.equal(say('Next deadline', p('Opened', { Deadline: '2026-12-01' }), p('Closed', { Deadline: '2027-01-02' }), p('Opened', { Deadline: '2027-02-01' })), 'Feb 1, 2027');
+});
+test('schema: groups and worked columns name things that exist', () => {
+  for (const g of R.schema.groups) for (const t of g.types) A.ok(R.T[t], t);
+  for (const [k, t] of Object.entries(R.T)) { for (const w of t.worked || []) { A.ok(w.through ? R.fieldOf(R.fieldOf(k, w.through).to, w.name) : R.T[w.from].fields.some(f => f.to === k), w.name); A.ok(!R.fieldOf(k, w.name), w.name) } for (const c of [...t.columns, t.sort, t.group].filter(Boolean)) A.ok(R.fieldOf(k, c) || R.worksOut(k, c), k + ' ' + c) }
+});
+test('one search firm at one university twice is two records, unless the day is the same', () => {
+  const at = Date => ({ type: 'headhunter', values: { 'Search firm': 'Alder Search', School: 'Hollis University', Date } });
+  A.equal(R.twin('headhunter', at('2026-10-02').values, [at('2026-09-01')]), null); A.ok(R.twin('headhunter', at('2026-10-02').values, [at('2026-10-02')]).sure);
+});
 test('a form becomes one item for each changed cell', () => {
   const x = R.items({ type: 'club', record: 'CLB-0001', values: { 'Takes new members': 'Fall', Type: 'General finance' }, source: 'https://hollisfinance.example' }, SAMPLE, 'CS', 'now');
   A.equal(x.length, 1); A.equal(x[0].old, ''); A.equal(x[0].value, 'Fall');
@@ -76,7 +96,7 @@ test('a long list is cut into whole messages', async () => {
 });
 test('nothing but the known shape gets in', () => {
   A.ok(R.sound(change('CS', 'Fall')));
-  for (const bad of [{ source: 'javascript:x' }, { source: 'https://linkedin.com/x' }, { field: 'Notes' }, { field: 'School' }, { type: 'constructor' }, { kind: 'x' }, { value: 5 }, { id: '<b>' }, { by: 'x'.repeat(99) }]) A.ok(!R.sound(change('CS', 'Fall', bad)), JSON.stringify(bad));
+  for (const bad of [{ source: 'javascript:x' }, { source: 'https://linkedin.com/x' }, { field: 'Nothing' }, { field: 'School' }, { type: 'constructor' }, { kind: 'x' }, { value: 5 }, { id: '<b>' }, { by: 'x'.repeat(99) }]) A.ok(!R.sound(change('CS', 'Fall', bad)), JSON.stringify(bad));
 });
 test('a sentence that says no is not read as yes', () => {
   for (const t of ["Hollis Finance Society doesn't take new members in the fall", 'Hollis Finance Society does not take new members in the spring', 'The Harborfield restructuring program is not closed']) A.deepEqual(Object.keys(read(t).facts).filter(k => k !== 'Cycle'), [], t);

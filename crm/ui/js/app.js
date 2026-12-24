@@ -4,7 +4,7 @@ const App = (() => {
   const R = Rules, K = Kit, { html, icon, store } = K, $ = s => document.querySelector(s);
   /* D is what is saved. S is what you are doing. Only S changes while you type. */
   const D = { records: [], queue: [], activity: [], drops: [], sources: [], openings: [], checkedAt: '', loaded: false, trouble: '' };
-  const S = { at: { name: 'home', arg: '' }, me: store.get('me', ''), stars: store.get('stars', []), peek: '', chat: null, pop: '', edit: null, busy: '', dialog: '', menu: false, lists: store.get('lists', {}), saved: store.get('views', {}), seen: store.get('seen', '') };
+  const S = { at: { name: 'home', arg: '' }, me: store.get('me', ''), stars: store.get('stars', []), peek: '', chat: null, pop: '', edit: null, busy: '', dialog: '', menu: false, lists: store.get('lists', {}), saved: store.get('views', {}), seen: store.get('seen', ''), fold: store.get('fold', false), recent: store.get('recent', []) };
   const screens = {}, acts = {}, inputs = {}, submits = {}, drawn = [], offers = [];
   const screen = (name, draw, more = {}) => { screens[name] = { draw, ...more } };
   const on = o => Object.assign(acts, o), onInput = o => Object.assign(inputs, o), onSubmit = o => Object.assign(submits, o);
@@ -20,7 +20,7 @@ const App = (() => {
   /* ---- Loading and saving ---- */
   function take(data) {
     const before = D.loaded && new Set(D.activity.map(a => a.id));
-    Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], checkedAt: data.checkedAt || '', version: data.version || '', me: data.me || null, readOnly: !!data.readOnly, loaded: true, trouble: '' });
+    Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], logos: data.logos || null, checkedAt: data.checkedAt || '', version: data.version || '', me: data.me || null, readOnly: !!data.readOnly, loaded: true, trouble: '' });
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
     D.records = D.records.map(r => R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r);
     if (D.me) { S.me = D.me.by; Data.can.schema = may('rule') }
@@ -67,6 +67,7 @@ const App = (() => {
     if (was.name !== S.at.name || was.arg !== S.at.arg) { S.peek = ''; S.chat = null; pane().scrollTo(0, 0) }
     screens[S.at.name].enter?.(S.at.arg, was); render();
     if (was.name !== S.at.name || was.arg !== S.at.arg) $('#main h1')?.focus({ preventScroll: true });
+    if (S.at.name === 'record') { S.recent = [S.at.arg, ...S.recent.filter(x => x !== S.at.arg)].slice(0, 8); store.set('recent', S.recent) }
     S.after?.(); S.after = null;
   }
   const wide = () => innerWidth >= 1180;
@@ -95,14 +96,17 @@ const App = (() => {
   }
   const plain = (f, v) => !v ? '' : f?.kind === 'date' ? K.day(v) : f?.kind === 'ref' ? R.titleOf(R.refRecord(f, v, D.records) || { type: f.to, values: { [T[f.to].title]: v } }) : v;
   /* A small square with a record's first letters, so rows are found by shape and color as well as by name. */
-  const HUES = 6, hue = t => [...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES;
+  const HUES = 9, hue = t => [...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES;
+  /* A record's own picture when the server has one, its first letters when not. */
+  const logoOf = r => r && D.logos?.[r.id] ? html`<img class="mono" src="${D.logos[r.id]}" alt="">` : '';
   const mono = name => { const w = String(name || '').replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(x => x && !/^(and|of|the|co|university)$/i.test(x)); return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true">${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>` };
-  const tile = type => html`<i class="tile-icon t-${type}" aria-hidden="true">${icon(iconOf(type))}</i>`;
+  const tile = type => html`<i class="tile-icon t-${type}" aria-hidden="true">${icon((T[type] ? iconOf(type) : type))}</i>`;
   /* The mark in front of a record: its firm, school or own first letters, or its kind where there is no name to shorten. */
-  const mark = r => ['firm', 'school', 'club'].includes(r.type) ? mono(R.titleOf(r)) : r.type === 'program' ? mono(r.values.Firm) : tile(r.type);
-  const fieldIcon = f => icon(f.kind === 'ref' ? iconOf(f.to) : { list: 'tag', date: 'calendar', link: 'link', domain: 'link', long: 'lines', file: 'file', year: 'calendar' }[f.kind] || 'text');
+  const markOf = (type, name) => logoOf(D.logos && R.refRecord({ to: type }, name, D.records)) || mono(name);
+  const mark = r => ['firm', 'school', 'club'].includes(r.type) ? logoOf(r) || mono(R.titleOf(r)) : r.type === 'program' ? markOf('firm', r.values.Firm) : tile(r.type);
+  const fieldIcon = f => icon(f.kind === 'ref' ? iconOf(f.to) : { list: 'tag', date: 'calendar', link: 'link', domain: 'link', long: 'lines', file: 'file', year: 'calendar', count: 'case' }[f.kind] || 'text');
   /* The bar on top of every page: where you are on the left, what you can do on the right. The assistant is on all of them. */
-  const askBtn = () => Data.can.ask && S.at.name !== 'ask' ? html`<button class="btn" data-do="chat" aria-pressed="${!!S.chat}" aria-label="Ask the assistant">${icon('ask')}<span class="word">Ask</span></button>` : '';
+  const askBtn = () => Data.can.ask && S.at.name !== 'ask' ? html`<button class="btn askbtn" data-do="chat" aria-pressed="${!!S.chat}" aria-label="Ask the assistant">${icon('ask')}<span class="word">Ask</span></button>` : '';
   const head = ({ mark: m, crumb, title, h1 = true, after = '', acts = '' }) => html`<header class="head">${m || ''}${crumb ? html`<a class="crumb" href="#${crumb[0]}">${crumb[1]}</a><span class="slash" aria-hidden="true">/</span>` : ''}${h1 ? html`<h1 tabindex="-1">${title}</h1>` : html`<span class="here">${title}</span>`}${after}<div class="acts">${acts}${askBtn()}</div></header>`;
   const star = r => html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`;
   const under = r => [r.type === 'program' ? r.values.Firm : '', r.values.School && r.type !== 'school' ? r.values.School : '', r.type === 'program' ? r.values.Cycle : '', r.type === 'firm' ? r.values['Firm type'] : '', r.type === 'firm' ? r.values.HQ : '', r.type === 'school' ? r.values.City : '', r.type === 'question' || r.type === 'material' ? r.values.Topic : '', r.type === 'material' ? r.values.Kind : '', r.type === 'question' ? r.values.Firm : ''].filter(Boolean).join(', ');
@@ -134,15 +138,22 @@ const App = (() => {
   }
 
   /* ---- The frame ---- */
-  const LINKS = [['home', 'Home', 'home'], ['ask', 'Ask', 'ask'], ['updates', 'Updates', 'updates']];
   const here = where => { const a = S.at, r = a.name === 'record' && rec(a.arg); return (a.name === where || a.name === 'list' && T[a.arg].many === where || r && T[r.type].many === where) ? 'page' : false };
   const badge = n => n ? html`<i class="badge">${n}<span class="sr"> waiting</span></i>` : '';
   const account = () => D.me ? html`${may('rule') ? html`<a href="#people" aria-current="${here('people')}">${icon('people')}<span>People</span></a>` : ''}<a href="/sign-in" role="button" data-do="signout">${icon('leave')}<span>Sign out ${D.me.by}</span></a>` : '';
-  const kept = () => { const l = S.stars.map(rec).filter(Boolean).slice(0, 6), v = Object.entries(S.saved).flatMap(([k, l]) => T[k] ? l.filter(v => v.pin !== false).map(v => [k, v.name]) : []).slice(0, 8); return l.length + v.length ? html`<div class="links" role="group" aria-label="Kept here"><b>Kept here</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}${l.map(r => html`<a href="#${r.id}" data-do="open" data-id="${r.id}" data-key="st-${r.id}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>` : '' };
-  const nav = () => html`<div class="side-top"><a class="brand" href="#home"><img src="mark.svg" alt="" width="28" height="28"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a></div>
-    <div class="links start"><button data-do="find">${icon('search')}<span>Search</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd></button><button data-do="add">${icon('plus')}<span>Add</span><kbd>N</kbd></button>${LINKS.map(([w, n, i]) => html`<a href="#${w}" aria-current="${here(w)}">${icon(i)}<span>${n}</span>${w === 'updates' ? badge(decisions().length) : ''}</a>`)}</div>
-    <div class="links" role="group" aria-label="Records"><b>Records</b>${Object.entries(T).map(([k, t]) => html`<a href="#${t.many}" aria-current="${here(t.many)}">${tile(k)}<span>${t.menu}</span><span class="count">${D.records.filter(r => r.type === k).length}</span></a>`)}</div>
-    ${kept()}<div class="links low"><a href="#blanks" aria-current="${here('blanks')}">${icon('fill')}<span>Fill in blanks</span></a><a href="#fields" aria-current="${here('fields')}">${icon('fields')}<span>Fields</span></a><button data-do="hotkeys">${icon('keys')}<span>Shortcuts</span><kbd>?</kbd></button>${account()}</div>`;
+  const link = (where, name, i, more) => html`<a href="#${where}" aria-current="${here(where)}" title="${S.fold ? name : ''}">${i}<span>${name}</span>${more || ''}</a>`;
+  const kept = () => { const v = Object.entries(S.saved).flatMap(([k, l]) => T[k] ? l.filter(v => v.pin !== false).map(v => [k, v.name]) : []).slice(0, 8); return v.length ? html`<div class="links" role="group" aria-label="Saved views"><b>Saved views</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}" title="${S.fold ? n : ''}">${tile(k)}<span>${n}</span></a>`)}</div>` : '' };
+  const recent = () => { const l = S.recent.map(rec).filter(Boolean).slice(0, 4); return l.length ? html`<div class="links recent" role="group" aria-label="Recent"><b>Recent</b>${l.map(r => html`<a href="#${r.id}" data-key="rc-${r.id}" title="${S.fold ? R.titleOf(r) : ''}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>` : '' };
+  const keyName = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+  const logo = () => html`<a class="brand" href="#home" aria-label="Wall Street Prep Recruiting, Home"><img class="on-light" src="logo.svg" alt="Wall Street Prep"><img class="on-dark" src="logo-dark.svg" alt="Wall Street Prep"></a>`;
+  /* schema.json says which kinds of record sit under which heading. A kind made later, under no heading, comes last. */
+  const groups = () => { const g = R.schema.groups || [], in_ = new Set(['program', ...g.flatMap(x => x.types)]), rest = Object.keys(T).filter(k => !in_.has(k)); return [...g, ...(rest.length ? [{ name: 'More', types: rest }] : [])].filter(x => !x.hidden) };
+  const nav = () => html`<div class="side-top">${logo()}<button class="iconbtn" data-do="fold" aria-pressed="${!!S.fold}" aria-label="${S.fold ? 'Show the menu’s names' : 'Fold the menu'}">${icon('fold')}</button></div>
+    <div class="side-find"><button class="find" data-do="find" aria-label="Search">${icon('search')}<span>Search</span><kbd>${keyName}K</kbd></button>${D.readOnly ? '' : html`<button class="btn main" data-do="add" aria-label="Add">${icon('plus')}</button>`}</div>
+    <div class="links">${link('home', 'Home', tile('home'))}${link('programs', 'Programs', tile('program'))}${link('shortlist', 'Shortlist', tile('star'))}${Data.can.ask ? link('ask', 'Ask', tile('ask')) : ''}${link('updates', 'Updates', tile('updates'), badge(decisions().length))}</div>
+    ${groups().map(g => html`<div class="links" role="group" aria-label="${g.name}"><b>${g.name}</b>${g.types.map(k => link(T[k].many, T[k].menu, tile(k)))}</div>`)}
+    <div class="links" role="group" aria-label="Sources"><b>Sources</b>${link('evidence', 'Evidence log', tile('log'))}${link('blanks', 'Fill in blanks', tile('fill'))}${link('fields', 'Fields', tile('fields'))}<button data-do="hotkeys" title="${S.fold ? 'Shortcuts' : ''}">${tile('keys')}<span>Shortcuts</span></button></div>
+    ${kept()}${recent()}<div class="links low">${account()}${D.checkedAt ? html`<p class="asof">Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.</p>` : ''}</div>`;
   const bar = () => html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`;
   const skeleton = () => html`<div class="page" aria-busy="true"><h1 tabindex="-1">Loading</h1><div class="bones">${[80, 62, 70, 48, 66].map(w => html`<i style="width:${w}%"></i>`)}</div></div>`;
   const broken = () => html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`;
@@ -156,7 +167,7 @@ const App = (() => {
       K.draw($('#peek'), S.chat ? App.chat() : S.peek ? App.peek(rec(S.peek)) : html``); $('#peek').setAttribute('aria-label', S.chat ? 'Assistant' : 'Record'); document.body.classList.toggle('peeking', !!(S.peek || S.chat));
       const title = $('#main h1')?.textContent; if (title && title !== last) document.title = `${last = title} | Wall Street Prep Recruiting`;
     }
-    K.draw($('#top'), html`<a class="brand" href="#home"><img src="mark.svg" alt="" width="28" height="28"><span><b>Wall Street Prep</b><small>Recruiting</small></span></a><button class="iconbtn" data-do="find" aria-label="Search">${icon('search')}</button>`); K.draw($('#nav'), nav()); K.draw($('#bar'), bar()); document.body.classList.toggle('menu', S.menu);
+    K.draw($('#top'), html`${logo()}<button class="iconbtn" data-do="find" aria-label="Search">${icon('search')}</button>`); K.draw($('#nav'), nav()); K.draw($('#bar'), bar()); document.body.classList.toggle('menu', S.menu); document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024);
     dialog(); drawn.forEach(f => f());
     /* A button that is only an icon says what it does when pointed at. */
     for (const e of document.querySelectorAll('button[aria-label]:not([title]),a.iconbtn[aria-label]:not([title])')) if (!e.innerText.trim()) e.title = e.getAttribute('aria-label');
@@ -180,6 +191,7 @@ const App = (() => {
     page: e => openRecord(e.dataset.id, true), unpeek: () => { if (S.chat) { S.chat = null; render(); return document.querySelector('[data-do=chat],[data-do=askabout]')?.focus() } const id = S.peek; S.peek = ''; S.edit = null; render(); document.querySelector(`#main [data-id="${id}"]`)?.focus() },
     star: e => { const id = e.dataset.id; S.stars = S.stars.includes(id) ? S.stars.filter(x => x !== id) : [...S.stars, id]; store.set('stars', S.stars); render() },
     pop: e => { S.pop = S.pop === e.id ? '' : e.id; render(); const p = $(`#${e.id}-pop`); if (p) { p.scrollIntoView({ block: 'nearest' }); p.querySelector('input,button,a')?.focus({ preventScroll: true }) } },
+    fold: () => { S.fold = !S.fold; store.set('fold', S.fold); render() },
     menu: () => { S.menu = !S.menu; render(); if (S.menu) $('#nav a')?.focus() }, close: hide,
     copy: async e => { try { await navigator.clipboard.writeText(e.dataset.text); toast(e.dataset.say || 'Copied.') } catch { toast('This browser did not allow copying.') } },
     undo: e => undo(e.dataset.ids.split(' '), 'Undone.'),
@@ -222,5 +234,5 @@ const App = (() => {
   if (!Data.preview) { setInterval(look, 10e3); document.addEventListener('visibilitychange', look) }
   function start() { S.at = read(location.hash); screens[S.at.name].enter?.(S.at.arg, {}); render(); return refresh() }
 
-  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, offers, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pane, pill, value, plain, mono, mark, tile, fieldIcon, head, star, under, row, menu, empty, who, signed, may, toast, render, show, hide, start, take };
+  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, offers, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pane, pill, value, plain, mono, mark, markOf, logo, keyName, tile, fieldIcon, head, star, under, row, menu, empty, who, signed, may, toast, render, show, hide, start, take };
 })();

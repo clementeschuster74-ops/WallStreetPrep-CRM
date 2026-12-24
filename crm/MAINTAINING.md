@@ -39,7 +39,8 @@ Never run `docker compose down -v`: `-v` deletes the records.
 ## Each year
 
 - **A new season**: an owner adds `Summer 2030` and `Full-time 2029` to the Cycle choices on the Fields page (or in
-  `schema.json`). The updater recognizes that year in titles from then on, and searches move along with it. Nothing else has years in it.
+  `schema.json`). The updater recognizes that year in titles from then on, and searches move along with it.
+  Then change the seasons in the two opening columns on Firms: `worked`, under `firm` in `schema.json`.
 - **Sign-in secret**: Microsoft's run out after 24 months at most. Put the new one in `server.env` and start again.
 
 ## When something stops

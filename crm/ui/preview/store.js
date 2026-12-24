@@ -1,12 +1,12 @@
 /* Stands in for the server in the preview: the same calls as js/data.js, on invented records kept in this browser. */
 window.PreviewData = (() => {
-  const R = Rules, copy = x => JSON.parse(JSON.stringify(x)), wait = ms => new Promise(r => setTimeout(r, ms)), KEY = 'preview-2';
+  const R = Rules, copy = x => JSON.parse(JSON.stringify(x)), wait = ms => new Promise(r => setTimeout(r, ms)), KEY = 'preview-3';
   const first = () => ({ records: copy(SAMPLE.records), queue: copy(SAMPLE.queue), activity: copy(SAMPLE.activity), sources: copy(SAMPLE.sources), openings: copy(SAMPLE.openings), checkedAt: SAMPLE.checkedAt, found: false, ask: { threads: [], memory: [{ id: 'm1', text: 'I mostly work on US programs', at: SAMPLE.stamp(-6) }] }, schema: [] });
   let D = Kit.store.get(KEY, null) || first(); const keep = () => Kit.store.set(KEY, D);
   const alter = p => { if (p.list) { const l = SCHEMA.lists[p.list] ||= []; if (!l.includes(p.term)) l.push(p.term) } else if (p.make) SCHEMA.types[p.type] ||= p.make; else if (p.field) { const f = SCHEMA.types[p.type].fields; if (!f.some(x => x.name === p.field.name)) f.push(p.field) } };
   D.schema.forEach(alter);
   const rec = id => D.records.find(r => r.id === id), now = () => new Date().toISOString(), id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const out = results => { keep(); return { results, data: copy({ ...D, ask: undefined, schema: undefined }) } };
+  const out = results => { keep(); return { results, data: { ...copy({ ...D, ask: undefined, schema: undefined }), logos: SAMPLE.logos } } };
   function log(r, field, old, value, by, source, quote) { const a = { id: id(), at: now(), by, record: r.id, label: R.nameOf(r), field, old: old || '', value: value || '', source: source || '', quote: quote || '' }; D.activity.unshift(a); return a.id }
   function write(x) { // x is an item as Rules.items makes it
     if (x.kind === 'new') {
@@ -22,7 +22,7 @@ window.PreviewData = (() => {
   const asItem = q => q.kind === 'new' ? { kind: 'new', type: q.type, values: q.row, by: q.by, source: q.url, id: q.id } : { kind: 'change', type: q.type, record: q.record, field: q.column, old: q.old, value: q.new, by: q.by, source: q.url, quote: q.quote, id: q.id };
   const live = {
     preview: true, can: { read: true, file: true, schema: true, ask: true, check: true },
-    async load() { await wait(120); return copy(D) },
+    async load() { await wait(120); return { ...copy(D), logos: SAMPLE.logos } },
     async add(items, { approve } = {}) {
       await wait(220); const results = [];
       for (const x of [...items].sort((a, b) => !!a.needs - !!b.needs)) {

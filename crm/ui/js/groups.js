@@ -1,14 +1,15 @@
 /* Rows under headings: by week for a deadline, by month for another date, by choice for a list, by name for a firm or school. */
 const Groups = (() => {
   const R = Rules, TINTS = 10;
-  const tint = (f, v) => { const l = f?.kind === 'list' && R.schema.lists[f.list]; return l ? Math.max(0, l.indexOf(v)) % TINTS : 6 };
+  const ORDER = [4, 1, 3, 8, 0, 5, 2, 7, 6, 9]; // the tints of css/app.css, set so that neighbors in a list differ and a firm type is not mistaken for another kind of tag
+  const tint = (f, v) => { const l = f?.kind === 'list' && R.schema.lists[f.list]; return l ? ORDER[(Math.max(0, l.indexOf(v)) + (f.list === 'Firm type' ? 0 : 4)) % TINTS] : 6 };
   const monday = v => Kit.plus(v, -((new Date(v + 'T00:00:00Z').getUTCDay() + 6) % 7)), short = v => Kit.show(v, { month: 'short', day: 'numeric' });
   /* A program with no day ahead is still told apart by where it stands. */
-  const REST = { open: ['Open, no deadline', '9a', 6], later: ['Not open yet', '9b', 1], past: ['Deadline passed', '9c', 9], shut: ['Closed', '9d', 9], other: ['Status not known', '9e', 9] };
+  const REST = { open: ['Open, no deadline', '9a', 5], later: ['Not open yet', '9b', 3], past: ['Deadline passed', '9c', 9], shut: ['Closed', '9d', 9], other: ['Status not known', '9e', 9] };
   function week(r, v) {
     const s = r.values.Status, k = s === 'Closed' ? 'shut' : v ? v < Kit.today() ? 'past' : '' : s === 'Opened' ? 'open' : ['Expected', 'Estimated'].includes(s) ? 'later' : 'other';
     if (k) return { key: k, label: REST[k][0], sort: REST[k][1], tint: REST[k][2] };
-    const a = monday(v), b = Kit.plus(a, 6), to = a.slice(0, 7) === b.slice(0, 7) ? String(+b.slice(8)) : short(b); return { key: a, label: `Due ${short(a)} to ${to}`, brief: `${short(a)} to ${to}`, sort: a, tint: 2 };
+    const a = monday(v), b = Kit.plus(a, 6), to = a.slice(0, 7) === b.slice(0, 7) ? String(+b.slice(8)) : short(b); return { key: a, label: `Due ${short(a)} to ${to}`, brief: `${short(a)} to ${to}`, sort: a, tint: 6 };
   }
   function place(r, f, v, type) {
     if (f.name === 'Deadline') return week(r, v); if (!v) return { key: '', label: `${R.label(f)} not recorded`, sort: '~', tint: 9 };
@@ -17,10 +18,10 @@ const Groups = (() => {
     const l = f.kind === 'list' && R.schema.lists[f.list]; return { key: v, label: v, sort: l ? String(l.indexOf(v)).padStart(3, '0') : v.toLowerCase(), tint: tint(f, v) };
   }
   /* What rows of this kind can be put under. */
-  const choices = type => { const t = R.T[type]; return [...t.fields.filter(f => f.name === 'Deadline' || f.kind === 'date' && f.name === t.by || f.kind === 'list' || f.kind === 'ref' && f.name === t.parent), ...(t.worked || []).filter(w => w.show === 'field').map(w => Worked.column(type, w.name))] };
+  const choices = type => { const t = R.T[type]; return [...t.fields.filter(f => f.name === 'Deadline' || f.kind === 'date' && f.name === t.by || f.kind === 'list' || f.kind === 'ref' && f.name === t.parent), ...(t.worked || []).filter(w => w.show === 'field').map(w => Query.column(type, w.name))] };
   function make(type, by, rows, records) {
-    const f = by && Worked.column(type, by); if (!f) return [{ key: 'all', rows }]; const m = new Map();
-    for (const r of rows) { const p = place(r, f, Worked.raw(r, by, records), type); m.has(p.key) ? m.get(p.key).rows.push(r) : m.set(p.key, { ...p, rows: [r] }) }
+    const f = by && Query.column(type, by); if (!f) return [{ key: 'all', rows }]; const m = new Map();
+    for (const r of rows) { const p = place(r, f, Query.held(r, by, records), type); m.has(p.key) ? m.get(p.key).rows.push(r) : m.set(p.key, { ...p, rows: [r] }) }
     return [...m.values()].sort((a, b) => a.sort < b.sort ? -1 : 1);
   }
   return { make, choices, tint, TINTS };

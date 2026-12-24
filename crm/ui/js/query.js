@@ -9,9 +9,11 @@ const Query = (() => {
       return value === w;
     });
   }
-  const matches = (r, where, but, records) => Object.entries(where || {}).every(([f, w]) => f === but || !w.length || fits(Worked.raw(r, f, records), w));
+  /* What a column holds: a saved value, or one worked out from the other records. */
+  const held = (r, name, records) => R.worksOut(r.type, name) ? R.worked(r, name, records, Kit.today()).value : r.values[name] || '';
+  const matches = (r, where, but, records = []) => Object.entries(where || {}).every(([f, w]) => f === but || !w.length || fits(held(r, f, records), w));
   function order(type, sort, records) {
-    if (Worked.of(type, sort)) return r => { const v = Worked.get(r, sort, records).sort; return typeof v === 'number' ? String(v).padStart(6, '0') : v.toLowerCase() };
+    if (R.worksOut(type, sort)) return r => R.worked(r, sort, records, Kit.today()).sort;
     const f = R.fieldOf(type, sort), list = f?.kind === 'list' && R.schema.lists[f.list];
     return r => { const v = r.values[sort] || ''; return list && v ? String(list.indexOf(v)).padStart(3, '0') : v.toLowerCase() };
   }
@@ -22,6 +24,12 @@ const Query = (() => {
     const by = order(type, sort, records), late = v => Kit.isDay(v) && v < Kit.today();
     return [...list].sort((a, b) => { const x = by(a), y = by(b); if (!x !== !y) return x ? -1 : 1; if (late(x) !== late(y)) return late(x) ? 1 : -1; return x < y ? -dir : x > y ? dir : (a.values['Opened on'] || '') < (b.values['Opened on'] || '') ? 1 : -1 });
   }
+  /* A column by name, typed or worked out, with the kind of thing it holds. */
+  function column(type, name) {
+    const f = R.fieldOf(type, name), w = !f && R.worksOut(type, name); if (!w) return f;
+    return { ...(w.show === 'field' ? R.fieldOf(R.fieldOf(type, w.through).to, name) : { kind: { count: 'count', next: 'date' }[w.show] || 'text' }), name, worked: true, fixed: true };
+  }
+  const text = (r, name, records) => R.worksOut(r.type, name) ? R.worked(r, name, records, Kit.today()).text : r.values[name] || '';
   const say = w => w === '' ? 'Blank' : w === 'any' ? 'Filled in' : Kit.isDay(w) ? Kit.day(w) : w[0].toUpperCase() + w.slice(1);
-  return { run, matches, fits, say };
+  return { run, matches, fits, held, text, column, say };
 })();

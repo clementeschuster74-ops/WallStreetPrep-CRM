@@ -223,7 +223,7 @@ def alter(p):
     key, make = p.get('type'), p.get('make')
     if 'field' in p and key in TYPES:
         f = new_field(p['field'], TYPES, lists)
-        if any(fold(x['name']) == fold(f['name']) for x in TYPES[key]['fields']):
+        if any(fold(x['name']) == fold(f['name']) for x in [*TYPES[key]['fields'], *TYPES[key].get('worked', [])]):
             raise Refused(f'There is a field called {f["name"]} already.')
         TYPES[key]['fields'].append({k: v for k, v in f.items() if k != 'need'})  # what is saved already would lack it
         return True
