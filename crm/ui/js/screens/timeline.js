@@ -2,7 +2,7 @@
    says when it closes gets one row, with a bar that runs on without an end. Drawn as one of the ways to see a list. */
 {
   const { D, S, R, on } = App, { html, plural } = Kit, WEEKS = 11;
-  const isOpen = r => r.values.Status === 'Opened', left = r => r.values.Deadline ? Kit.between(Kit.today(), r.values.Deadline) : null;
+  const isOpen = r => r.values.Status === 'Opened' && !R.over(r, Kit.today()), left = r => r.values.Deadline ? Kit.between(Kit.today(), r.values.Deadline) : null;
   /* The day the firm opened it. The day it was saved here only counts when the check saw it open. */
   const opened = r => { const d = D.drops.find(d => d.record === r.id); return r.values['Opened on'] || d && Kit.dayOf(d.at) || '' };
   App.openedOn = opened; App.isOpen = isOpen; App.daysLeft = left;
