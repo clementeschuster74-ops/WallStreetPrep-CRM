@@ -1,5 +1,7 @@
-/* Ask: a conversation about what is saved. Records come back as IDs and are drawn from saved data, so an answer can never
-   show a record that is not there. What Ask remembers is on the page, and can be changed. */
+/* Ask: a conversation about what is saved, on a page of its own and beside every other screen. Both are the same pieces: the
+   log, the box to write in, and the line under it. Records come back as IDs and are drawn from saved data, so an answer can
+   never show a record that is not there. The newest question sits at the top of the log with room kept under it, so an answer
+   grows into empty space and nothing that is already there moves. */
 {
   const { D, S, R, T, on, onInput, screen, render } = App,
     { html, icon, plural } = Kit
@@ -7,38 +9,57 @@
     threads: [],
     memory: [],
     loaded: false,
+    trouble: '',
     text: '',
     about: '',
-    now: null,
-    side: '',
-    all: {},
+    now: null, // the question being answered: {thread, reply, panel, fresh, since}
+    side: false, // the conversations, open over a narrow window
+    find: '', // the words in their search box
+    named: null, // the one being renamed: {id, text}
+    edit: null, // the question being changed: {thread, i, text}
+    open: {}, // what is unfolded in an answer
+    spots: new Map(), // where each conversation was scrolled to
     note: '',
+    entered: false, // the page was just opened and is not drawn yet
   })
   let stopper = null
+  const box = (panel) => document.getElementById(panel ? 'chatbox' : 'askbox')
   async function load() {
     try {
       const r = await Data.ask.load()
       A.threads = r.threads || []
       A.memory = r.memory || []
       A.loaded = true
+      A.trouble = ''
     } catch (e) {
       A.trouble = e.message
     }
     render()
+    settle()
   }
+
+  /* ---- Which conversation ---- */
+  const byDay = () => A.threads.filter((t) => t.id).sort((a, b) => (a.at < b.at ? 1 : -1))
   const thread = () =>
     A.threads.find((t) => t.id === S.at.arg) || (A.now?.fresh && !A.now.panel && !S.at.arg ? A.now.thread : null)
+  /* In the panel: the one being held, or the last one about this record. */
+  const beside = () => {
+    const C = S.chat
+    if (!C || C.fresh) return null
+    if (A.now?.panel) return A.now.thread
+    return A.threads.find((t) => (C.thread ? t.id === C.thread : C.about && t.messages[0]?.about === C.about)) || null
+  }
   /* From anywhere: opens a new conversation and asks. */
   App.ask = (q) => {
     A.about = ''
     App.go('ask')
-    setTimeout(() => send(q, true), 0)
+    setTimeout(() => send(q, { fresh: true }), 0)
   }
   /* The same beside the page when there is room, so what is open stays in view. */
   App.askNow = (q) => {
     if (!App.wide()) return App.ask(q)
     if (!S.chat) App.askAbout(App.rec(S.peek || (S.at.name === 'record' ? S.at.arg : '')))
-    send(q, false, true)
+    send(q, { panel: true })
   }
   /* Beside what is on the screen when there is room, and on its own page when there is not. It knows which record is open. */
   App.askAbout = (r) => {
@@ -46,80 +67,59 @@
       A.about = r?.id || ''
       A.text = ''
       App.go('ask')
-      return void setTimeout(() => document.getElementById('askbox')?.focus(), 30)
+      return void setTimeout(() => box()?.focus(), 30)
     }
     if (!A.loaded) load()
     S.pop = ''
     S.chat = { about: r?.id || '', text: '', thread: '' }
     render()
-    document.getElementById('chatbox')?.focus()
-  }
-  /* The conversation in the panel: the one being held, or the last one about this record. */
-  const beside = () => {
-    const C = S.chat
-    if (!C || C.fresh) return null
-    if (A.now?.panel) return A.now.thread
-    return A.threads.find((t) => (C.thread ? t.id === C.thread : C.about && t.messages[0]?.about === C.about)) || null
+    settle()
+    box(true)?.focus()
   }
 
-  async function send(q, fresh, panel) {
+  /* ---- Asking ----
+     `from` puts the question in the place of an earlier one: what came after it goes. Try again and Edit use it. */
+  async function send(q, { panel = false, fresh = false, from } = {}) {
     q = q.trim()
     if (!q || A.now) return
-    let t = !fresh && (panel ? beside() : thread())
-    if (panel) {
-      A.about = S.chat.about
-      S.chat.text = ''
-      S.chat.fresh = false
-    }
+    let t = !fresh && (panel ? beside() : thread()),
+      about = panel ? S.chat.about : A.about
     if (!t) t = { id: '', title: q, at: new Date().toISOString(), messages: [] }
-    const mine = { who: 'you', at: new Date().toISOString(), text: q, about: A.about },
-      reply = { who: 'ask', at: mine.at, text: '', steps: [], live: true },
-      sent = { thread: t.id || undefined, text: q, about: A.about || undefined }
-    t.messages = [...t.messages, mine, reply]
-    A.now = { thread: t, fresh: !t.id, panel }
+    if (from !== undefined) {
+      about = t.messages[from].about
+      A.edit = null
+    } else if (panel) S.chat.text = ''
+    else A.text = A.about = ''
+    if (panel) S.chat.fresh = false
+    const kept = t.messages.slice(0, from),
+      lost = kept.filter((m) => m.lost).length * 2, // questions that never reached the server are only on this page
+      mine = { who: 'you', at: new Date().toISOString(), text: q, about },
+      reply = { who: 'ask', at: mine.at, text: '', steps: [], live: true, lost: true }
+    t.messages = [...kept, mine, reply]
+    A.now = { thread: t, reply, fresh: !t.id, panel, since: Date.now() }
     if (panel) S.chat.thread = t.id
-    else A.text = ''
-    A.about = ''
     stopper = new AbortController()
     render()
-    bottom()
+    settle(true)
     let painting = 0
     const paint = () => {
       painting ||= requestAnimationFrame(() => {
         painting = 0
-        const stick = nearEnd()
         render()
-        if (stick) bottom()
       })
     }
     try {
       await Data.ask.send(
-        sent,
+        {
+          thread: t.id || undefined,
+          text: q,
+          about: about || undefined,
+          from: from === undefined ? undefined : from - lost,
+        },
         (p) => {
-          if (p.thread) {
-            Object.assign(t, p.thread)
-            if (!A.threads.includes(t)) A.threads.unshift(t)
-            if (panel) {
-              if (S.chat) S.chat.thread = t.id
-            } else if (S.at.name === 'ask' && S.at.arg !== t.id && A.now.fresh) {
-              history.replaceState(null, '', '#ask-' + t.id)
-              S.at = { name: 'ask', arg: t.id }
-            }
-            A.now.fresh = false
-          }
-          if (p.text) reply.text += p.text
-          if (p.step) reply.steps.push(p.step)
-          if (p.remembered) {
-            A.memory = [...A.memory.filter((m) => m.id !== p.remembered.id), p.remembered]
-            reply.remembered = p.remembered
-          }
-          if (p.forgot) {
-            reply.forgot = p.forgot.map((id) => A.memory.find((m) => m.id === id)?.text).filter(Boolean)
-            A.memory = A.memory.filter((m) => !p.forgot.includes(m.id))
-          }
-          for (const k of ['records', 'items', 'view', 'next', 'used', 'stopped'])
-            if (p[k] !== undefined) reply[k] = p[k]
-          if (p.error) reply.error = p.error
+          delete reply.lost
+          if (p.thread) begun(t, p.thread, panel)
+          take(reply, p)
           paint()
         },
         stopper.signal,
@@ -129,83 +129,266 @@
       else reply.error = e.message
     }
     delete reply.live
-    A.threads = [t, ...A.threads.filter((x) => x !== t)]
-    A.now = null
-    stopper = null
-    t.at = new Date().toISOString()
-    const stick = nearEnd()
+    reply.at = t.at = new Date().toISOString()
+    if (!A.threads.includes(t)) A.threads.unshift(t)
+    const typing = document.activeElement?.matches('input, textarea')
+    A.now = stopper = null
     render()
-    if (stick) top()
-    if (innerWidth >= 900 && (panel ? S.chat : S.at.name === 'ask'))
-      document.getElementById(panel ? 'chatbox' : 'askbox')?.focus({ preventScroll: true })
+    if (!typing && innerWidth >= 1024 && (panel ? S.chat : S.at.name === 'ask'))
+      box(panel)?.focus({ preventScroll: true })
   }
-  const log = () => (A.now?.panel || S.chat ? document.querySelector('.chatlog') || App.pane() : App.pane()),
-    nearEnd = () => {
-      const e = log()
-      return e.scrollHeight - e.clientHeight - e.scrollTop < 160
-    },
-    bottom = () => log().scrollTo(0, 1e6)
-  /* The question goes to the top, so a long answer is read from its start. */
-  const top = () => {
-    const e = log(),
-      q = [...document.querySelectorAll('.messages .you')].at(-1)
-    if (q)
-      e.scrollTo(
-        0,
-        e.scrollTop +
-          q.getBoundingClientRect().top -
-          (e === document.scrollingElement ? 0 : e.getBoundingClientRect().top) -
-          64,
-      )
+  /* The server has given the conversation its ID: the address says so from now on. */
+  function begun(t, given, panel) {
+    Object.assign(t, given)
+    if (!A.threads.includes(t)) A.threads.unshift(t)
+    if (panel) {
+      if (S.chat) S.chat.thread = t.id
+    } else if (S.at.name === 'ask' && S.at.arg !== t.id && A.now.fresh) {
+      history.replaceState(history.state, '', '#ask-' + t.id)
+      S.at = { name: 'ask', arg: t.id }
+    }
+    A.now.fresh = false
+  }
+  /* One part of an answer, as README.md lists them. */
+  function take(reply, p) {
+    if (p.text) reply.text += p.text
+    if (p.step) reply.steps.push(p.step)
+    if (p.remembered) A.memory = [...A.memory.filter((m) => m.id !== p.remembered.id), p.remembered]
+    if (p.forgot) A.memory = A.memory.filter((m) => !p.forgot.includes(m.id) || !(reply.forgotten ||= []).push(m.text))
+    for (const k of [
+      'records',
+      'items',
+      'view',
+      'next',
+      'used',
+      'stopped',
+      'remembered',
+      'plain',
+      'error',
+      'why',
+      'back',
+    ])
+      if (p[k] !== undefined) reply[k] = p[k]
   }
 
-  /* What Ask sends back, one drawing for each part. A new kind of part is one line here. */
-  /* Records as a table: what it is, where it stands, when, and the page behind it. */
+  /* ---- Where the log stands ---- */
+  const log = () => document.querySelector(S.chat ? '.chat .chatlog' : '.askpage .chatlog')
+  const held = () => (S.chat ? beside() : thread())
+  /* The newest question goes to the top, or the log back to where the person left it. */
+  function settle(newest) {
+    const e = log(),
+      last = e?.querySelector('.turn:last-child')
+    if (!last) return
+    const was = newest ? undefined : A.spots.get(held()?.id)
+    e.scrollTop = was ?? e.scrollTop + last.getBoundingClientRect().top - e.getBoundingClientRect().top
+    sight()
+  }
+  /* Whether more of the answer is below. The button has a place of its own beside Send, so it moves nothing. */
+  const more = (e) => e.scrollHeight - e.clientHeight - e.scrollTop > 48
+  function sight() {
+    for (const e of document.querySelectorAll('.chatlog')) {
+      const b = e.parentElement.querySelector('.further')
+      if (b) b.classList.toggle('off', !more(e))
+    }
+  }
+  document.addEventListener(
+    'scroll',
+    ({ target: e }) => {
+      if (!e.matches?.('.chatlog')) return
+      if (held()?.id) A.spots.set(held().id, e.scrollTop)
+      sight()
+    },
+    true,
+  )
+
+  /* ---- The words of an answer: paragraphs, lists, **bold**, a table, and links to saved records. Nothing else has a meaning. ---- */
+  function inline(s) {
+    const out = []
+    let at = 0
+    for (const m of s.matchAll(/\*\*(.+?)\*\*|\[([^\]\n]+)\]\(#?([^)\s]*)\)/g)) {
+      const r = m[2] && App.rec(m[3])
+      out.push(
+        s.slice(at, m.index),
+        m[1]
+          ? html`<strong>${inline(m[1])}</strong>`
+          : r
+            ? html`<a href="#${r.id}" data-do="open" data-id="${r.id}">${m[2]}</a>`
+            : m[2],
+      )
+      at = m.index + m[0].length
+    }
+    return [...out, s.slice(at)].map((x) => (typeof x === 'string' ? x.replace(/\b\d{4}-\d\d-\d\d\b/g, Kit.day) : x))
+  }
+  const BULLET = /^\s*[-*•]\s+/,
+    NUMBER = /^\s*\d+[.)]\s+/,
+    PIPE = /^\s*\|.*\|\s*$/,
+    RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
+  const cells = (l) => l.trim().slice(1, -1).split('|')
+  function prose(text) {
+    const lines = text.split('\n'),
+      out = []
+    let i = 0
+    const run = (is) => {
+      const l = []
+      while (i < lines.length && is(lines[i], i)) l.push(lines[i++])
+      return l
+    }
+    const list = (is, tag) => {
+      const l = run(is).map((x) => html`<li>${inline(x.replace(is === BULLET_ ? BULLET : NUMBER, ''))}</li>`)
+      return tag === 'ol' ? html`<ol>${l}</ol>` : html`<ul>${l}</ul>`
+    }
+    const BULLET_ = (l) => BULLET.test(l),
+      NUMBER_ = (l) => NUMBER.test(l),
+      table = (n) => PIPE.test(lines[n] || '') && RULE.test(lines[n + 1] || '')
+    while (i < lines.length) {
+      if (!lines[i].trim()) i++
+      else if (BULLET_(lines[i])) out.push(list(BULLET_, 'ul'))
+      else if (NUMBER_(lines[i])) out.push(list(NUMBER_, 'ol'))
+      else if (table(i)) {
+        const [head, , ...rows] = run((l) => PIPE.test(l))
+        out.push(
+          html`<div class="answer-table" tabindex="0" role="region" aria-label="Table"><table class="mini-table"><thead><tr>${cells(head).map((c) => html`<th scope="col">${inline(c.trim())}</th>`)}</tr></thead><tbody>${rows.map((r) => html`<tr>${cells(r).map((c) => html`<td>${inline(c.trim())}</td>`)}</tr>`)}</tbody></table></div>`,
+        )
+      } else
+        out.push(html`<p>${inline(run((l, n) => l.trim() && !BULLET_(l) && !NUMBER_(l) && !table(n)).join('\n'))}</p>`)
+    }
+    return out
+  }
+
+  /* ---- When the assistant is out ---- */
+  const when = (at) => {
+    const d = new Date(at),
+      time = Kit.clock(d)
+    return Kit.dayOf(at) === Kit.today() ? time : `${Kit.day(Kit.dayOf(at))}, ${time}`
+  }
+  /* Answers kept from before the server said why and until when have it in their words only. */
+  const why = (m) => m.plain?.why || m.why || (/usage limit/i.test(m.error || '') ? 'limit' : '')
+  const back = (m) => {
+    const at =
+      m.plain?.back ||
+      m.back ||
+      /again (?:at|on|in) (\w{3,9} \d+)\w*(, \d{4}.*?)\.?$/
+        .exec(m.error || '')
+        ?.slice(1)
+        .join('')
+    return at && Date.parse(at) > Date.now() ? at : ''
+  }
+  const WHY = {
+    limit: 'The assistant has reached its usage limit',
+    signin: 'The assistant is not signed in on this computer',
+    missing: 'The assistant is not set up on this computer',
+    off: 'The assistant is switched off here',
+    slow: 'The assistant took too long',
+    failed: 'The assistant could not answer',
+  }
+  const reason = (m) => (back(m) ? `The assistant is back ${when(back(m))}` : WHY[why(m)] || WHY.failed)
+  /* The last thing it said tells whether it is out now. */
+  const out = () => {
+    const m = A.threads.flatMap((t) => t.messages).filter((m) => m.who === 'ask' && !m.live && !m.stopped)
+    const last = m.reduce((a, b) => (!a || b.at > a.at ? b : a), null)
+    return last && (back(last) || ['signin', 'missing', 'off'].includes(why(last))) ? last : null
+  }
+
+  /* ---- Questions to start from, each worked out from the records and answerable without the assistant ---- */
+  /* The same places, days and counts as `cities` and `span_of` in engine/lookup.py, which answers these. */
+  const cityOf = (p) => {
+    const c = p.split(',')[0].trim()
+    return /^(united (states|kingdom)|us|uk|england|remote)$/i.test(c)
+      ? ''
+      : c.replace(/^New York (New York|City)$/i, 'New York')
+  }
+  function starts() {
+    const open = D.records.filter((r) => r.type === 'program' && r.values.Status === 'Opened'),
+      due = (n) => open.filter((r) => Query.fits(r.values.Deadline, [`next ${n} days`])),
+      days = [0, 7, 14].find((n) => due(n).length) ?? 30,
+      close = due(days).sort((a, b) => (a.values.Deadline < b.values.Deadline ? -1 : 1)),
+      opened = D.records.filter(
+        (r) =>
+          r.type === 'program' &&
+          r.values['Opened on'] <= Kit.today() &&
+          r.values['Opened on'] >= Kit.plus(Kit.today(), -7),
+      ),
+      cities = {},
+      wait = App.decisions().length
+    for (const r of open)
+      for (const c of new Set((r.values.Location || '').split(/;\s*| and /).map(cityOf)))
+        if (c) cities[c] = (cities[c] || 0) + 1
+    const [city, n] = Object.entries(cities).sort((a, b) => b[1] - a[1])[0] || []
+    return [
+      {
+        tile: 'program',
+        q: days ? `What closes in the next ${days} days?` : 'What closes today?',
+        fact: close.length ? `${plural(close.length, 'program')}, ${close[0].values.Firm} first` : 'No programs',
+      },
+      {
+        tile: 'star',
+        q: 'What opened this week?',
+        fact: opened.length ? plural(opened.length, 'program') : 'No programs',
+      },
+      { tile: 'updates', q: 'What waits in Updates?', fact: wait ? plural(wait, 'decision') : 'Nothing waits' },
+      city
+        ? { tile: 'firm', q: `Which open programs are in ${city}?`, fact: plural(n, 'program') }
+        : { tile: 'clock', q: 'What changed this week?', fact: '' },
+    ]
+  }
+  /* The same for what is open beside the panel. The first of each needs the assistant, and is left out while it is away. */
+  const TRY = {
+    program: ['Summarize this program', 'What has this firm asked in interviews?', 'What is still blank here?'],
+    firm: ['Summarize this firm', 'What is open here now?', 'What has this firm asked in interviews?'],
+    school: ['Summarize this university', 'Which clubs are saved here?', 'What is still blank here?'],
+    question: ['How would I answer this well?', 'What is still blank here?'],
+    material: ['Which questions does this help with?', 'What is still blank here?'],
+  }
+  const about = (r) => {
+    const l = TRY[r.type] || ['Summarize this', 'What is still blank here?']
+    return (out() ? l.slice(1) : l).map((q) => ({ q }))
+  }
+  const asks = (list, name) =>
+    html`<ul class="asks" aria-label="${name}">${list.map((x) => html`<li><button data-do="asknext" data-q="${x.q}">${x.tile ? App.tile(x.tile) : icon('right')}<span>${x.q}</span>${x.fact ? html`<small>${x.fact}</small>` : ''}</button></li>`)}</ul>`
+
+  /* ---- What Ask sends back, one drawing for each part. A new kind of part is one line in PARTS. ---- */
+  /* Records as a table: what it is, where it stands, when, and the page behind it. Columns keep their width whatever is in them. */
+  const COLS = { program: ['Location', 'Status', 'Deadline'] }
   function answers(l) {
     const type = l.every((r) => r.type === l[0].type) && l[0].type,
       cols = type
-        ? T[type].columns
+        ? (COLS[type] || T[type].columns.filter((n) => n !== T[type].parent && n !== T[type].title).slice(0, 2))
             .map((n) => R.fieldOf(type, n))
-            .filter(
-              (f) =>
-                f &&
-                f.name !== T[type].parent &&
-                (type !== 'program' || ['Status', 'Deadline'].includes(f.name)) &&
-                l.some((r) => r.values[f.name]),
-            )
-            .slice(0, 2)
+            .filter(Boolean)
         : []
-    return html`<div class="answer-table"><table class="mini-table"><thead class="${cols.length ? '' : 'sr'}"><tr><th scope="col">${type ? T[type].one[0].toUpperCase() + T[type].one.slice(1) : 'Record'}</th>${cols.map((f) => html`<th scope="col">${R.label(f)}</th>`)}</tr></thead><tbody>${l.map(
+    return html`<div class="answer-table"><table class="mini-table found n${cols.length}"><thead><tr><th scope="col">${type ? T[type].one[0].toUpperCase() + T[type].one.slice(1) : 'Record'}</th>${cols.map((f) => html`<th scope="col">${R.label(f)}</th>`)}</tr></thead><tbody>${l.map(
       (r) => {
-        const u = Kit.link(r.values[T[r.type].link])
-        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${App.under(r)}${u ? html`${App.under(r) ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td>${App.value(type, f, r.values[f.name], r) || html`<span class="blank">Blank</span>`}</td>`)}</tr>`
+        const u = Kit.link(r.values[T[r.type].link]),
+          under = App.under(r)
+        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${under}${u ? html`${under ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer" title="${Kit.site(u)}">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td data-name="${R.label(f)}">${r.values[f.name] ? (f.kind === 'text' ? App.several(r.values[f.name]) : App.value(type, f, r.values[f.name], r)) : html`<span class="blank">Blank</span>`}</td>`)}</tr>`
       },
     )}</tbody></table></div>`
   }
+  const FEW = 6
   const PARTS = {
     records(m, i, k) {
       const all = m.records.map(App.rec).filter(Boolean),
-        open = A.all[k + i],
+        open = A.open['all' + k],
         gone = m.records.length - all.length
-      return html`${all.length ? answers(all.slice(0, open ? 100 : 6)) : ''}${all.length > 6 || m.view ? html`<div class="acts">${all.length > 6 ? html`<button class="btn" data-do="askall" data-i="${i}">${open ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}${m.view && T[m.view.type] ? html`<button class="btn" data-do="aslist" data-i="${i}">${icon('table')}Open as a list</button>` : ''}</div>` : ''}${gone ? html`<p class="hint">${plural(gone, 'record')} in this answer ${gone === 1 ? 'is' : 'are'} no longer saved.</p>` : ''}`
+      return html`${all.length ? answers(open ? all : all.slice(0, FEW)) : ''}${all.length > FEW || m.view ? html`<div class="acts">${all.length > FEW ? html`<button class="btn" data-do="askopen" data-k="all${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}${m.view && T[m.view.type] ? html`<button class="btn" data-do="aslist" data-i="${i}">${icon('table')}Open as a list</button>` : ''}</div>` : ''}${gone ? html`<p class="hint">${plural(gone, 'record')} in this answer ${gone === 1 ? 'is' : 'are'} no longer saved.</p>` : ''}`
     },
     /* Changes: what is there now beside what it becomes. Nothing is saved until a person says so, and it can go back. */
     items(m, i) {
       const left = m.items.filter((x) => !x.saved),
-        back = m.items.flatMap((x) => x.saved || []),
+        done = m.items.flatMap((x) => x.saved || []),
         what = [...new Set(m.items.filter((x) => x.kind === 'change').map((x) => x.record))],
         say = (x, v) => {
           const t = x.type || App.rec(x.record)?.type,
             f = t && R.fieldOf(t, x.field)
           return App.plain(f, v)
         }
-      return html`<section class="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : m.undone ? 'Put back' : 'Saved'}</h3>${left.length ? '' : m.undone ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
+      return html`<section class="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : m.undone ? 'Put back' : 'Saved'}</h3>${left.length || m.undone ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
         ${what.map((id) => html`<div class="group"><a href="#${id}" data-do="open" data-id="${id}"><b>${App.rec(id) ? R.nameOf(App.rec(id)) : 'A record that is gone'}</b></a><table class="mini-table diff"><thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">New</th></tr></thead><tbody>${m.items.filter((x) => x.record === id).map((x) => html`<tr><td>${x.field}</td><td>${x.old ? html`<s>${say(x, x.old)}</s>` : html`<span class="blank">Blank</span>`}</td><td><ins>${say(x, x.value)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${m.items.filter((x) => x.kind === 'new').map((x) => html`<div class="group"><b>New ${T[x.type].one}</b><table class="mini-table diff"><tbody>${Object.entries(x.values).map(([k, v]) => html`<tr><th scope="row">${k}</th><td><ins>${App.plain(R.fieldOf(x.type, k), v)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${[...new Set(m.items.map((x) => x.source).filter((u) => Kit.link(u)))].map((u) => html`<p class="hint">From <a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a></p>`)}
-        ${left.length ? html`<div class="acts">${App.who('offer-me')}<button class="btn main" data-do="takeoffer" data-i="${i}">Save ${left.length > 1 ? `all ${left.length}` : 'the change'}</button><button class="btn" data-do="dropoffer" data-i="${i}">Leave as is</button></div>` : back.length && !m.undone ? html`<div class="acts"><button class="btn" data-do="undooffer" data-i="${i}">${icon('undo')}Undo</button></div>` : ''}</section>`
+        ${left.length ? html`<div class="acts">${App.who('offer-me')}<button class="btn main" data-do="takeoffer" data-i="${i}">Save ${left.length > 1 ? `all ${left.length}` : 'the change'}</button><button class="btn" data-do="dropoffer" data-i="${i}">Leave as is</button></div>` : done.length && !m.undone ? html`<div class="acts"><button class="btn" data-do="undooffer" data-i="${i}">${icon('undo')}Undo</button></div>` : ''}</section>`
     },
-    forgot: (m) => html`<p class="mem">${icon('memory')}<span>Forgot: ${m.forgot.join('. ')}</span></p>`,
+    forgotten: (m) => html`<p class="mem">${icon('memory')}<span>Forgot: ${m.forgotten.join('. ')}</span></p>`,
     remembered: (m) => html`<p class="mem">${icon('memory')}<span>Remembered: ${m.remembered.text}</span></p>`,
     used: (m) => {
       const l = m.used.map((id) => A.memory.find((x) => x.id === id)).filter(Boolean)
@@ -214,96 +397,312 @@
         : ''
     },
   }
-  function message(m, i, last, k) {
-    if (m.who === 'you')
-      return html`<li class="you" data-key="m${i}">${m.about && App.rec(m.about) ? html`<small>About ${R.nameOf(App.rec(m.about))}</small>` : ''}<p>${m.text}</p></li>`
-    return html`<li class="them" data-key="m${i}"><p class="by">${icon('ask')}<b>Assistant</b></p>${m.steps?.length ? html`<p class="steps ${m.live && !m.text ? 'live' : ''}">${m.live && !m.text ? m.steps.at(-1) : m.steps.join('. ')}</p>` : m.live && !m.text ? html`<p class="steps live">Looking through what is saved</p>` : ''}
-      ${m.text ? html`<div class="said">${m.text}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
-      ${m.stopped ? html`<p class="hint">You stopped this answer.</p>` : ''}${m.error ? html`<p class="bad">${m.error}</p><button class="btn" data-do="askagain" data-i="${i}">Ask again</button>` : ''}
-      ${last && !m.live && m.next?.length ? html`<div class="quick">${m.next.map((q) => html`<button class="btn" data-do="asknext" data-q="${q}">${q}</button>`)}</div>` : ''}</li>`
+
+  /* The one line over an answer: what it is doing now, then how it got there. It keeps its place and its height. */
+  const spent = (ms) => {
+    const s = Math.max(0, Math.round(ms / 1000))
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   }
-  const thinking = (t) =>
-    html`<ol class="messages" data-thread="${t.id || 'now'}" aria-live="polite" aria-busy="${A.now?.thread === t}">${t.messages.map((m, i) => message(m, i, i === t.messages.length - 1, t.id))}</ol>`
-  const box = (id, form, text, about, ph) =>
-    html`<form class="composer" data-form="${form}">${about ? html`<p class="about">About ${R.nameOf(about)}<button type="button" class="iconbtn" data-do="noabout" aria-label="Not about this">${icon('close')}</button></p>` : ''}<div><label class="sr" for="${id}">Your question</label><textarea id="${id}" rows="1" data-in="${id}" placeholder="${ph}">${text}</textarea>${A.now ? html`<button type="button" class="send" data-do="askstop" aria-label="Stop">${icon('stop')}</button>` : html`<button class="send" aria-label="Send" aria-disabled="${!text.trim()}">${icon('send')}</button>`}</div>${Data.preview ? html`<p class="hint">Preview: simple rules answer here. Codex answers in the app.</p>` : ''}</form>`
-  /* First questions that fit what is open. */
-  const TRY = {
-    program: ['Summarize this program', 'What should I do next?', 'Draft three practice questions for this firm'],
-    firm: ['Summarize this firm', 'What is open here now?', 'What has this firm asked in interviews?'],
-    school: ['Which clubs are saved here?', 'Summarize this university'],
-    club: ['Summarize this club', 'What is still missing here?'],
-    question: ['How would I answer this well?', 'Show similar questions'],
-    material: ['Which questions does this help with?', 'Summarize this'],
+  function work(m, asked, k) {
+    if (m.live)
+      return html`<p class="work live"><i class="spin"></i><span class="clock">${spent(Date.now() - A.now.since)}</span><span>${m.steps?.at(-1) || 'Looking through your records'}</span></p>`
+    if (m.plain)
+      return html`<p class="work">${icon('table')}<span>Answered from your records, without the assistant</span></p>`
+    if (m.error) return ''
+    const took = Date.parse(m.at) - Date.parse(asked.at),
+      open = A.open['how' + k],
+      face = m.stopped
+        ? 'You stopped this answer'
+        : `Looked through your records${took >= 1000 ? ` in ${took < 6e4 ? Math.round(took / 1000) + ' s' : spent(took) + ' min'}` : ''}`
+    return m.steps?.length
+      ? html`<button class="work" data-do="askopen" data-k="how${k}" aria-expanded="${!!open}"><span>${face}</span>${icon('right')}</button>${open ? html`<ol class="how">${m.steps.map((s) => html`<li>${s}</li>`)}</ol>` : ''}`
+      : html`<p class="work"><span>${face}</span></p>`
   }
-  const START = [
-    'What closes in the next 14 days?',
-    'What changed this week?',
-    'Which firms still need interview questions?',
-  ]
+  /* When there is no answer: what happened, that the question is kept, and what still works. */
+  /* The heading says why. Under it: what to do about it, or what in the question the records can't look up. */
+  const told = (m) =>
+    ['limit', 'slow', 'off'].includes(why(m))
+      ? ['Your question is kept.', m.error.match(/The records can .+/s)?.[0]].filter(Boolean).join(' ')
+      : m.error
+  const trouble = (m, i, last) =>
+    html`<section class="outage" role="status">${icon('clock')}<div><h3>${why(m) ? `${reason(m)}.` : 'That question got no answer.'}</h3><p>${told(m)}${last ? ' These can be answered from your records now.' : ''}</p></div>${last ? html`<button class="btn" data-do="askagain" data-i="${i}">${icon('refresh')}Try again</button>` : ''}</section>`
+  const tools = (l) => html`<div class="asktools">${l}</div>`
+  const tool = (what, i, sign, name) =>
+    html`<button class="iconbtn" data-do="${what}" data-i="${i}" aria-label="${name}">${icon(sign)}</button>`
+  function question(t, m, i) {
+    if (A.edit?.thread === t && A.edit.i === i)
+      return html`<form class="you editing" data-form="askedit"><div class="askfield"><label class="sr" for="askedit">Your question</label><textarea id="askedit" rows="1" data-in="askedit">${A.edit.text}</textarea><div class="askrow"><button type="button" class="btn" data-do="askeditoff">Cancel</button><button class="btn main">Ask</button></div></div></form>`
+    return html`<div class="you">${m.about && App.rec(m.about) ? html`<small>About ${R.nameOf(App.rec(m.about))}</small>` : ''}<p>${m.text}</p>${tools(html`${tool('askcopy', i, 'copy', 'Copy the question')}${A.now ? '' : tool('askedit', i, 'edit', 'Edit the question')}`)}</div>`
+  }
+  /* An answer that ended with nothing in it, or that never came, says so like any other that failed. */
+  const heard = (m) =>
+    m && (m.live || m.text || m.error || m.stopped || Object.keys(PARTS).some((k) => m[k] && m[k].length !== 0))
+      ? m
+      : { ...m, who: 'ask', error: 'Something went wrong on the way. Your question is kept.' }
+  function answer(t, m, i, last) {
+    m = heard(m)
+    const k = (t.id || 'now') + i,
+      next = m.next?.length
+        ? m.next.map((q) => ({ q }))
+        : m.error
+          ? starts()
+              .filter((x) => x.q !== t.messages[i - 1].text)
+              .slice(0, 3)
+          : []
+    return html`<div class="them">${work(m, t.messages[i - 1], k)}${m.text ? html`<div class="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
+      ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text ? tool('askcopy', i, 'copy', 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
+      ${last && !m.live && next.length ? asks(next, 'Ask next') : ''}</div>`
+  }
+  function talk(t) {
+    const turns = []
+    t.messages.forEach((m, i) => (m.who === 'you' ? turns.push([i]) : turns.at(-1)?.push(i)))
+    return html`<ol class="messages" aria-live="polite" aria-busy="${A.now?.thread === t}">${turns.map((l, n) => html`<li class="turn" data-key="${t.id || 'now'}-${l[0]}">${l.map((i) => (t.messages[i].who === 'you' ? question(t, t.messages[i], i) : answer(t, t.messages[i], i, n === turns.length - 1)))}${l.length === 1 ? answer(t, null, l[0] + 1, n === turns.length - 1) : ''}</li>`)}</ol>`
+  }
+
+  /* ---- The box ---- */
+  const boxed = (id) => (id === 'chatbox' ? S.chat : A)
+  /* With no name typed yet: what was seen or starred lately, and otherwise the firms. */
+  const found = (q) => {
+    const late = [...new Set([...S.recent, ...S.stars])].map(App.rec).filter(Boolean),
+      [group, l] = q.trim()
+        ? ['Records', R.search(q, D.records, 30)]
+        : late.length
+          ? ['Seen lately', late]
+          : ['Firms', D.records.filter((r) => r.type === 'firm').slice(0, 12)],
+      seen = new Set() // two that read the same are one line
+    return l
+      .filter((r) => !seen.has(R.titleOf(r) + App.under(r)) && seen.add(R.titleOf(r) + App.under(r)))
+      .slice(0, 12)
+      .map((r) => ({ group, name: R.titleOf(r), note: App.under(r), face: App.mark(r), id: r.id }))
+  }
+  /* The other questions the records always answer, for the menu. */
+  const COMMON = ['What closes today?', 'What closes in the next 30 days?', 'What changed this week?']
+  App.composer.use({
+    text: (id) => boxed(id)?.text || '',
+    write: (id, text) => {
+      boxed(id).text = text
+    },
+    items: (id, kind, query) => {
+      const panel = id === 'chatbox',
+        r = App.rec(boxed(id).about)
+      if (kind === '@') return found(query).map((x) => ({ ...x, run: () => attach(panel, x.id) }))
+      const first = r ? about(r) : starts(),
+        more = r ? [] : COMMON.filter((q) => !first.some((x) => x.q === q)).map((q) => ({ q })),
+        does = (group, l) =>
+          l.filter(Boolean).map(([name, face, run, note]) => ({ group, name, face: App.tile(face), run, note }))
+      return [
+        ...(A.now
+          ? []
+          : [...first, ...more].map((x) => ({
+              group: r ? `Ask about ${R.titleOf(r)}` : 'Ask',
+              name: x.q,
+              note: x.fact,
+              face: App.tile(x.tile || (r ? r.type : 'clock')),
+              /* What was already written stays. */
+              run: () => {
+                const text = boxed(id).text
+                send(x.q, { panel })
+                if (text) boxed(id).text = text
+                render()
+              },
+            }))),
+        ...(D.readOnly
+          ? []
+          : does('Add', [
+              ...['program', 'question', 'material'].map((k) => [
+                `Add ${k === 'material' ? '' : 'a '}${T[k].one}`,
+                k,
+                () => App.openAdd({ type: k }),
+              ]),
+              ['Add from a text, link or file', 'evidence', () => App.openAdd()],
+            ])),
+        ...does('Conversation', [
+          !A.now && ['New conversation', 'plus', () => App.acts[panel ? 'chatnew' : 'asknew']()],
+          ['Memory', 'memory', () => App.show('memory')],
+        ]),
+      ]
+    },
+  })
+  /* Who answers now. It takes the same room either way. */
+  const who = (id) => {
+    const o = out(),
+      face = (i, name, off) =>
+        html`<span aria-hidden="${!!off}">${icon(i)}<span class="answerer">${name}</span>${icon('down', 'down')}</span>`
+    return App.menu(
+      id + '-who',
+      html`<span class="either">${face('ask', 'Assistant', o)}${face('table', 'Records', !o)}</span>`,
+      html`<dl class="answerers"><dt>${icon('ask')}Assistant${o ? '' : icon('check')}</dt><dd>${o ? `${reason(o)}.` : 'Answers now. It reads your saved records, and nothing changes until you confirm.'}</dd><dt>${icon('table')}Records${o ? icon('check') : ''}</dt><dd>${o ? 'Answer now. They cover' : 'Answer when the assistant is out. They cover'} what closes, what opened, what is where and what is still blank.</dd></dl>`,
+      { cls: 'quiet', label: o ? 'Your records answer now' : 'The assistant answers now' },
+    )
+  }
+  function composer(panel, asked) {
+    const id = panel ? 'chatbox' : 'askbox',
+      r = App.rec(boxed(id).about)
+    return App.composer.bar({
+      id,
+      form: panel ? 'chat' : 'ask',
+      busy: !!A.now,
+      hint: `${asked ? 'Ask a follow-up' : 'Ask a question or say what to change'}, / for common questions, @ for a record`,
+      brief: `${asked ? 'Ask a follow-up' : 'Ask a question'}, or type / or @`,
+      tools: r
+        ? html`<span class="about" data-key="about">${App.mark(r)}<span title="${R.nameOf(r)}">${R.titleOf(r)}</span><button type="button" class="iconbtn" data-do="noabout" aria-label="Not about this">${icon('close')}</button></span>`
+        : html`<button type="button" class="btn quiet" data-key="whole" data-do="composermenu" data-kind="@" aria-haspopup="listbox">${icon('file')}<span>About<span class="rest"> a record</span></span>${icon('down', 'down')}</button>`,
+      side: html`${asked ? html`<button type="button" class="composer-round further off" data-do="askend" aria-label="Go to the end of the answer">${icon('down')}</button>` : ''}${who(id)}`,
+    })
+  }
+  const fine = () => {
+    const o = out()
+    return html`<p class="fine">${Data.preview ? 'Preview: simple rules answer here. The assistant answers in the app.' : o ? `${reason(o)}. ${back(o) ? 'Until then, answers' : 'Answers'} come straight from your records.` : 'Answers come from your saved records. Nothing changes until you confirm.'}</p>`
+  }
+
+  /* ---- Beside another screen ---- */
   App.chat = () => {
     const C = S.chat,
       r = C.about && App.rec(C.about),
-      t = beside()
-    return html`<div class="chat"><header class="head">${S.peek ? html`<button class="iconbtn" data-do="unpeek" aria-label="Back to the record">${icon('left')}</button>` : ''}<h2 tabindex="-1">Assistant</h2><div class="acts">${t ? html`<button class="iconbtn" data-do="chatnew" aria-label="Start a new conversation">${icon('plus')}</button><a class="iconbtn" href="#ask-${t.id}" aria-label="Open this conversation on its own page">${icon('out')}</a>` : ''}<button class="iconbtn" data-do="chatoff" aria-label="Close">${icon('close')}</button></div></header>
-      <div class="chatlog">${t ? thinking(t) : html`<div class="hello"><h3>${r ? `Ask about ${R.titleOf(r)}` : 'Ask about anything saved'}</h3><p class="sub">It answers from the CRM, links its sources, and can change records once you confirm.</p><div class="starters">${(r ? TRY[r.type] || ['Summarize this'] : START).map((q) => html`<button class="btn" data-do="chatask" data-q="${q}">${q}</button>`)}</div></div>`}</div>${box('chatbox', 'chat', C.text, r, r ? 'Ask, or say what to change' : t ? 'Ask a follow-up' : 'Ask, or say what to change')}</div>`
+      t = beside(),
+      before = byDay().slice(0, 8)
+    return html`<div class="chat"><header class="head">${S.peek ? html`<button class="iconbtn" data-do="unpeek" aria-label="Back to the record">${icon('left')}</button>` : ''}<h2 tabindex="-1">Assistant</h2><div class="acts">${t ? html`<button class="iconbtn" data-do="chatnew" aria-label="Start a new conversation">${icon('plus')}</button><a class="iconbtn" href="#ask-${t.id}" aria-label="Open this conversation on its own page">${icon('out')}</a>` : before.length ? App.menu('chatpast', icon('clock'), html`<ul class="earlier">${before.map((x) => html`<li><button data-do="chatopen" data-id="${x.id}" title="${x.title}">${x.title}</button></li>`)}</ul>`, { cls: 'quiet', label: 'Earlier conversations' }) : ''}<button class="iconbtn" data-do="chatoff" aria-label="Close">${icon('close')}</button></div></header>
+      <div class="chatlog">${t ? talk(t) : html`<div class="hello"><h3>${r ? `Ask about ${R.titleOf(r)}` : 'What do you want to know?'}</h3>${asks(r ? about(r) : starts(), 'Questions to start with')}</div>`}</div>${composer(true, !!t)}${fine()}</div>`
   }
-  const threads = () =>
-    html`<header><h2>Conversations</h2></header>${A.threads.length ? html`<ul class="threads">${A.threads.map((t) => html`<li data-key="th-${t.id}"><a href="#ask-${t.id}" aria-current="${S.at.arg === t.id ? 'page' : 'false'}"><b>${t.title}</b><small>${Kit.ago(t.at)}</small></a><button class="iconbtn" data-do="dropthread" data-id="${t.id}" aria-label="Delete ${t.title}">${icon('trash')}</button></li>`)}</ul>` : html`<p class="blank">Your conversations stay here, so you can pick one up again.</p>`}`
-  const memory =
-    () => html`<header><h2>Memory</h2></header><p class="hint">Ask uses these in every conversation.</p>${A.memory.length ? html`<ul class="memories">${A.memory.map((m) => html`<li data-key="mem-${m.id}"><span>${m.text}</span><button class="iconbtn" data-do="forget" data-id="${m.id}" aria-label="Forget: ${m.text}">${icon('close')}</button></li>`)}</ul>` : html`<p class="blank">Nothing yet. Say “remember that I only want US programs”, or write it here.</p>`}
-    <form class="mini" data-form="remember"><label for="memnew">Something to remember</label><input id="memnew" type="text" data-in="memnew" value="${A.note}" maxlength="300" autocomplete="off" placeholder="I am focused on Summer 2028"><button class="btn">Remember</button></form>`
+
+  /* ---- The page ---- */
+  const since = (at) => {
+    const n = Kit.between(Kit.dayOf(at), Kit.today())
+    return n <= 0
+      ? 'Today'
+      : n === 1
+        ? 'Yesterday'
+        : n <= 7
+          ? 'Previous 7 days'
+          : n <= 30
+            ? 'Previous 30 days'
+            : Kit.show(Kit.dayOf(at), { month: 'long', year: 'numeric' })
+  }
+  const line = (t) =>
+    A.named?.id === t.id
+      ? html`<li data-key="th-${t.id}"><form data-form="askname"><label class="sr" for="askname">Name of the conversation</label><input id="askname" type="text" data-in="askname" value="${A.named.text}" maxlength="120" autocomplete="off"></form></li>`
+      : html`<li data-key="th-${t.id}"><a href="#ask-${t.id}" title="${t.title}" aria-current="${S.at.arg === t.id ? 'page' : 'false'}">${t.title}</a><span class="asktools">${Data.can.rename === false ? '' : html`<button class="iconbtn" data-do="askname" data-id="${t.id}" aria-label="Rename ${t.title}">${icon('edit')}</button>`}<button class="iconbtn" data-do="dropthread" data-id="${t.id}" aria-label="Delete ${t.title}">${icon('trash')}</button></span></li>`
+  function past() {
+    const words = R.fold(A.find).split(' ').filter(Boolean),
+      hit = (t) => {
+        const all = R.fold([t.title, ...t.messages.map((m) => m.text)].join(' '))
+        return words.every((w) => all.includes(w))
+      },
+      groups = Map.groupBy(byDay().filter(hit), (t) => since(t.at))
+    return html`<div class="chats-top"><button class="btn" data-do="asknew">${icon('plus')}New conversation</button><label class="searchbox">${icon('search')}<span class="sr">Search conversations</span><input type="search" id="askpast" data-in="askpast" value="${A.find}" placeholder="Search" autocomplete="off"></label></div>
+      <div class="chats-list">${A.trouble ? html`<p class="hint">${A.trouble}</p><button class="btn" data-do="askload">${icon('refresh')}Try again</button>` : groups.size ? [...groups].map(([name, l]) => html`<section data-key="tg-${name}"><h2>${name}</h2><ul>${l.map(line)}</ul></section>`) : A.loaded ? html`<p class="hint">${words.length ? 'No conversation has those words.' : 'Your conversations stay here, so you can pick one up again.'}</p>` : ''}</div>`
+  }
   function draw(arg) {
     const t = thread(),
-      msgs = t?.messages || [],
-      about = A.about && App.rec(A.about),
-      lost = arg && A.loaded && !t
+      gone = arg && A.loaded && !t,
+      wait = arg && !A.loaded,
+      begin = !t && !gone && !wait,
+      name = App.firstName()
     const bar = App.place('ask', {
-      acts: html`<button class="btn talkbar" data-do="side" data-to="threads" aria-expanded="${A.side === 'threads'}">${icon('clock')}Conversations</button><button class="btn talkbar" data-do="side" data-to="memory" aria-expanded="${A.side === 'memory'}">${icon('memory')}Memory<span class="count">${A.memory.length}</span></button><a class="btn" href="#ask">${icon('plus')}New</a>`,
+      ...(t && { crumb: ['ask', 'Ask'], title: html`<span title="${t.title}">${t.title}</span>` }),
+      acts: html`<button class="btn talkbar" data-do="side" aria-label="Conversations" aria-expanded="${A.side}">${icon('clock')}<span class="word">Conversations</span></button><button class="btn" data-do="memories" aria-label="Memory">${icon('memory')}<span class="word">Memory</span>${App.count(A.memory.filter((m) => !m.gone).length, 10)}</button>`,
     })
     if (!Data.can.ask)
       return html`${bar}<div class="page">${App.empty('Ask is not connected yet', 'It needs the CRM’s own server. Everything else here works without it.')}</div>`
-    const first = html`<div class="hello"><h2>What do you want to know, or change?</h2><p class="sub">It reads the ${D.records.length.toLocaleString('en-US')} records saved here, shows which ones it used, and changes nothing until you confirm.</p><div class="starters">${[
-      ['Deadlines', 'What closes in the next 14 days?'],
-      ['Changes', 'What changed this week?'],
-      ['Interview prep', 'Which firms still need interview questions?'],
-      ['Visas', 'Which open programs sponsor visas?'],
-      ['Clubs', 'Which clubs take new members in the fall?'],
-      ['Memory', 'Remember that I am focused on Summer 2028'],
-    ].map(([n, q]) => html`<button data-do="asknext" data-q="${q}"><small>${n}</small>${q}</button>`)}</div></div>`
-    return html`${bar}<div class="askpage ${A.side ? 'side-' + A.side : ''}"><aside class="col-threads" aria-label="Conversations">${threads()}</aside>
-      <div class="talk">${lost ? App.empty('That conversation is gone', 'It was deleted, or it belongs to another browser.', html`<a class="btn" href="#ask">Start a new one</a>`) : msgs.length ? html`<h2 class="sr">${t.title}</h2>${thinking(t)}` : first}${box('askbox', 'ask', A.text, about, msgs.length ? 'Ask a follow-up, or say what to change' : 'Ask, or say what to change')}</div>
-      <aside class="col-memory" aria-label="Memory">${memory()}</aside></div>`
+    return html`${bar}<div class="askpage ${A.side ? 'showing' : ''}"><aside class="chats" aria-label="Conversations">${past()}</aside>
+      <section class="talk ${begin ? 'begin' : ''}" aria-label="Conversation">${begin ? html`<h2 class="greet">${name ? `Hello, ${name}. What do you want to know?` : 'What do you want to know?'}</h2>` : html`<div class="chatlog">${gone ? App.empty('That conversation is gone', 'It was deleted, or it belongs to another person.', html`<button class="btn" data-do="asknew">Start a new one</button>`) : t ? talk(t) : ''}</div>`}${composer(false, !!t)}${begin ? asks(starts(), 'Questions to start with') : ''}${fine()}</section></div>`
   }
   screen('ask', draw, {
     enter: () => {
       if (!A.loaded) load()
-      A.all = {}
-      setTimeout(() => {
-        if (thread()) bottom()
-      }, 0)
+      Object.assign(A, { side: false, named: null, edit: null, open: {}, entered: true })
     },
   })
+  App.dialogs.memory = {
+    label: 'Memory',
+    close: () => {
+      A.memory = A.memory.filter((m) => !m.gone)
+    },
+    draw: () =>
+      html`<div class="sheet"><header class="bar"><h2 tabindex="-1">Memory</h2><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></header><div class="under"><p class="sub">What the assistant keeps in mind in every conversation.</p>${A.memory.length ? html`<ul class="memories">${A.memory.map((m) => html`<li data-key="mem-${m.key || m.id}">${m.gone ? html`<s>${m.text}</s><button class="btn quiet" data-do="unforget" data-id="${m.id}">${icon('undo')}Undo</button>` : html`<span>${m.text}</span><button class="btn quiet" data-do="forget" data-id="${m.id}" aria-label="Forget: ${m.text}">${icon('close')}Forget</button>`}</li>`)}</ul>` : html`<p class="blank">Nothing yet. Say “remember that I only want US programs” in any conversation, or write it here.</p>`}
+      <form class="mini inline" data-form="remember"><label class="sr" for="memnew">Something to remember</label><input id="memnew" type="text" data-in="memnew" value="${A.note}" maxlength="300" autocomplete="off" placeholder="I am focused on Summer 2028"><button class="btn">Remember</button></form></div></div>`,
+  }
+
+  /* ---- Typing, keys and clicks ---- */
+  const TALL = 200
   App.after(() => {
-    for (const b of document.querySelectorAll('#askbox,#chatbox')) {
+    const b = document.getElementById('askedit')
+    if (b) {
       b.style.height = 'auto'
-      b.style.height = Math.min(180, b.scrollHeight) + 'px'
+      b.style.height = Math.min(TALL, b.scrollHeight) + 'px'
+    }
+    /* The room kept for a scroll bar comes off the log's own margin, so the log and the bar have the same edges. */
+    for (const e of document.querySelectorAll('.chatlog'))
+      e.style.setProperty('--kept', (e.offsetWidth - e.clientWidth) / 2 + 'px')
+    sight()
+    /* Once what was opened is drawn: the log at its place, the box ready to type in. */
+    if (A.entered && box() && (A.loaded || !S.at.arg)) {
+      A.entered = false
+      setTimeout(() => {
+        settle()
+        if (!S.at.arg && innerWidth >= 1024) box()?.focus({ preventScroll: true })
+      }, 0)
     }
   })
+  setInterval(() => {
+    const e = A.now && document.querySelector('.work .clock')
+    if (e) e.textContent = spent(Date.now() - A.now.since)
+  }, 1000)
   onInput({
     askbox: (e) => {
       A.text = e.value
+      App.composer.track(e)
     },
     chatbox: (e) => {
       S.chat.text = e.value
+      App.composer.track(e)
+    },
+    askedit: (e) => {
+      A.edit.text = e.value
+    },
+    askname: (e) => {
+      A.named.text = e.value
+      return false
+    },
+    askpast: (e) => {
+      A.find = e.value
     },
     memnew: (e) => {
       A.note = e.value
       return false
     },
   })
+  const editOff = () => {
+      A.edit = null
+      render()
+    },
+    nameOff = () => {
+      A.named = null
+      render()
+    }
+  async function nameIt() {
+    const n = A.named,
+      t = n && A.threads.find((x) => x.id === n.id),
+      title = n?.text.trim()
+    nameOff()
+    if (!t || !title || title === t.title) return
+    const was = t.title
+    t.title = title
+    render()
+    try {
+      if (!(await Data.ask.rename(t.id, title)))
+        throw new Error('This copy of the CRM cannot rename conversations yet.')
+    } catch (e) {
+      t.title = was
+      render()
+      App.toast(e.message)
+    }
+  }
   App.onSubmit({
     ask: () => send(A.text),
-    chat: () => send(S.chat.text, false, true),
+    chat: () => send(S.chat.text, { panel: true }),
+    askedit: (e) => send(A.edit.text, { panel: inPanel(e), from: A.edit.i }),
+    askname: nameIt,
     remember: async () => {
       const t = A.note.trim()
       if (!t) return
@@ -311,7 +710,7 @@
       if (bad) return App.toast(bad)
       try {
         const m = await Data.ask.remember(t)
-        A.memory = [...A.memory, m]
+        A.memory = [...A.memory.filter((x) => x.id !== m.id), m]
         A.note = ''
         render()
       } catch (e) {
@@ -319,28 +718,77 @@
       }
     },
   })
-  App.keys.push((e) => {
-    if (['askbox', 'chatbox'].includes(e.target.id) && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault()
-      e.target.id === 'askbox' ? send(A.text) : send(S.chat.text, false, true)
-      return true
-    }
+  /* Before the frame's own keys, which would close the panel. */
+  addEventListener(
+    'keydown',
+    (e) => {
+      const id = e.target.id,
+        done = (f) => {
+          e.preventDefault()
+          e.stopPropagation()
+          f()
+        }
+      if (e.key === 'Enter' && !e.isComposing) {
+        if (['askbox', 'chatbox', 'askedit'].includes(id) && !e.shiftKey) done(() => e.target.form.requestSubmit())
+      } else if (e.key === 'Escape') {
+        if (id === 'askedit') done(editOff)
+        else if (id === 'askname') done(nameOff)
+        else if (A.side && S.at.name === 'ask' && !S.dialog) done(() => App.acts.side())
+      }
+    },
+    true,
+  )
+  document.addEventListener('focusout', (e) => {
+    if (e.target.id === 'askname' && A.named && e.target.isConnected) nameIt()
+  })
+  document.addEventListener('click', (e) => {
+    if (A.side && !e.target.closest('.chats, .talkbar, #toast')) App.acts.side()
   })
   const inPanel = (e) => !!e.closest('.chat'),
-    held = (e) => (inPanel(e) ? beside() : thread()),
-    at = (e) => held(e).messages[+e.dataset.i],
-    key = (e) => held(e).id + e.dataset.i
+    here = (e) => (inPanel(e) ? beside() : thread()),
+    said = (e) => here(e).messages[+e.dataset.i]
+  function attach(panel, id) {
+    if (panel) S.chat.about = id
+    else A.about = id
+    /* A question about something else starts its own conversation only when none is open. */
+    if (panel && beside()) S.chat.thread = beside().id
+    render()
+  }
+  const listed = (r) =>
+    [
+      R.titleOf(r),
+      App.under(r),
+      r.values.Deadline && `closes ${Kit.day(r.values.Deadline)}`,
+      Kit.link(r.values[T[r.type].link]),
+    ]
+      .filter(Boolean)
+      .join(', ')
   on({
-    asknext: (e) => send(e.dataset.q, false, inPanel(e)),
+    asknext: (e) => send(e.dataset.q, { panel: inPanel(e) }),
     askstop: () => stopper?.abort(),
+    askload: load,
+    askend: (e) => {
+      const l = e.closest('.talk, .chat').querySelector('.chatlog')
+      l.scrollTo({
+        top: l.scrollHeight,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      })
+    },
     noabout: (e) => {
       const p = inPanel(e)
       if (p) Object.assign(S.chat, { about: '', thread: beside()?.id || '' })
       else A.about = ''
       render()
-      document.getElementById(p ? 'chatbox' : 'askbox').focus()
+      box(p).focus()
+    },
+    asknew: () => {
+      A.threads = A.threads.filter((t) => t.id)
+      A.about = A.text = ''
+      App.go('ask')
+      setTimeout(() => box()?.focus(), 0)
     },
     chat: () => {
+      if (S.at.name === 'ask') return box()?.focus()
       if (S.chat) return App.acts.chatoff()
       App.askAbout(App.rec(S.peek || (S.at.name === 'record' ? S.at.arg : '')))
     },
@@ -349,70 +797,101 @@
       render()
       document.querySelector('[data-do=chat]')?.focus()
     },
-    chatask: (e) => send(e.dataset.q, true, true),
     chatnew: () => {
       Object.assign(S.chat, { fresh: true, thread: '' })
       render()
-      document.getElementById('chatbox').focus()
+      box(true).focus()
     },
-    memories: (e) => {
-      if (inPanel(e)) App.go('ask')
-      A.side = 'memory'
+    chatopen: (e) => {
+      Object.assign(S.chat, { fresh: false, thread: e.dataset.id, about: '' })
+      S.pop = ''
       render()
+      settle()
+      box(true).focus()
     },
+    memories: () => App.show('memory'),
+    askcopy: async (e) => {
+      const m = said(e)
+      App.acts.copy({
+        dataset: {
+          text: [
+            m.text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1'),
+            ...(m.records || []).map(App.rec).filter(Boolean).map(listed),
+          ].join('\n'),
+          say: m.who === 'you' ? 'Question copied.' : 'Answer copied.',
+        },
+      })
+    },
+    askedit: (e) => {
+      const i = +e.dataset.i
+      A.edit = { thread: here(e), i, text: here(e).messages[i].text }
+      render()
+      const b = document.getElementById('askedit')
+      b.focus({ preventScroll: true })
+      b.setSelectionRange(b.value.length, b.value.length)
+    },
+    askeditoff: editOff,
     askagain: (e) => {
-      const t = held(e),
-        i = +e.dataset.i,
-        q = t.messages[i - 1].text
-      t.messages = t.messages.slice(0, i - 1)
-      send(q, false, inPanel(e))
+      const from = +e.dataset.i - 1
+      send(here(e).messages[from].text, { panel: inPanel(e), from })
     },
-    askall: (e) => {
-      A.all[key(e)] = !A.all[key(e)]
+    askopen: (e) => {
+      const k = e.dataset.k
+      A.open[k] = !A.open[k]
       render()
     },
     aslist: (e) => {
-      const v = at(e).view
+      const v = said(e).view
       App.openList(v.type, { where: v.where, sort: v.sort })
     },
-    side: (e) => {
-      A.side = A.side === e.dataset.to ? '' : e.dataset.to
+    side: () => {
+      A.side = !A.side
       render()
-      if (A.side) document.querySelector(`.col-${A.side}`)?.scrollIntoView({ block: 'nearest' })
+      document.querySelector(A.side ? '.chats button' : '.talkbar')?.focus()
     },
+    askname: (e) => {
+      const t = A.threads.find((x) => x.id === e.dataset.id)
+      A.named = { id: t.id, text: t.title }
+      render()
+      document.getElementById('askname').select()
+    },
+    /* Forgotten at once, and still there to take back until the list is closed. */
     forget: async (e) => {
       const m = A.memory.find((x) => x.id === e.dataset.id)
       try {
         await Data.ask.forget(m.id)
-        A.memory = A.memory.filter((x) => x !== m)
+        m.gone = true
         render()
-        App.toast('Forgotten.', 'Undo', async () => {
-          const n = await Data.ask.remember(m.text)
-          A.memory = [...A.memory, n]
-          render()
-        })
+      } catch (x) {
+        App.toast(x.message)
+      }
+    },
+    unforget: async (e) => {
+      const m = A.memory.find((x) => x.id === e.dataset.id)
+      try {
+        const n = await Data.ask.remember(m.text)
+        m.key ||= m.id
+        Object.assign(m, n, { gone: false })
+        render()
       } catch (x) {
         App.toast(x.message)
       }
     },
     dropthread: (e) => {
-      const t = A.threads.find((x) => x.id === e.dataset.id),
-        was = A.threads
-      A.threads = was.filter((x) => x !== t)
+      const t = A.threads.find((x) => x.id === e.dataset.id)
+      A.threads = A.threads.filter((x) => x !== t)
       if (S.at.arg === t.id) App.go('ask')
       render()
-      let kept = false
-      const gone = setTimeout(() => kept || Data.ask.drop(t.id).catch((x) => App.toast(x.message)), 9000)
+      const gone = setTimeout(() => Data.ask.drop(t.id).catch((x) => App.toast(x.message)), 9000)
       App.toast('Conversation deleted.', 'Undo', () => {
-        kept = true
         clearTimeout(gone)
-        A.threads = was
+        A.threads.push(t)
         render()
       })
     },
     takeoffer: (e) => {
       if (!App.signed('offer-me')) return render()
-      const m = at(e),
+      const m = said(e),
         left = m.items.filter((x) => !x.saved)
       App.saveItems(
         left.map((x) => ({ ...x, by: S.me })),
@@ -425,12 +904,12 @@
       )
     },
     dropoffer: (e) => {
-      at(e).items = []
+      said(e).items = []
       render()
       App.toast('Nothing was changed.')
     },
     undooffer: async (e) => {
-      const m = at(e)
+      const m = said(e)
       await App.undo(
         m.items.flatMap((x) => x.saved || []),
         'Undone.',

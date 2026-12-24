@@ -1,0 +1,535 @@
+/* Ask, on its page and beside another screen: what it does with each part of an answer, and that nothing already on the screen
+   moves while an answer comes in.  node --test crm/ui/tests/check-ask.cjs   (build preview.html first: python3 crm/ui/build.py) */
+const { chromium } = require('playwright'),
+  { describe, test, before, after } = require('node:test'),
+  A = require('node:assert/strict'),
+  path = require('path'),
+  look = require('./overlap.js')
+let browser
+before(async () => {
+  browser = await chromium.launch()
+})
+after(() => browser.close())
+
+const CPUS = Math.min(4, require('os').availableParallelism())
+async function open(hash = 'ask', w = 1512, h = 860) {
+  const p = await browser.newPage({ viewport: { width: w, height: h }, reducedMotion: 'reduce' })
+  p.setDefaultTimeout(6000)
+  p.bad = []
+  p.on('pageerror', (e) => p.bad.push(e.message))
+  await p.addInitScript(() => localStorage.setItem('crm-me', '"AB"'))
+  await p.goto('file://' + path.join(__dirname, '../preview.html') + '#' + hash)
+  await p.waitForSelector('#main h1:not([aria-busy] h1)')
+  return p
+}
+const close = async (p) => {
+  await p.close()
+  A.deepEqual(p.bad, [])
+}
+/* Answers come from the test, part by part: window.say(part) gives one, window.end(error?) ends it. window.sent is what was asked. */
+const byHand = (p) =>
+  p.evaluate(() => {
+    window.sent = []
+    let n = 0
+    PreviewData.ask.send = (q, onPart, signal) =>
+      new Promise((done, fail) => {
+        window.sent.push(q)
+        window.say = onPart
+        window.end = (e) => (e ? fail(new Error(e)) : done())
+        signal.addEventListener('abort', () => fail(new DOMException('Stopped', 'AbortError')))
+        if (!window.away) onPart({ thread: { id: q.thread || 't' + ++n, title: q.text.slice(0, 60) } })
+      })
+  })
+const say = async (p, ...parts) => {
+  await p.evaluate((l) => l.forEach((x) => window.say(x)), parts)
+  await p.waitForTimeout(60)
+}
+const end = async (p, e) => {
+  await p.evaluate((e) => window.end(e), e)
+  await p.waitForTimeout(60)
+}
+const ask = async (p, q, box = '#askbox') => {
+  await p.fill(box, q)
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('.work.live')
+}
+const idle = (p) => p.waitForSelector('[data-do=askstop]', { state: 'detached' })
+const LONG = {
+  text: `Three of them need you first:\n\n1. **Quayside** closes first.\n2. [Its program](#PRG-0001) asks for a letter, and [this one](#PRG-9999) is gone.\n\n- one\n- two\n\n| Firm | Closes |\n|---|---|\n| Quayside Markets and Company International | 2027-01-20 |\n\n${'A longer sentence that fills the line and wraps onto the next one. '.repeat(12)}`,
+}
+const places = (p) =>
+  p.evaluate(() =>
+    Object.fromEntries(
+      [
+        ...document.querySelectorAll(
+          '.head h1, .head .acts > *, .composer, .composer-card, .composer-tools > *, .composer-trailing > *, .about button, .send, .fine, .chats-top > *, .chats li, .turn:last-child .you p, .work',
+        ),
+      ].map((e, i) => {
+        const b = e.getBoundingClientRect()
+        return [
+          `${i} ${e.className || e.tagName}`.split(' ').slice(0, 2).join(' '),
+          [b.left, b.top].map(Math.round).join(),
+        ]
+      }),
+    ),
+  )
+
+describe('ask', { concurrency: CPUS }, () => {
+  test('a question to start from is answered from the records, and the next one follows it up', async () => {
+    const p = await open()
+    await p.click('.asks button >> nth=0')
+    await p.waitForSelector('.them .found tbody tr')
+    await idle(p)
+    A.match(p.url(), /#ask-/)
+    A.ok((await p.locator('.them .found tbody tr').count()) > 0)
+    const q = await p.textContent('.asks button >> nth=0')
+    await p.click('.asks button >> nth=0')
+    await p.waitForSelector('.turn >> nth=1')
+    await idle(p)
+    A.ok(q.includes(await p.textContent('.turn:last-child .you p')))
+    A.equal(await p.locator('.chats li').count(), 1)
+    await close(p)
+  })
+  test('nothing moves while an answer comes in, and the newest question stays at the top', async () => {
+    const p = await open()
+    await byHand(p)
+    for (const q of ['What closes this week?', 'And after that?']) {
+      await ask(p, q)
+      const was = await places(p),
+        bad = [],
+        still = async (what) => {
+          const now = await places(p)
+          for (const k in was) if (now[k] !== was[k]) bad.push(`${what}: ${k} was at ${was[k]}, is at ${now[k]}`)
+        }
+      await say(p, { step: 'Reading programs' })
+      await still('a step')
+      await say(p, { step: 'Reading a much longer list of firms and universities' })
+      await still('another step')
+      await say(p, LONG)
+      await still('the words')
+      await say(p, { records: ['PRG-0001', 'PRG-0002', 'PRG-0003', 'PRG-0004', 'PRG-0005', 'PRG-0006', 'PRG-0007'] })
+      await still('the records')
+      await say(p, { next: ['Which of those are rolling?', 'What about the UK?'] })
+      await end(p)
+      await still('the end')
+      A.deepEqual(bad, [])
+      const top = await p.evaluate(
+        () =>
+          document.querySelector('.turn:last-child').getBoundingClientRect().top -
+          document.querySelector('.chatlog').getBoundingClientRect().top,
+      )
+      A.ok(Math.abs(top) < 2, `the newest question is ${top} from the top`)
+      A.ok(await p.isVisible('.further'))
+    }
+    await p.click('.further')
+    await p.waitForTimeout(80)
+    A.ok(!(await p.isVisible('.further')))
+    await close(p)
+  })
+  test('the words of an answer: lists, a table, links to what is saved, and nothing else', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'Tell me')
+    await say(p, LONG, {
+      text: '\n\n<img src=x onerror=window.bad=1> [press](javascript:window.bad=1) [here](https://bad.example)',
+    })
+    await end(p)
+    A.equal(await p.locator('.said ol li').count(), 2)
+    A.equal(await p.locator('.said ul li').count(), 2)
+    A.equal(await p.locator('.said tbody tr').count(), 1)
+    A.match(await p.textContent('.said table'), /Jan 20/)
+    A.deepEqual(await p.locator('.said a').evaluateAll((l) => l.map((a) => a.getAttribute('href'))), ['#PRG-0001'])
+    A.equal(await p.locator('.said img').count(), 0)
+    A.equal(await p.evaluate(() => window.bad), undefined)
+    await close(p)
+  })
+  test('at the usage limit the question is kept, what still works is offered, and trying again replaces the try', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'Write me a plan')
+    await say(p, {
+      error:
+        'Codex has reached its usage limit. The records can answer simple questions without it, but not this one: there is no way to look up “plan”.',
+      why: 'limit',
+      back: new Date(Date.now() + 864e5).toISOString(),
+      next: ['What closes today?'],
+    })
+    await end(p)
+    A.match(
+      await p.textContent('.outage'),
+      /The assistant is back .*M\..*Your question is kept\. The records can .*“plan”/,
+    )
+    A.match(await p.textContent('.fine'), /simple rules|back/)
+    A.equal(await p.textContent('.turn .you p'), 'Write me a plan')
+    A.match(await p.textContent('.turn .asks'), /What closes today\?/)
+    await p.click('[data-do=askagain]')
+    await say(p, {
+      text: 'Two close today.',
+      plain: { why: 'limit', back: new Date(Date.now() + 864e5).toISOString() },
+    })
+    await end(p)
+    A.equal(await p.locator('.turn').count(), 1)
+    A.match(await p.textContent('.work'), /Answered from your records, without the assistant/)
+    A.deepEqual(await p.evaluate(() => sent.map((s) => [s.text, s.from])), [
+      ['Write me a plan', undefined],
+      ['Write me a plan', 0],
+    ])
+    await close(p)
+  })
+  test('a limit that was kept in words only is still told calmly', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'What closes?')
+    await say(p, { error: 'Codex has reached its usage limit. It answers again at Dec 26th, 2099 6:01 PM.' })
+    await end(p)
+    A.match(await p.textContent('.outage'), /The assistant is back Dec 26, 2099, 6:01 PM\./)
+    await close(p)
+  })
+  test('an answer that ends with nothing in it says so, and so does a question that was kept alone', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'programs at Lazard')
+    await end(p)
+    A.match(await p.textContent('.outage'), /got no answer/)
+    await p.click('[data-do=askagain]')
+    await say(p, { text: 'Two.' })
+    await end(p)
+    A.equal(await p.locator('.outage').count(), 0)
+    await p.evaluate(() => {
+      App.S.ask.threads[0].messages.pop()
+      App.render()
+    })
+    A.match(await p.textContent('.outage'), /got no answer/)
+    await p.click('[data-do=askagain]')
+    A.equal(await p.evaluate(() => sent.at(-1).from), 0)
+    await end(p)
+    await close(p)
+  })
+  test('a question that never reached the server does not upset the count of the ones that did', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'One')
+    await say(p, { text: 'Yes.' })
+    await end(p)
+    await p.evaluate(() => (window.away = true))
+    await ask(p, 'Two')
+    await end(p, 'The CRM is not answering.')
+    A.match(await p.textContent('.outage'), /The CRM is not answering/)
+    await p.evaluate(() => (window.away = false))
+    await ask(p, 'Three')
+    await say(p, { text: 'Yes.' })
+    await end(p)
+    await p.click('.turn:last-child [data-do=askagain]')
+    A.equal(await p.evaluate(() => sent.at(-1).from), 2)
+    await end(p)
+    await close(p)
+  })
+  test('stop, edit a question, and copy an answer', async () => {
+    const p = await open()
+    await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await byHand(p)
+    await ask(p, 'What closes in Lodnon?')
+    await p.click('[data-do=askstop]')
+    await idle(p)
+    A.match(await p.textContent('.work'), /You stopped this answer/)
+    await p.hover('.you')
+    await p.click('[data-do=askedit]')
+    await p.keyboard.press('Escape')
+    A.equal(await p.locator('#askedit').count(), 0)
+    await p.hover('.you')
+    await p.click('[data-do=askedit]')
+    await p.fill('#askedit', 'What closes in London?')
+    await p.keyboard.press('Enter')
+    await say(p, { text: 'One **program**.', records: ['PRG-0001'] })
+    await end(p)
+    A.equal(await p.locator('.turn').count(), 1)
+    A.equal(await p.textContent('.you p'), 'What closes in London?')
+    await p.click('[data-do=askcopy][aria-label="Copy the answer"]')
+    await p.waitForSelector('#toast:has-text("Answer copied")')
+    A.match(await p.evaluate(() => navigator.clipboard.readText()), /^One program\.\n.+/)
+    await close(p)
+  })
+  test('conversations are grouped by day, found by their words, renamed, deleted and brought back', async () => {
+    const p = await open()
+    await byHand(p)
+    for (const [q, a] of [
+      ['First', 'About lemons'],
+      ['Second', 'About pears'],
+    ]) {
+      await p.click('[data-do=asknew]')
+      await p.waitForSelector('.begin')
+      await ask(p, q)
+      await say(p, { text: a })
+      await end(p)
+    }
+    await p.evaluate(() => {
+      App.S.ask.threads.find((t) => t.id === 't1').at = new Date(Date.now() - 3 * 864e5).toISOString()
+      App.render()
+    })
+    A.deepEqual(await p.locator('.chats h2').allTextContents(), ['Today', 'Previous 7 days'])
+    await p.fill('#askpast', 'lemon')
+    A.deepEqual(await p.locator('.chats li a').allTextContents(), ['First'])
+    await p.fill('#askpast', '')
+    await p.hover('.chats li:has-text("First")')
+    await p.click('[aria-label="Rename First"]')
+    await p.fill('#askname', 'Lemons')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.chats li a:text("Lemons")')
+    await p.hover('.chats li:has-text("Lemons")')
+    await p.click('[aria-label="Delete Lemons"]')
+    A.equal(await p.locator('.chats li').count(), 1)
+    await p.click('#toastDo')
+    A.equal(await p.locator('.chats li').count(), 2)
+    await p.click('.chats li a:text("Lemons")')
+    await p.waitForSelector('.said:has-text("lemons")')
+    await close(p)
+  })
+  test('it remembers, uses what it remembers, and forgets with a way back', async () => {
+    const p = await open()
+    await p.fill('#askbox', 'Remember that I only want UK programs')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.mem:has-text("UK")')
+    await idle(p)
+    await p.click('[data-do=memories]')
+    await p.click('.memories li:has-text("UK") [data-do=forget]')
+    await p.click('.memories li:has-text("UK") [data-do=unforget]')
+    await p.waitForSelector('.memories li:has-text("UK") [data-do=forget]')
+    await p.fill('#memnew', 'I am focused on Summer 2028')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.memories li:has-text("Summer 2028")')
+    await p.click('.memories li:has-text("UK") [data-do=forget]')
+    await p.waitForSelector('.memories s')
+    await p.keyboard.press('Escape')
+    A.deepEqual(await p.evaluate(() => App.S.ask.memory.filter((m) => /UK/.test(m.text))), [])
+    await close(p)
+  })
+  test('a change is shown old beside new, saved when confirmed, and put back', async () => {
+    const p = await open('PRG-0004')
+    const was = await p.evaluate(() => App.rec('PRG-0004').values.Location)
+    await p.click('.head [data-do=chat]')
+    await p.waitForSelector('.about')
+    await p.fill('#chatbox', 'Set the location to Boston')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.offer .main')
+    A.match(await p.textContent('.offer tbody'), /Location.*Boston/)
+    A.equal(await p.evaluate(() => App.rec('PRG-0004').values.Location), was)
+    await p.click('.offer .main')
+    await p.waitForSelector('.offer .pill.open')
+    A.equal(await p.evaluate(() => App.rec('PRG-0004').values.Location), 'Boston')
+    await p.click('[data-do=undooffer]')
+    await p.waitForSelector('.offer h3:has-text("Put back")')
+    A.equal(await p.evaluate(() => App.rec('PRG-0004').values.Location), was)
+    await close(p)
+  })
+  test('the panel knows the open record, goes on with an earlier conversation, and moves nothing', async () => {
+    const p = await open('PRG-0004')
+    await byHand(p)
+    await p.keyboard.press('a')
+    await ask(p, 'When does it close?', '#chatbox')
+    A.equal(await p.evaluate(() => sent[0].about), 'PRG-0004')
+    const was = await places(p)
+    await say(p, LONG, { records: ['PRG-0004', 'PRG-0005'] })
+    await end(p)
+    const now = await places(p)
+    for (const k in was) A.equal(now[k], was[k], k)
+    A.deepEqual(await p.evaluate(look), [])
+    A.ok(
+      await p.evaluate(() => {
+        const e = document.querySelector('.chat .found').parentElement
+        return e.scrollWidth <= e.clientWidth
+      }),
+      'the table is wider than the panel',
+    )
+    await p.click('[data-do=chatnew]')
+    await p.click('#chatpast')
+    await p.click('[data-do=chatopen]')
+    await p.waitForSelector('.chat .said')
+    await p.click('.chat .head a')
+    await p.waitForSelector('.askpage .said')
+    await close(p)
+  })
+  test('@ finds a record to ask about', async () => {
+    const p = await open()
+    await byHand(p)
+    await p.keyboard.type('What is open at @')
+    await p.waitForSelector('.composer-menu [role=option]')
+    await p.keyboard.type('quayside')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.about:has-text("Quayside")')
+    A.equal(await p.inputValue('#askbox'), 'What is open at ')
+    await p.keyboard.press('End')
+    await p.keyboard.type('now? mail a@b or @ 5pm')
+    A.equal(await p.locator('.composer-menu').count(), 0)
+    await p.keyboard.press('Enter')
+    A.equal(await p.evaluate(() => sent[0].about), 'FRM-011')
+    await end(p)
+    await close(p)
+  })
+  test('/ and the plus open one menu: arrows, Enter, Escape, and what was written stays', async () => {
+    const p = await open(),
+      lines = () => p.locator('.composer-menu [role=option]'),
+      on = () => p.textContent('.composer-menu [aria-selected=true] .composer-name')
+    await byHand(p)
+    await p.keyboard.type('/')
+    const first = await on(),
+      tall = await p.locator('.composer-menu').evaluate((e) => e.offsetHeight),
+      all = await lines().count()
+    await p.keyboard.press('ArrowDown')
+    A.notEqual(await on(), first)
+    await p.keyboard.press('ArrowUp')
+    A.equal(await on(), first)
+    await p.keyboard.type('add question')
+    A.ok((await lines().count()) < all)
+    A.equal(await p.locator('.composer-menu').evaluate((e) => e.offsetHeight), tall)
+    A.equal(await on(), 'Add a question')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('dialog.add[open]')
+    A.equal(await p.inputValue('#askbox'), '')
+    await p.keyboard.press('Escape')
+    await p.click('#askbox')
+    await p.keyboard.type('/clo')
+    await p.keyboard.press('Escape')
+    A.equal(await lines().count(), 0)
+    await p.keyboard.type('se')
+    A.equal(await lines().count(), 0)
+    A.equal(await p.inputValue('#askbox'), '/close')
+    await p.fill('#askbox', 'half a question')
+    await p.click('[data-do=composermenu][data-kind="/"]')
+    await lines().first().hover()
+    A.equal(await p.evaluate(() => document.activeElement.id), 'askbox')
+    await lines().first().click()
+    await p.waitForSelector('.work.live')
+    A.equal(await p.evaluate(() => sent[0].text), first)
+    A.equal(await p.inputValue('#askbox'), 'half a question')
+    await end(p)
+    await p.click('[data-do=composermenu][data-kind="@"]')
+    A.equal(await p.inputValue('#askbox'), 'half a question @')
+    await p.click('.chats-top')
+    A.equal(await lines().count(), 0)
+    A.equal(await p.inputValue('#askbox'), 'half a question ')
+    await close(p)
+  })
+  test('opening the menus and saying who answers move nothing', async () => {
+    for (const hash of ['ask', 'PRG-0004']) {
+      const p = await open(hash),
+        id = hash === 'ask' ? '#askbox' : '#chatbox',
+        bad = []
+      if (hash !== 'ask') await p.keyboard.press('a')
+      await byHand(p)
+      await ask(p, 'One', id)
+      await say(p, { text: 'Yes.' })
+      await end(p)
+      const was = await places(p),
+        still = async (what) => {
+          const now = await places(p)
+          for (const k in was)
+            if (now[k] !== was[k]) bad.push(`${hash}, ${what}: ${k} was at ${was[k]}, is at ${now[k]}`)
+        }
+      for (const s of ['[data-kind="/"]', id + '-who']) {
+        await p.click('.composer ' + s)
+        await still(s)
+        A.deepEqual(await p.evaluate(look), [])
+        await p.keyboard.press('Escape')
+      }
+      await p.evaluate(() => {
+        const m = App.S.ask.threads[0].messages.at(-1)
+        m.plain = { why: 'limit', back: new Date(Date.now() + 864e5).toISOString() }
+        App.render()
+      })
+      A.match(await p.getAttribute(id + '-who', 'aria-label'), /records/)
+      await still('the assistant is out')
+      A.deepEqual(bad, [])
+      await close(p)
+    }
+  })
+  test('the bar, its menu and what is around them begin on one edge, and the menu ends on a whole line', async () => {
+    for (const [w, h] of [
+      [1512, 860],
+      [1180, 720],
+      [390, 844],
+    ]) {
+      const p = await open('ask', w, h),
+        edges = (l) =>
+          p.evaluate(
+            (l) => l.flatMap((s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().left)),
+            l,
+          )
+      const at = await edges(['.composer-hint', '[data-do=composermenu][data-kind="/"]', '.asks .tile-icon'])
+      await p.click('[data-do=composermenu][data-kind="/"]')
+      at.push(...(await edges(['.composer-menu .tile-icon'])))
+      A.ok(
+        at.length > 8 && Math.max(...at) - Math.min(...at) < 1,
+        `${w}: left edges at ${[...new Set(at.map(Math.round))]}`,
+      )
+      const cut = await p.evaluate(() => {
+        const menu = document.querySelector('.composer-menu'),
+          more = menu.querySelector('.composer-more').getBoundingClientRect(),
+          end = more.height ? more.top : menu.getBoundingClientRect().bottom
+        return [...menu.querySelectorAll('[role=option]')].some((e) => {
+          const r = e.getBoundingClientRect()
+          return r.top < end - 1 && r.bottom > end + 1
+        })
+      })
+      A.ok(!cut, `${w}: a line of the menu is cut`)
+      await close(p)
+    }
+  })
+  test('a long question grows over what is under it and moves nothing', async () => {
+    const p = await open(),
+      spots = () =>
+        p
+          .locator('.greet, .asks button, .fine, .chats-top > *')
+          .evaluateAll((l) => l.map((e) => e.getBoundingClientRect().top))
+    const was = await spots()
+    await p.fill('#askbox', 'one\ntwo\nthree\nfour\nfive\nsix')
+    A.deepEqual(await spots(), was)
+    await close(p)
+  })
+  for (const [w, h] of [
+    [1512, 860],
+    [1180, 720],
+    [1024, 768],
+    [768, 1024],
+    [390, 844],
+    [320, 640],
+  ])
+    test(`no text over other text, and nothing off the side, at ${w}`, async () => {
+      const p = await open('ask', w, h),
+        bad = [],
+        see = async (what) => {
+          bad.push(...(await p.evaluate(look)).map((x) => `${what}: ${x}`))
+          if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth))
+            bad.push(`${what}: off the side`)
+        }
+      await see('start')
+      await p.click('.composer [data-kind="/"]')
+      await see('the menu')
+      await p.click('.composer [data-kind="/"]')
+      await byHand(p)
+      const long =
+        'What closes in the next two weeks at every firm in New York, London and Hong Kong that sponsors a visa?'
+      await ask(p, long)
+      await see('working')
+      await say(p, { step: 'Reading programs' }, LONG, {
+        records: ['PRG-0001', 'PRG-0002', 'QUE-0001'],
+        used: ['m1'],
+        next: [long, 'What about the UK?'],
+      })
+      await end(p)
+      await see('answered')
+      await p.evaluate(() => document.querySelector('.chatlog').scrollTo(0, 1e6))
+      await see('its end')
+      await ask(p, 'And after that?')
+      await say(p, {
+        error: 'Codex has reached its usage limit.',
+        why: 'limit',
+        back: new Date(Date.now() + 2 * 864e5).toISOString(),
+      })
+      await end(p)
+      await see('the limit')
+      if (w < 1100) await p.click('.talkbar')
+      await see('conversations')
+      await close(p)
+      A.deepEqual(bad, [])
+    })
+})

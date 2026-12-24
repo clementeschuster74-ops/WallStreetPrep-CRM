@@ -213,6 +213,12 @@ window.PreviewData = (() => {
         D.ask.memory = D.ask.memory.filter((m) => m.id !== mid)
         keep()
       },
+      async rename(tid, title) {
+        const t = D.ask.threads.find((t) => t.id === tid)
+        if (t) t.title = title
+        keep()
+        return { id: tid, title }
+      },
       async drop(tid) {
         D.ask.threads = D.ask.threads.filter((t) => t.id !== tid)
         keep()

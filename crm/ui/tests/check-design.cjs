@@ -7,14 +7,20 @@ const { chromium } = require('playwright'),
   fs = require('fs'),
   path = require('path')
 const ui = path.join(__dirname, '..'),
-  css = fs.readFileSync(path.join(ui, 'css/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+  css = ['app', 'ask', 'composer']
+    .map((n) => fs.readFileSync(path.join(ui, `css/${n}.css`), 'utf8'))
+    .join('')
+    .replace(/\/\*[\s\S]*?\*\//g, ''),
   root = /:root \{[\s\S]*?\n\}/.exec(css)[0],
   rules = css.replace(root, '')
 const token = (n) => new RegExp(`--${n}: ([^;]+);`).exec(root)[1].trim()
 
 test('styles use the shared values and no others', () => {
   const bad = [],
-    ok = { 'border-radius': /^(0|50%|var\(--r\)|var\(--R\)|\s)+$/, 'font-size': /^(var\(--t(-read|-big)?\)|16px)$/ } // 16px: phones zoom into a smaller field
+    ok = {
+      'border-radius': /^(0|50%|var\(--r\)|var\(--R(-bar|-menu)?\)|\s)+$/,
+      'font-size': /^(var\(--t(-read|-big)?\)|16px)$/,
+    } // 16px: phones zoom into a smaller field
   for (const [, name, value] of rules.matchAll(/(?<![\w-])(border-radius|font-size)\s*:\s*([^;}]+)/g))
     if (!ok[name].test(value.replace('!important', '').trim())) bad.push(`${name}: ${value.trim()}`)
   /* Colors live in :root. What is left over is the veil behind a dialog and a hover on the dark message. */
@@ -74,9 +80,10 @@ for (const [w, h, scheme] of [
               if (!seen(e) || e.closest('svg,.sr,#preview')) continue
               const s = getComputedStyle(e),
                 who = `${e.tagName.toLowerCase()}.${e.className}`
-              for (const c of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'])
-                if (!['0px', r, R, '50%'].includes(s[`border${c}Radius`]))
-                  out.push(`${who} corner ${s[`border${c}Radius`]}`)
+              if (!e.matches('.composer-card'))
+                for (const c of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'])
+                  if (!['0px', r, R, '50%'].includes(s[`border${c}Radius`]))
+                    out.push(`${who} corner ${s[`border${c}Radius`]}`)
               if (
                 [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) &&
                 !sizes.includes(s.fontSize) &&

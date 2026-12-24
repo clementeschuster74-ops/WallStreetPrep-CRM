@@ -1,0 +1,808 @@
+/* Ask: the conversations on the left, the conversation in the middle, and the same conversation beside another screen.
+   Every size, corner and color comes from the top of app.css. */
+
+/* The page takes the height there is, and only the log and the list of conversations scroll. */
+#main:has(> .askpage) {
+  display: flex;
+  flex-direction: column;
+}
+.askpage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / 240px minmax(0, 1fr);
+}
+.head:has(+ .askpage) {
+  flex-wrap: nowrap;
+}
+.head:has(+ .askpage) h1 {
+  flex: 0 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.head:has(+ .askpage) .acts {
+  flex: none;
+}
+
+/* The conversations */
+.chats {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--page);
+}
+.chats-top {
+  display: grid;
+  gap: 8px;
+  padding: 16px 12px 8px;
+}
+.chats-top input:not(:hover, :focus) {
+  border-color: var(--line-2);
+}
+.chats-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 12px 16px;
+}
+.chats-list > :is(p, .btn) {
+  margin: 8px;
+}
+.chats h2 {
+  padding: 12px 8px 4px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.chats li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--h);
+  border-radius: var(--r);
+}
+.chats li:hover {
+  background: var(--hover);
+}
+.chats li:has([aria-current='page']) {
+  background: var(--press);
+  color: var(--strong);
+  font-weight: 500;
+}
+.chats li > a {
+  flex: 1;
+  padding: 0 8px;
+  line-height: var(--h);
+  border-radius: var(--r);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chats li > form {
+  flex: 1;
+}
+.chats li input {
+  padding-inline: 7px;
+}
+/* Over the end of the name, so that showing them moves nothing. */
+.chats .asktools {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  border-radius: var(--r);
+  background: inherit;
+  opacity: 0;
+}
+.chats li:hover .asktools {
+  background: var(--hover);
+}
+.chats li:has([aria-current='page']) .asktools {
+  background: var(--press);
+}
+.chats li:is(:hover, :focus-within) .asktools {
+  opacity: 1;
+}
+
+/* The middle: one column to read, with the box to write in under it */
+.talk,
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+/* Its own height is the measure for the newest turn below. Room for a scroll bar is kept on both sides, so it stays centered. */
+.chatlog {
+  flex: 1;
+  container-type: size;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+.messages,
+.composer,
+.greet,
+.talk > .asks {
+  width: 100%;
+  max-width: 768px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+.turn {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding-block: 24px 16px;
+}
+/* The newest question can always sit at the top, and its answer grows into the space below it. */
+.turn:last-child {
+  min-height: 100cqh;
+}
+.you {
+  display: grid;
+  justify-items: end;
+}
+.you > p {
+  max-width: min(560px, 88%);
+  padding: 8px var(--in);
+  border-radius: var(--R);
+  background: var(--hover);
+  color: var(--strong);
+  font-size: var(--t-read);
+  line-height: 24px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.you > small {
+  margin-bottom: 4px;
+}
+.you.editing {
+  justify-items: stretch;
+}
+.them {
+  display: grid;
+  gap: 12px;
+}
+/* What can be done with a message is there on the newest one, and on the others when they are pointed at. Its room is always kept. */
+.turn .asktools {
+  display: flex;
+  min-height: var(--h);
+  margin-inline: -8px;
+}
+.turn .you .asktools,
+.turn:not(:last-child) .them .asktools {
+  opacity: 0;
+}
+.turn :is(.you, .them):is(:hover, :focus-within) .asktools {
+  opacity: 1;
+}
+
+/* One line over each answer: working, then done */
+.work {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--muted);
+}
+button.work {
+  justify-self: start;
+  border-radius: var(--r);
+}
+button.work:hover {
+  color: var(--strong);
+}
+.work[aria-expanded='true'] .icon {
+  rotate: 90deg;
+}
+.work .clock {
+  font-variant-numeric: tabular-nums;
+}
+.spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.how {
+  display: grid;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line-2);
+  color: var(--muted);
+}
+
+/* The answer */
+.said {
+  display: grid;
+  gap: 12px;
+  color: var(--strong);
+  font-size: var(--t-read);
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.said p {
+  white-space: pre-line;
+}
+.said :is(ul, ol) {
+  display: grid;
+  gap: 4px;
+  padding-left: 24px;
+}
+.said ul {
+  list-style: disc;
+}
+.said ol {
+  list-style: decimal;
+}
+.said li::marker {
+  color: var(--muted);
+}
+.said :is(p, li, td) a {
+  color: var(--brand);
+  font-weight: 500;
+}
+.said :is(p, li, td) a:hover {
+  text-decoration: underline;
+}
+.answer-table {
+  border: 1px solid var(--line-2);
+  border-radius: var(--R);
+  overflow: hidden;
+}
+.said .answer-table {
+  overflow-x: auto;
+}
+.mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t);
+  line-height: 20px;
+}
+.mini-table th {
+  text-align: start;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 6px 12px;
+  background: var(--soft);
+}
+.mini-table td {
+  padding: 8px 12px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.said .mini-table :is(td, th) {
+  min-width: 96px;
+}
+.mini-table tr + tr :is(td, th),
+.mini-table tbody tr:first-child td {
+  border-top: 1px solid var(--line);
+}
+.mini-table tbody tr:hover {
+  background: var(--hover);
+}
+.mini-table td b {
+  font-weight: 500;
+  color: var(--strong);
+}
+.mini-table td small {
+  display: block;
+}
+.mini-table td .when small {
+  display: inline;
+}
+.marked {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.marked:hover b {
+  color: var(--brand);
+}
+.found td > small {
+  padding-left: 28px;
+}
+.found td > small a {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+/* A column's width comes from how many there are, never from what is in it. */
+.found {
+  table-layout: fixed;
+}
+.found.n3 th:nth-child(2) {
+  width: 21%;
+}
+.found.n3 th:nth-child(3) {
+  width: 96px;
+}
+.found.n3 th:nth-child(4) {
+  width: 140px;
+}
+.found.n2 th + th {
+  width: 22%;
+}
+.found.n1 th + th {
+  width: 30%;
+}
+.mem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+}
+.mem .icon {
+  margin-top: 2px;
+}
+.mem .btn {
+  margin-block: -6px;
+}
+
+/* No answer: a plain message, with the question kept above it */
+.outage {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px var(--in);
+  border: 1px solid var(--line-2);
+  border-radius: var(--R);
+  background: var(--soft);
+}
+.outage > .icon {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.outage > div {
+  flex: 1;
+}
+.outage p {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.outage .btn {
+  flex: none;
+}
+
+/* Questions to press */
+.asks li + li {
+  border-top: 1px solid var(--line);
+}
+.asks button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px var(--in);
+  border-radius: var(--r);
+  color: var(--strong);
+}
+.asks button:hover {
+  background: var(--hover);
+}
+.asks .icon {
+  color: var(--muted);
+}
+.asks .tile-icon .icon {
+  color: inherit;
+}
+.asks span {
+  flex: 1;
+}
+.asks small {
+  flex: 0 1 auto;
+  text-align: end;
+}
+
+/* Changes, old beside new */
+.offer {
+  border: 1px solid var(--brand);
+  border-radius: var(--R);
+  overflow: hidden;
+}
+.offer > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 4px var(--in);
+  background: var(--brand-soft);
+}
+.offer .group {
+  border-top: 1px solid var(--line);
+}
+.offer .group > :is(a, b) {
+  display: block;
+  padding: 8px var(--in);
+  font-weight: 500;
+  color: var(--strong);
+}
+.offer .group > a:hover {
+  color: var(--brand);
+}
+.diff {
+  table-layout: fixed;
+}
+.diff :is(td, th):first-child {
+  width: 30%;
+}
+.diff ins {
+  background: var(--good-soft);
+  color: var(--good);
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: var(--r);
+  box-decoration-break: clone;
+}
+.offer > .hint {
+  padding: 6px var(--in);
+  border-top: 1px solid var(--line);
+}
+.offer > .acts {
+  padding: 8px var(--in);
+  border-top: 1px solid var(--line);
+}
+
+/* A question being changed */
+.askfield:has(> textarea) {
+  padding: 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--R);
+  background: var(--page);
+}
+.askfield:has(> textarea:focus) {
+  border-color: var(--edge);
+}
+.askfield > textarea {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  font-size: var(--t-read);
+  line-height: 24px;
+}
+.askfield > .askrow {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 0;
+  padding: 0;
+  margin-top: 4px;
+}
+
+/* In the bar: what the question is about, who answers, and the way to the end of the answer. composer.css draws the bar. */
+.about {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--h);
+  padding-left: 8px;
+  border-radius: var(--r);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 500;
+}
+.about > span {
+  max-width: 320px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.about .iconbtn {
+  color: inherit;
+}
+/* Its place is kept, so nothing beside it moves. */
+.further.off {
+  visibility: hidden;
+}
+/* Both words lie in one place, as wide as the longer one. */
+.either {
+  display: grid;
+  justify-items: end;
+}
+.either > * {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.either > [aria-hidden='true'] {
+  visibility: hidden;
+}
+/* It stands off the bar as its other menus do, at the end it opens from. */
+.composer .popwrap {
+  position: static;
+}
+.composer .pop {
+  inset: auto 0 calc(100% + 8px) auto;
+  width: 300px;
+  border-radius: var(--R-menu);
+  cursor: default;
+}
+.answerers {
+  padding: 8px;
+}
+.answerers dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--strong);
+  font-weight: 500;
+}
+.answerers dt .icon + .icon,
+.answerers dt .icon:last-child:not(:first-child) {
+  margin-left: auto;
+  color: var(--brand);
+}
+.answerers dd {
+  margin: 0;
+  padding-left: 24px;
+  color: var(--muted);
+}
+.answerers dd + dt {
+  margin-top: 12px;
+}
+.earlier button {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  min-height: var(--h);
+  padding: 4px 8px;
+  border-radius: var(--r);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A narrow bar keeps what the question is about and leaves out words. The line under it says who answers. */
+@container (max-width: 472px) {
+  .rest,
+  .answerer {
+    display: none;
+  }
+}
+@container (max-width: 340px) {
+  .popwrap:has(.either),
+  .btn > .down {
+    display: none;
+  }
+}
+.fine {
+  margin-top: auto;
+  padding: 8px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* A new conversation: a greeting, the box, and questions that the records can answer. The box keeps the room it has and grows
+   over what is under it. */
+.begin {
+  overflow-y: auto;
+}
+.begin .greet {
+  margin-top: auto;
+  padding-block: 24px 20px;
+  font-size: var(--t-big);
+  line-height: 28px;
+  text-align: center;
+}
+.begin .composer {
+  z-index: 3;
+  flex: none;
+  height: calc(88px + var(--h));
+  padding-top: 0;
+}
+.begin .composer textarea {
+  min-height: 48px;
+}
+.begin .composer .pop {
+  inset-block: calc(100% + 8px) auto;
+}
+/* Each question has 12px of its own above its words, so it stands as far under the box as the greeting stands over it. */
+.begin > .asks {
+  margin-bottom: auto;
+  padding-block: 12px;
+}
+.begin > .fine {
+  margin-top: 0;
+}
+
+/* Beside another screen: the same, in a narrow column */
+.chat .composer {
+  padding-inline: 12px;
+}
+.chat .messages,
+.chat .hello {
+  padding-inline: calc(12px - var(--kept, 0px));
+}
+.chat .hello {
+  padding-block: 24px 16px;
+}
+.chat .hello h3 {
+  margin: 0 var(--in) 8px;
+  font-size: var(--t-read);
+  line-height: 24px;
+}
+.chat .asks button {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.chat .asks span {
+  flex: 1 1 70%;
+}
+.chat .asks .tile-icon + span + small {
+  flex: 1 0 100%;
+  padding-left: 32px;
+  text-align: start;
+}
+.chat .mini-table :is(td, th) {
+  padding-inline: 8px;
+}
+/* The outer cells begin and end where the words in the bar do. */
+.messages .mini-table :is(td, th):first-child {
+  padding-left: var(--in);
+}
+.messages .mini-table :is(td, th):last-child {
+  padding-right: var(--in);
+}
+.chat .about > span {
+  max-width: 220px;
+}
+.chat .outage {
+  flex-wrap: wrap;
+}
+.chat .outage > div {
+  flex-basis: 70%;
+}
+.chat .outage .btn {
+  margin-left: 28px;
+}
+
+/* In a narrow column a record takes the whole width, and its values stand under its name. */
+@container (max-width: 480px) {
+  .messages .found thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .messages .found :is(tbody, tr, td) {
+    display: block;
+    width: auto;
+  }
+  .messages .found tbody tr {
+    padding-block: 8px;
+  }
+  .messages .found tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .messages .found tbody tr td {
+    padding-block: 0;
+    border: 0;
+  }
+  .messages .found td + td {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+    padding-left: calc(var(--in) + 28px);
+  }
+  .messages .found td + td::before {
+    content: attr(data-name);
+    flex: 0 0 80px;
+    color: var(--muted);
+  }
+}
+
+/* What it remembers */
+dialog.memory {
+  width: min(560px, calc(100vw - 32px));
+}
+.memory .under {
+  padding-top: 12px;
+}
+.memory .under > .blank {
+  margin-top: 12px;
+}
+.memories {
+  margin-top: 8px;
+}
+.memories li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+  border-top: 1px solid var(--line);
+}
+.memories :is(span, s) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+/* Narrower windows: the conversations open over the page */
+.talkbar {
+  display: none;
+}
+@media (max-width: 1099px) {
+  .askpage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chats {
+    display: none;
+  }
+  .showing .chats {
+    display: flex;
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 5;
+    width: min(300px, 86vw);
+    box-shadow: var(--float);
+  }
+  .talkbar {
+    display: inline-flex;
+  }
+}
+@media (max-width: 1023px) {
+  #main:has(> .askpage) {
+    height: calc(100dvh - 52px);
+    padding-bottom: calc(57px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 759px) {
+  .messages {
+    padding-inline: calc(12px - var(--kept, 0px));
+  }
+  .composer,
+  .greet,
+  .talk > .asks {
+    padding-inline: 12px;
+  }
+  .asks button {
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .asks span {
+    flex: 1 1 70%;
+  }
+  .asks .tile-icon + span + small {
+    flex: 1 0 100%;
+    padding-left: 32px;
+    text-align: start;
+  }
+  .outage {
+    flex-wrap: wrap;
+  }
+  .outage > div {
+    flex-basis: 70%;
+  }
+  .outage .btn {
+    margin-left: 28px;
+  }
+  /* One line or two, it takes the room of two. */
+  .fine {
+    min-height: 56px;
+  }
+}
+@media (max-width: 479px) {
+  .head:has(+ .askpage) :is(.word, .crumb, .slash) {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .chats .asktools,
+  .turn .you .asktools,
+  .turn:not(:last-child) .them .asktools {
+    opacity: 1;
+  }
+  .chats li > a {
+    padding-right: calc(2 * var(--h));
+  }
+}

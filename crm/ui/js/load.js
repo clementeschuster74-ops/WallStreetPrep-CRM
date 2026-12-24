@@ -7,6 +7,7 @@ const SCRIPTS = [
   'data',
   'app',
   'form',
+  'composer',
   'screens/record',
   'screens/list',
   'screens/timeline',

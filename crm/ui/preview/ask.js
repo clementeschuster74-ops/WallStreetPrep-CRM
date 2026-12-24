@@ -35,6 +35,7 @@ const PreviewAsk = (() => {
         num = { two: 2, three: 3, four: 4 }
       if (/clos|due|deadline|end/i.test(text)) {
         if (n) where.Deadline = [`next ${(num[n[1].toLowerCase()] || +n[1]) * (/week/i.test(n[2]) ? 7 : 1)} days`]
+        else if (/today/i.test(text)) where.Deadline = ['next 0 days']
         else if (/this week|next 7|next week|soon/i.test(text))
           where.Deadline = [/next week/i.test(text) ? 'next 14 days' : 'next 7 days']
         else if (/this month|january|month/i.test(text)) where.Deadline = ['next 30 days']
@@ -139,7 +140,7 @@ const PreviewAsk = (() => {
   async function tell(text, r, all, give) {
     const v = r.values,
       sum = /summar|tell me about|overview|what is this/i.test(text),
-      next = /next|should i do|missing|to do/i.test(text),
+      next = /next|should i do|missing|blank|to do/i.test(text),
       t = R.T[r.type]
     if (!sum && !next) return false
     await give({ step: `Read ${R.nameOf(r)}` })
@@ -190,7 +191,7 @@ const PreviewAsk = (() => {
     })
     return true
   }
-  return async function ask({ thread, text, about }, onPart, signal, { D, id, now, wait }) {
+  return async function ask({ thread, text, about, from }, onPart, signal, { D, id, now, wait }) {
     let th = D.ask.threads.find((t) => t.id === thread)
     if (!th) {
       th = {
@@ -202,7 +203,8 @@ const PreviewAsk = (() => {
       D.ask.threads.unshift(th)
     }
     th.at = now()
-    th.messages.push({ who: 'you', at: now(), text })
+    if (from !== undefined) th.messages.length = from
+    th.messages.push({ who: 'you', at: now(), text, about })
     D.ask.threads = [th, ...D.ask.threads.filter((t) => t !== th)]
     const reply = { who: 'ask', at: now(), text: '' },
       stop = () => signal?.aborted
@@ -260,7 +262,9 @@ const PreviewAsk = (() => {
               )
               .sort((a, b) => R.titleOf(b).length - R.titleOf(a).length)
           : [],
-        one = named[0] || (about && all.find((r) => r.id === about))
+        opened_ = about && all.find((r) => r.id === about),
+        one =
+          named[0] || (opened_?.type === 'program' ? R.refRecord({ to: 'firm' }, opened_.values.Firm, all) : opened_)
       await give({ step: `Looked through ${Kit.plural(all.length, 'saved record')}` })
       await wait(350)
       if (
@@ -280,6 +284,22 @@ const PreviewAsk = (() => {
         })
         if (opened.length) await give({ records: opened.map((x) => x.record) })
         return await give({ next: ['Which of those are rolling?', 'What closes in the next 14 days?'] })
+      }
+      if (/\bupdates\b/i.test(text)) {
+        const l = D.queue.filter((q) => q.state === 'open')
+        return await give({
+          text: l.length
+            ? `${Kit.plural(l.length, 'find')} ${l.length === 1 ? 'waits' : 'wait'} for you in Updates:\n${l.map((q) => `- ${q.kind === 'new' ? `**New ${R.T[q.type].one}**: ${q.row[R.T[q.type].title]}` : `**${q.column}** of [${R.nameOf(all.find((r) => r.id === q.record))}](#${q.record})`}`).join('\n')}`
+            : 'Nothing waits in Updates.',
+        })
+      }
+      const city = /\bin ([A-Z][\w. ]+)\?$/.exec(text)?.[1],
+        there =
+          city &&
+          all.filter((r) => r.type === 'program' && r.values.Status === 'Opened' && r.values.Location?.includes(city))
+      if (there?.length) {
+        await give({ text: `${Kit.plural(there.length, 'open program')} in ${city}.` })
+        return await give({ records: there.map((r) => r.id) })
       }
       const cmp = named.filter((r) => r.type === 'firm')
       if (cmp.length > 1 && /compare|versus|\bvs\b|difference|\bor\b/i.test(text)) {

@@ -4,34 +4,36 @@ Plain HTML, CSS and JavaScript. No framework and no build step. The server serve
 `schema.json` is one level up, at `crm/schema.json`. `preview.html` is the whole thing in one file on invented
 records. `python3 crm/ui/build.py` makes it; it is not in git.
 
-| Where          | What                                                                                                                  |
-| -------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `schema.json`  | Every kind of record, its fields, lists, columns, filters and ready-made views. The one file to change for new fields |
-| `js/kit.js`    | Safe markup, drawing without losing the cursor, dates, icons                                                          |
-| `js/rules.js`  | What a good value is, and what a pasted text is about. No screen code. `crm/engine/intake.py` repeats the checks      |
-| `js/query.js`  | One way to filter and sort, shared by lists, saved views and Ask                                                      |
-| `js/groups.js` | How a list splits into groups, and which tint each value has                                                          |
-| `js/data.js`   | Every call to the server. Nothing else in here talks to it                                                            |
-| `js/app.js`    | The frame: addresses, clicks, keys, menus, messages, undo                                                             |
-| `js/form.js`   | The boxes for each kind of field, shared by Add, editing and Fill in blanks                                           |
-| `js/screens/`  | One file for each screen                                                                                              |
-| `css/app.css`  | The one set of values, at the top, then the shared pieces                                                             |
-| `preview/`     | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                 |
-| `tests/`       | See below                                                                                                             |
+| Where                                | What                                                                                                                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema.json`                        | Every kind of record, its fields, lists, columns, filters and ready-made views. The one file to change for new fields                                    |
+| `js/kit.js`                          | Safe markup, drawing without losing the cursor, dates, icons                                                                                             |
+| `js/rules.js`                        | What a good value is, and what a pasted text is about. No screen code. `crm/engine/intake.py` repeats the checks                                         |
+| `js/query.js`                        | One way to filter and sort, shared by lists, saved views and Ask                                                                                         |
+| `js/groups.js`                       | How a list splits into groups, and which tint each value has                                                                                             |
+| `js/data.js`                         | Every call to the server. Nothing else in here talks to it                                                                                               |
+| `js/app.js`                          | The frame: addresses, clicks, keys, menus, messages, undo                                                                                                |
+| `js/form.js`                         | The boxes for each kind of field, shared by Add, editing and Fill in blanks                                                                              |
+| `js/screens/`                        | One file for each screen                                                                                                                                 |
+| `css/app.css`                        | The one set of values, at the top, then the shared pieces                                                                                                |
+| `css/ask.css`                        | The assistant's page and its panel, made from those values                                                                                               |
+| `js/composer.js`, `css/composer.css` | The bar to write a question in, on the assistant's page and in its panel. Adapted from DeepSeek Harness (MIT): the notice at the top of both files stays |
+| `preview/`                           | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                                                    |
+| `tests/`                             | See below                                                                                                                                                |
 
 ## How it stays consistent
 
 Every size, corner and color is a value at the top of `css/app.css`. Nothing else sets its own, and
 `tests/check-design.cjs` fails when a screen does.
 
-| Value                                                        | What it is for                                                                   |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `--r` 4px, `--R` 8px                                         | Corners: controls and tags, then panels                                          |
-| `--h` 32px (44px on touch), `--bar` 48px                     | Height of every control, then of the bar at the top of a screen                  |
-| `--t` 13px, `--t-read` 15px, `--t-big` 20px                  | Type: the app, text to read, one headline                                        |
-| `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                |
-| `--brand`                                                    | The one main button on a screen, links and what is chosen                        |
-| `--c0` to `--c9`, `--b0` to `--b9`                           | Ten tints, for tags and for the icon of each kind of record. Never for a control |
+| Value                                                        | What it is for                                                                                                                          |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--r` 4px, `--R` 8px                                         | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in and `--R-menu` for its menus, and nothing else |
+| `--h` 32px (44px on touch), `--bar` 48px                     | Height of every control, then of the bar at the top of a screen                                                                         |
+| `--t` 13px, `--t-read` 15px, `--t-big` 20px                  | Type: the app, text to read, one headline                                                                                               |
+| `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                                                                       |
+| `--brand`                                                    | The one main button on a screen, links and what is chosen                                                                               |
+| `--c0` to `--c9`, `--b0` to `--b9`                           | Ten tints, for tags and for the icon of each kind of record. Never for a control                                                        |
 
 Shared pieces, so that a new screen looks like the others:
 
@@ -55,6 +57,9 @@ column before and after each action, and fails on a shift of a pixel. What keeps
   `App.several(text)` turns a long list of places into the first one and "and 5 more".
 - The bar, the tabs, the filters and the line under them each have one height and never wrap.
 - An open record and the assistant lie over the page, on every screen. Messages float. Neither pushes anything.
+- A new question goes to the top of the conversation and stays there while its answer fills in below. The page never follows
+  the words down by itself; the arrow beside Send does.
+- The bar keeps every button in its place. Its menus lie over the page and keep the height they opened with.
 - What the job boards bring waits behind "Show them" in the menu until the person asks for it or goes to another screen.
 - Going back returns to the same row. An open record is a step of its own, so Back closes it first (`App.openPeek`).
 - A group counts every row it has, drawn or not, and "Show 200 more" only adds rows after the last (`laid` in
@@ -64,7 +69,7 @@ column before and after each action, and fails on a shift of a pixel. What keeps
 - The pencil of a cell has room of its own at the end of it, so it covers no text when it shows.
 - A button that comes and goes keeps its place while it is away, as "Clear filters" does.
 
-Text, icons, buttons and tags never lie over each other. `tests/check-text.cjs` fills every kind of record with the longest values there are.
+Text, icons, buttons and tags never lie over each other; `tests/overlap.js` finds it. `tests/check-text.cjs` fills every kind of record with the longest values there are.
 
 Home is a welcome, what to add, and cards of one size. Each card is an entry in `CARDS` in `js/screens/home.js`: its rows, its
 lines, where the rest is, and what it says when it is empty. A card shows five lines at most, one for each firm. No charts.
@@ -132,6 +137,7 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
     node --test crm/ui/tests/check-still.cjs          nothing moves unless the person moved it, with about 4,000 records
     node --test crm/ui/tests/check-open.cjs           the page opens though the server refuses a file, whichever it is
     node --test crm/ui/tests/check-text.cjs           no text, icon or button over another, and no text cut, with the longest values, at ten widths
+    node --test crm/ui/tests/check-ask.cjs            the assistant: every part of an answer, and that nothing moves while one comes in
     node --test crm/ui/tests/check-design.cjs         corners, heights, type and colors on every screen; needs the preview and Playwright
 
 The second also opens ten screens at seven sizes, light and dark, and fails on anything that runs off the side, a control

@@ -75,6 +75,12 @@ Python's own library and plain JavaScript: nothing to install and no build. Run 
 (`README.md` and `ui/README.md` list them); they use invented records and no network. Most changes are one line in
 `schema.json` (a field, a choice, a kind of record) or one entry in `engine/boards.json` (a job board).
 
+## Code from others
+
+| What                                                             | From                                                                                                                                                                                               | License                                                                                            |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| The bar to write a question in: `composer.js` and `composer.css` | The input bar of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), version 0.3.0-rc.5, rewritten by hand without its framework. None of its name, logo or brand artwork is used | MIT, Copyright (c) 2026 DeepSeek. The notice is at the top of both files and has to stay with them |
+
 ## Accounts
 
 What has to belong to the company, and not to a person:
