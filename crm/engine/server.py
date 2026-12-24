@@ -294,13 +294,17 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # a page asks for hundreds of files at once; with the usual 5 waiting, some are refused and the page stays blank
+
+
 if __name__ == '__main__':
     Handler.store.fields()
     if os.environ.get('CRM_ORIGIN'):
         Handler.door = Door(Handler.store)
     threading.Thread(target=watch.keep, args=(Handler.store,), daemon=True).start()
     port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
-    with ThreadingHTTPServer(('0.0.0.0' if Handler.door else '127.0.0.1', port), Handler) as server:
+    with Server(('0.0.0.0' if Handler.door else '127.0.0.1', port), Handler) as server:
         print(f'The CRM is at {Handler.door.origin if Handler.door else f"http://127.0.0.1:{port}"}  (Control-C stops it)', flush=True)
         with contextlib.suppress(KeyboardInterrupt):
             server.serve_forever()
