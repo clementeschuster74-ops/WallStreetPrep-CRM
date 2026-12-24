@@ -231,6 +231,18 @@ describe('still', { concurrency: CPUS }, () => {
   test('every row of a table is as high as the next, and no text in it is cut', async () => {
     const p = await open(),
       bad = []
+    // Every choice of every list turns up in the first rows.
+    await p.evaluate(() => {
+      for (const [type, t] of Object.entries(App.T))
+        App.D.records
+          .filter((r) => r.type === type)
+          .forEach((r, i) => {
+            for (const f of t.fields)
+              if (f.kind === 'list' && r.values[f.name])
+                r.values[f.name] = Rules.schema.lists[f.list][i % Rules.schema.lists[f.list].length]
+          })
+      App.take({ ...App.D })
+    })
     for (const t of await p.evaluate(() => Object.keys(App.T))) {
       await p.evaluate((t) => App.openList(t), t)
       await p.waitForTimeout(60)
@@ -245,6 +257,9 @@ describe('still', { concurrency: CPUS }, () => {
             ...[...document.querySelectorAll('.grid td, .grid th')]
               .filter((e) => e.scrollWidth > e.clientWidth + 1)
               .map((e) => `${t}: wider than its column: ${e.innerText}`),
+            ...[...document.querySelectorAll('.grid tbody .pill')]
+              .filter((e) => e.closest('td').offsetWidth < 160 && e.offsetHeight > 26)
+              .map((e) => `${t}: a tag on two lines: ${e.innerText}`),
           ]
         }, t)),
       )

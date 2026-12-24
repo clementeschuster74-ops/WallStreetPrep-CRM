@@ -256,7 +256,7 @@
     WIDE = { date: 140, count: 96, year: 96, ref: 184, domain: 176, link: 176 }
   const widthOf = (type, f) => {
     const longest = f.kind === 'list' ? Math.max(...R.schema.lists[f.list].map((v) => v.length)) : 0,
-      body = f.kind === 'list' ? Math.min(164, longest * 7 + 32) : WIDE[f.kind] || 160
+      body = f.kind === 'list' ? Math.min(164, longest * 7 + 40) : WIDE[f.kind] || 160
     return Math.ceil(Math.max(body, R.label(f).length * 6.9 + 44)) // at least its heading, with the icon
   }
   /* Fixed widths for any table. A width of 0 is the one column that takes the rest, and is never less than `least`. */

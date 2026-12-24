@@ -131,8 +131,13 @@ const Rules = ((schema) => {
     /\b(?:groupme\.com|chat\.whatsapp\.com|wa\.me\/|discord\.(?:gg|com)\/|t\.me\/|telegram\.me\/|signal\.group|slack\.com|teams\.microsoft\.com\/l\/)/i
   function person(text) {
     let t = String(text)
-    if (/[\w.+-]+(?:@|%40)[\w-]+\.\w+|\w ?[[(]at[\])] ?\w/i.test(t)) return 'Take out the email address. Contact details are never saved.'
-    if (/(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}|(?:^|\s)[2-9]\d{2}[2-9]\d{6}(?![\w-])/.test(t))
+    if (/[\w.+-]+(?:@|%40)[\w-]+\.\w+|\w ?[[(]at[\])] ?\w/i.test(t))
+      return 'Take out the email address. Contact details are never saved.'
+    if (
+      /(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}|(?:^|\s)[2-9]\d{2}[2-9]\d{6}(?![\w-])/.test(
+        t,
+      )
+    )
       return 'Take out the phone number. Contact details are never saved.'
     if (/linkedin\.com\/in\//i.test(t)) return 'Take out the profile link. People are never saved.'
     if (CHAT.test(t)) return 'Take out the group chat link. Chats are private.'
