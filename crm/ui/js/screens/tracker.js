@@ -101,7 +101,8 @@
   }
   const last = (r) => R.lastOpened(r, D.records)
   App.tracker = (rows) => {
-    const order = R.season(D.records, Kit.today())
+    const season = R.season(D.records, Kit.today()),
+      order = (a, b) => season(App.was(a), App.was(b))
     const L = S.lists.program,
       on = L.where,
       narrowed = L.q || L.stars || Object.keys(on).some((k) => on[k].length && !['Cycle', 'Firm type'].includes(k)),
@@ -130,7 +131,7 @@
       html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${App.fit(R.titleOf(r))}</a></td>`
     /* 0 open or expected, 1 an opening day is announced, 2 closed, 3 waiting in Updates, 4 nothing to show. */
     const place = (x) =>
-      x.l.length && ['Opened', 'Expected', 'Estimated'].includes(state(x.l[0]))
+      x.l.length && ['Opened', 'Expected', 'Estimated'].includes(state(App.was(x.l[0])))
         ? 0
         : told(x.name)
           ? 1

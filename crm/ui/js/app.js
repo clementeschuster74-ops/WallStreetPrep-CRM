@@ -34,6 +34,7 @@ const App = (() => {
     fold: store.get('fold', false),
     shut: store.get('shut', []),
     recent: store.get('recent', []),
+    still: new Map(),
   }
   const screens = {},
     acts = {},
@@ -130,6 +131,17 @@ const App = (() => {
     pictures()
     return before ? D.activity.filter((a) => !before.has(a.id)) : []
   }
+  /* A change made here leaves the row where it is, though its new value belongs somewhere else in the list. S.still holds such
+     records as they were when the list was laid out, and `was` gives that one to whatever sorts, groups or filters. */
+  const was = (r) => S.still.get(r.id) || r
+  function takeStill(data) {
+    const old = D.byId
+    take(data)
+    for (const r of D.records) {
+      const o = old?.get(r.id)
+      if (o && !S.still.has(r.id) && JSON.stringify(o.values) !== JSON.stringify(r.values)) S.still.set(r.id, o)
+    }
+  }
   /* Every logo is fetched as soon as the records are here and kept, so a list never draws first and gets its logos later. */
   let held = [],
     logosHere = Promise.resolve()
@@ -169,7 +181,9 @@ const App = (() => {
     if (boards.length) tellDrops(boards)
   }
   function showNext() {
-    if (D.next) take(D.next)
+    if (!D.next) return
+    S.still.clear()
+    take(D.next)
   }
   function tellDrops(fresh) {
     const drops = fresh.filter((a) => !a.field)
@@ -191,7 +205,7 @@ const App = (() => {
     render()
     try {
       const r = await run()
-      if (r?.data) take(r.data)
+      if (r?.data) takeStill(r.data)
       S.busy = ''
       done?.(r?.results || [], r)
     } catch (e) {
@@ -204,7 +218,7 @@ const App = (() => {
     for (const id of ids) {
       try {
         const r = await Data.undo(id)
-        take(r.data)
+        takeStill(r.data)
       } catch (e) {
         toast(e.message)
         break
@@ -265,6 +279,37 @@ const App = (() => {
     else entry = seen
     return seen === undefined ? null : spots.get(seen)
   }
+  /* An open record is a page of the browser's history too, so Back closes it and stays on the list. */
+  function openPeek(id) {
+    if (history.state?.peek) history.replaceState({ entry, peek: id }, '')
+    else {
+      spots.set(
+        entry,
+        scrollers().map((e) => e.scrollTop),
+      )
+      history.pushState({ entry: (entry = ++entries), peek: id }, '')
+    }
+    S.peek = id
+    S.chat = null
+  }
+  function closePeek() {
+    const id = S.peek
+    S.peek = ''
+    S.edit = null
+    render()
+    document.querySelector(`#main [data-id="${id}"]`)?.focus({ preventScroll: true })
+  }
+  addEventListener('popstate', () => {
+    const to = read(location.hash),
+      id = history.state?.peek || ''
+    if (to.name !== S.at.name || to.arg !== S.at.arg) return // another screen: see arrive
+    entry = history.state?.entry ?? entry
+    S.chat = null
+    if (id && wide()) {
+      S.peek = id
+      render()
+    } else if (S.peek) closePeek()
+  })
   function arrive() {
     const was = S.at,
       spot = turnPage()
@@ -276,8 +321,9 @@ const App = (() => {
     S.nextEdit = null
     if (S.dialog !== 'add' || was.name !== S.at.name) S.dialog = ''
     if (was.name !== S.at.name || was.arg !== S.at.arg) {
-      S.peek = ''
+      S.peek = (wide() && history.state?.peek) || ''
       S.chat = null
+      S.still.clear()
     }
     const moved = was.name !== S.at.name || was.arg !== S.at.arg
     screens[S.at.name].enter?.(S.at.arg, was)
@@ -302,9 +348,8 @@ const App = (() => {
     if (page || !wide() || !screens[S.at.name].peeks) return go(id)
     S.edit = null
     S.cell = null
-    S.peek = id
+    openPeek(id)
     looked(id)
-    S.chat = null
     S.tab = 'details'
     S.pop = ''
     render()
@@ -704,11 +749,8 @@ const App = (() => {
         render()
         return document.querySelector('[data-do=chat],[data-do=askabout]')?.focus()
       }
-      const id = S.peek
-      S.peek = ''
-      S.edit = null
-      render()
-      document.querySelector(`#main [data-id="${id}"]`)?.focus()
+      if (history.state?.peek) history.back()
+      else closePeek()
     },
     star: (e) => {
       const id = e.dataset.id
@@ -964,6 +1006,8 @@ const App = (() => {
     undo,
     go,
     openRecord,
+    openPeek,
+    was,
     wide,
     pane,
     pill,
