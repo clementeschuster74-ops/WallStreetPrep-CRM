@@ -24,6 +24,7 @@ import time
 from urllib.parse import urlsplit
 
 import boards
+import facts
 import intake
 from intake import fold
 from store import DATA, HERE, OPENINGS, PUBLIC, SOURCES, Store, digest, load, locked, next_id, now, save
@@ -51,7 +52,7 @@ def firms(sources):
     for label, names in re.findall(r"label: '([^']+)',\s*firms: \[(.*?)\]", text, re.S):
         for a, b in re.findall(r"'([^']+)'|\"([^\"]+)\"", names):
             out[a or b] = {'Firm': a or b, 'Firm type': KINDS[label]}
-    for s in sources:
+    for s in [*sources, *boards.followed()]:
         row = out.setdefault(s['firm'], {'Firm': s['firm'], 'Firm type': s.get('type', '')})
         host = re.sub(r'^www\.', '', urlsplit(s['careers']).hostname or '')
         row.setdefault('Early careers page', s['careers'])
@@ -101,17 +102,18 @@ def read(src, seen, sites, at):
     except Exception as e:  # one odd board never stops the others
         return None, str(e) if isinstance(e, boards.feeds.FeedError) else f'could not be read ({type(e).__name__})'
     rows, looked, today, shut, unread = [], seen.setdefault('looked', {}), at[:10], False, 0
+    done = f'{today} {facts.EDITION}'
     forms = seen.get('forms', [])  # postings that took no applications yet: their pages are read every time, the others once a day
     for r in found:
-        program = boards.program(r['role'], src.get('type') in (None, *KINDS.values()))
-        near = not program and src.get('type') in (None, *KINDS.values()) and boards.nearly(r['role'])
+        program = boards.program(r['role'], src.get('type') in (None, *boards.BANKS))
+        near = not program and src.get('type') in (None, *boards.BANKS) and boards.nearly(r['role'])
         if not program and not near:
             continue
         program, near = program or near, bool(near)
         due, place, page = r['deadline'], r['location'], {}
         if boards.where(place, r['role'])[0] == 'abroad':
             continue
-        if (looked.get(r['url']) != today or r['url'] in forms) and not shut:
+        if (looked.get(r['url']) != done or r['url'] in forms) and not shut:
             try:
                 more = boards.detail(src, r['url'], client)
                 place = more.get('place') or place
@@ -119,15 +121,16 @@ def read(src, seen, sites, at):
                     place = f'{place}, {more["country"]}'.strip(', ')
                 day, words, sure = boards.deadline(more['text'], today)
                 due = min(filter(None, [more.get('due') or due, sure and day]), default='')  # when a page gives two, the earlier is safe
-                page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']))
-                looked[r['url']] = today
+                page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']),
+                            facts=facts.facts(r['role'], more['text'], more.get('form') or ()))
+                looked[r['url']] = done
             except (boards.Blocked, boards.HTTPError) as e:  # the site has had enough: the rest are asked for on a later run
                 shut = True
                 if isinstance(e, boards.Blocked) or e.code in NO:
                     seen['refused'] = at
             except Exception:  # one odd page; the list still counts
                 pass
-        unread += looked.get(r['url']) != today
+        unread += looked.get(r['url']) != done
         region, places = boards.where(place, r['role'])
         rows.append(dict(title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **page))
     links = {r['link'] for r in rows}
@@ -203,6 +206,9 @@ class Book:
                         p.update(words=row['words'], ends=row['ends'])
                 elif p['due'] != was:
                     p.update(words='', ends=False)
+            if 'facts' in row:  # each with its words, and since when it says so
+                was = p.get('facts', {})
+                p['facts'] = {f: was[f] if f in was and was[f][0] == value else [value, words, self.at] for f, (value, words) in row['facts'].items()}
             seen.add(id(p))
         if not empty:
             for r in self.programs:
@@ -262,6 +268,16 @@ class Book:
                     said = 'The day the firm’s board takes the posting down. Apply before it.'
                 quote = form if value == 'Expected' else best.get('words', '') if field == 'Deadline' and value else ''
                 self.note(r, field, old.get(field, ''), value, source, said, {'Status': '' if form else 'opened again' if old.get('Status') == 'Closed' else 'opened', 'Deadline': 'changed its deadline' if old.get('Deadline') and value else ''}.get(field, ''), quote)
+        # What its postings say about themselves, where all that say it agree. Filling a blank is not news; a new answer is.
+        for field in facts.FIELDS if any('facts' in p for p in up) else ():
+            told = [(*p['facts'][field], p['link']) for p in up if field in p.get('facts', {})]
+            was = r['values'].pop(field, '')
+            if len({t[0] for t in told}) != 1:
+                continue
+            r['values'][field] = told[0][0]
+            if was and was != told[0][0] and not fresh:
+                self.count['changed'] += 1
+                self.note(r, field, was, told[0][0], told[0][3], quote=told[0][1])
         if fresh:
             self.count['new'] += 1
             self.note(r, '', '', r['values']['Program name'], r['values'].get('Application link') or last['link'], drop=drop)
@@ -272,7 +288,7 @@ class Book:
         saved = any(p['link'] == row['link'] for r in self.programs for p in r['postings'])
         if saved or any(q['id'] == id_ for q in self.public['queue']):
             return False
-        values = {'Firm': src['firm'], 'Program name': row['title'], 'Cycle': row['cycle'], 'Region': row['region'], 'Location': row['place'], 'Status': 'Opened', 'Deadline': row['due'], 'Application link': row['link'], 'Program type': row['kind']}
+        values = {'Firm': src['firm'], 'Program name': row['title'], 'Cycle': row['cycle'], 'Region': row['region'], 'Location': row['place'], 'Status': 'Opened', 'Deadline': row['due'], 'Application link': row['link'], 'Program type': row['kind'], 'Opened on': row.get('opened', '')}
         self.public['queue'].append(dict(id=id_, kind='new', type='program', record='', label=f'{src["firm"]}, {row["title"]}', column='', old='', new='', row={k: v for k, v in values.items() if v}, url=row['link'],
                                          quote=quote[:400] or row['title'], why=why, how=how, by=by, state='open', found=self.at))
         self.count['review'] += 1
@@ -360,7 +376,7 @@ def keep(store):
 
 
 def leads(found, data=DATA, at=None):
-    """Programs found by search, for boards that refuse to be read: [{firm, title, place, link, deadline, quote}]."""
+    """Programs found by search, for boards that refuse to be read: [{firm, title, place, link, deadline, opened, quote}]."""
     at = at or now()
     with locked(data):
         public, said = load(data, PUBLIC), []
@@ -370,10 +386,10 @@ def leads(found, data=DATA, at=None):
             link, wrong = intake.read_link(link)
             program = boards.program(title)
             region, places = boards.where(str(x.get('place', '')), title)
-            due = str(x.get('deadline') or '')
+            due, opened = str(x.get('deadline') or ''), str(x.get('opened') or '')
             why = 'its firm is not on the list' if x.get('firm') not in book.firm else wrong or 'not a program we track' if wrong or not program else 'not in the US or UK' if region in ('abroad', '') \
-                else 'its deadline is not a date' if due and intake.read_date(due)[0] != due else 'its deadline has passed' if due and due < at[:10] else ''
-            row = why or dict(title=title, link=link, place=places, region=region, cycle=program[0], kind=program[1], due=due)
+                else 'its deadline is not a date' if due and intake.read_date(due)[0] != due else 'its opening day is not a date' if opened and intake.read_date(opened)[0] != opened else 'its deadline has passed' if due and due < at[:10] else ''
+            row = why or dict(title=title, link=link, place=places, region=region, cycle=program[0], kind=program[1], due=due, opened=opened)
             if not why and any(r['values']['Firm'] == x['firm'] and r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(title) for r in book.programs):
                 why = 'saved already'
             if not why and not book.ask({'firm': x['firm']}, row, 'Found by a web search, because the firm’s board could not be read. Open the link before you approve it.', how='search', quote=str(x.get('quote', ''))):

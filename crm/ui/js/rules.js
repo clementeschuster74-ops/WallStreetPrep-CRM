@@ -176,6 +176,33 @@ const Rules = (schema => {
     return none;
   }
 
+  /* The day last season's program opened: {day, from}. The record says it, or the same firm's program of the season before does
+     (from), when its name differs by the year alone or it is the only one of that kind. Else {day: ''}. */
+  function lastOpened(r, records) {
+    const v = r.values, said = v['Opened last year'], year = /\d{4}/.exec(v.Cycle || '')?.[0];
+    if (said) return { day: said };
+    const firm = refRecord({ to: 'firm' }, v.Firm, records), noYear = t => fold(String(t || '').replace(/\b20\d\d\b/g, ''));
+    if (!year || !firm) return { day: '' };
+    const same = kin(firm, 'program', records).filter(x => x.values['Opened on'] && x.values.Cycle === v.Cycle.replace(year, year - 1) && ['Region', 'Program type'].every(f => (x.values[f] || '') === (v[f] || '')));
+    const named = same.filter(x => noYear(x.values['Program name']) === noYear(v['Program name'])), one = named.length ? named : same;
+    return one.length === 1 ? { day: one[0].values['Opened on'], from: one[0] } : { day: '' };
+  }
+  /* The order inside one firm type, for sort(): open programs, the newest opening first; then those not open yet, by the day
+     they are expected, else by the day and month they opened last season; then closed ones, the latest first; then the rest. */
+  function season(records, today = new Date().toLocaleDateString('en-CA')) {
+    const seen = new Map();
+    const place = r => {
+      const v = r.values, on = v['Opened on'] || '', over = v.Status === 'Closed' || v.Status === 'Opened' && v.Deadline && v.Deadline < today;
+      if (over) return [2, v.Deadline || on, -1];
+      if (v.Status === 'Opened') return [0, on, -1];
+      if (!['Expected', 'Estimated'].includes(v.Status)) return [3, '', 1];
+      const was = lastOpened(r, records).day, window = roughly(v['Expected window']);
+      return [1, on || (window !== '9999' ? window : was ? was.slice(0, 4) - -1 + was.slice(4) : '9999'), 1];
+    };
+    const at = r => seen.get(r) || (seen.set(r, place(r)), seen.get(r));
+    return (a, b) => { const [p, x, way] = at(a), [q, y] = at(b); return p - q || (x < y ? -way : x > y ? way : 0) || String(a.values.Firm).localeCompare(String(b.values.Firm)) || String(a.values['Program name']).localeCompare(String(b.values['Program name'])) };
+  }
+
   function search(text, records, most = 6) {
     const f = fold(text), words = f.split(' ').filter(Boolean);
     if (!words.length) return [];
@@ -506,5 +533,5 @@ const Rules = (schema => {
   /* A program is over once its deadline is past, whatever its status still says. */
   const over = (r, today) => r.type === 'program' && r.values.Status === 'Opened' && /^\d{4}-/.test(r.values.Deadline || '') && r.values.Deadline < today;
 
-  return { pageTitle, over, schema, T, fold, fieldOf, label, tidy, refValue, refRecord, needsSource, lacks, readQuestions, readMaterial, fileRow, readRows, shortName, check, person, readDate, readLink, linkKey, equal, host, say, days, titleOf, nameOf, twin, worksOut, worked, search, ownerOfLink, facts, read, judgeRow, items, cellKey, join, concerns, nextId, line, messages, pack, unpack, sound };
+  return { pageTitle, over, schema, T, fold, fieldOf, label, tidy, refValue, refRecord, needsSource, lacks, readQuestions, readMaterial, fileRow, readRows, shortName, check, person, readDate, readLink, linkKey, equal, host, say, days, titleOf, nameOf, twin, worksOut, worked, lastOpened, season, search, ownerOfLink, facts, read, judgeRow, items, cellKey, join, concerns, nextId, line, messages, pack, unpack, sound };
 })(SCHEMA);

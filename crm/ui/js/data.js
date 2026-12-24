@@ -19,7 +19,7 @@ const Data = window.PreviewData || (() => {
   function tidy(data) {
     const from = new Map();
     for (const a of [...data.activity || []].reverse()) if (!a.undone && !a.undoes) { const x = { url: a.source || '', quote: a.quote || '', why: a.why || '', at: a.at, by: a.by }; if (!from.has(a.record)) from.set(a.record, {}); from.get(a.record)[a.field] = x }
-    for (const r of data.records || []) if (!r.from) { const own = from.get(r.id) || {}; r.from = Object.fromEntries(Object.keys(r.values).filter(f => own[f] || own['']).map(f => [f, own[f] || { ...own[''], quote: '', why: '' }])) }
+    for (const r of data.records || []) { const own = from.get(r.id) || {}; r.from = { ...Object.fromEntries(Object.keys(r.values).filter(f => own[f] || own['']).map(f => [f, own[f] || { ...own[''], quote: '', why: '' }])), ...r.from } }
     for (const s of data.sources || []) s.name ||= Kit.site(s.url);
     return data;
   }

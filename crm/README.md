@@ -72,6 +72,10 @@ on a disk that stays, with a backup. To move a CRM from a Mac to the server, mov
 - **A field, a list term or a kind of record**: a line in `schema.json`. A column under `worked` is counted from the records
   that point at it (programs, next deadline, a season's opening) and never typed. `groups` is the menu.
 - **A firm's job board**: an entry in `engine/boards.json`. `provider` is one of the adapters in `tracker_feeds.py`.
+  Without a `provider` the firm has a record and is followed by search and by people, because there is no board we may read.
+- **A detail read from postings** (visa, GPA, pay, tests, cover letter...): a rule in `engine/facts.py`. Raise `EDITION` there and
+  every posting is read again. A detail is saved with the posting's own words, only when all its offices agree, and never over
+  a person's answer: that is asked in Updates.
 
 ## Calls
 
