@@ -3830,6 +3830,7 @@ dialog.find {
   }
   .tracker td[data-l] {
     min-width: 0;
+    width: auto;
     white-space: normal;
     position: static;
   }
@@ -3850,7 +3851,7 @@ dialog.find {
   }
   .grid tbody .grouphead {
     padding: 0 16px;
-    background: var(--soft);
+    background: var(--page);
   }
   .grid tbody .grouphead td {
     flex: 1 1 100%;
