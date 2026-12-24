@@ -152,7 +152,16 @@ def bring_in(store):
         at = {x['id']: x['record'] for x in page['activity']}  # a record that the updater has too goes by its number
         lines = [(x, at.get(x['id'], x['record'])) for x in own['activity'] if not x.get('undoes')]
         ours = {i for x, i in lines if x['field'] == '' and x.get('values')}
-        gone = intake.Saved([dict(type=x['type'], values=x['values']) for x, _ in lines if x.get('undone') and x['field'] == '' and x.get('values')])
+        gone = intake.Saved([dict(type=x['type'], values=x['values']) for x, _ in lines if x.get('undone') and BY in x['by'].split(', ') and x['field'] == '' and x.get('values')])
+        saved, before = {r['id']: r for r in page['records']}, {}  # before: what a record was called until someone renamed it
+        for x in reversed(own['activity']):
+            r = before.get(at.get(x['id']), [saved.get(at.get(x['id']))])[-1]
+            if r and x['field'] in TYPES[r['type']]['same']:
+                before.setdefault(r['id'], []).append(dict(r, values={**r['values'], x['field']: x['old']}))
+        before = intake.Saved([r for rs in before.values() for r in rs])
+
+        def find(type_, values):
+            return here.find(type_, values) or (r := before.find(type_, values)) and saved[r['id']]
         here, last = intake.Saved(page['records']), {}
         theirs = {(i, k) for x, i in lines if BY not in x['by'].split(', ') and not x.get('undone') for k in ([k for k, v in x['values'].items() if v] if x['field'] == '' and x.get('values') else [x['field']])}
         for r in [*page['records'], *({'id': x['record']} for x in own['activity'])]:
@@ -168,7 +177,7 @@ def bring_in(store):
                 if not f:
                     continue
                 if isinstance(v, dict):
-                    r = here.find(f['to'], v['of'])
+                    r = find(f['to'], v['of'])
                     if not r:
                         return None
                     v = r['id']
@@ -184,7 +193,7 @@ def bring_in(store):
                 if values is None:
                     later.append(row)
                     continue
-                found = here.find(row['type'], row.get('of') or values)
+                found = find(row['type'], row.get('of') or values)
                 if not found and gone.find(row['type'], row.get('of') or values):  # someone took it out here
                     done.append(mark(row))
                     continue

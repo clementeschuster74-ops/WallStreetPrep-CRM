@@ -610,6 +610,18 @@ class People(Base):
             (data / 'workbooks.json').write_text(text.replace('"Club": "Gone Club"', '"Club": "Gone Club", "What it runs": "Later"'))
             workbooks.bring_in(copy_)
             self.assertEqual(set(clubs()), {'Lake Capital'})
+            there = next(r['id'] for r in copy_.view()['records'] if r['type'] == 'club')
+            add('AB', change('club', there, 'Club', 'Lake Capital', 'Lake Fund'), copy_)
+            (data / 'workbooks.json').write_text(text.replace('A fund', 'Another fund').replace('https://lakecap', 'https://new.lakecap'))
+            workbooks.bring_in(copy_)
+            self.assertEqual(clubs(), {'Lake Fund': {'Club': 'Lake Fund', 'School': 'Lake University', 'What it runs': 'My words', 'Website': 'https://new.lakecap.example'}})
+        with tempfile.TemporaryDirectory() as folder:  # taking out their own does not keep the workbook's out
+            copy_ = Store(self.data, Path(folder), lambda: self.at)
+            (self.data / 'workbooks.json').write_text(text)
+            mine = add('AB', uni, copy_)
+            copy_.undo(next(x['id'] for x in copy_.view()['activity'] if x['record'] == mine))
+            workbooks.bring_in(copy_)
+            self.assertIn('Lake University', [r['values'].get('School') for r in copy_.view()['records'] if r['type'] == 'school'])
 
     def test_ask_can_be_switched_off(self):
         with mock.patch.dict(os.environ, CRM_ASK='off'), mock.patch.object(ask, 'codex', side_effect=AssertionError):
