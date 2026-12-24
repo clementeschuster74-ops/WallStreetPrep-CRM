@@ -17,6 +17,17 @@ const flow = (name, hash, run, o = {}) => test(name, async () => {
 });
 const add = async (p, text) => { await p.keyboard.press('n'); await p.fill('#addbox', text) };
 
+flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
+  await p.evaluate(() => App.openList('program', { look: 'tracker' })); const d = await data(), firms = d.records.filter(r => r.type === 'firm');
+  A.equal(await p.locator('.tracker [data-l="Firm"]').count(), firms.length);
+  for (const l of await p.locator('.tracker tbody').evaluateAll(l => l.map(b => [...b.querySelectorAll('tr:not(.grouphead)')].map(r => r.querySelector('td.title a')?.dataset.id || '')))) {
+    const rows = l.map(id => d.records.find(r => r.id === id)?.values || {}), rank = rows.map(v => ({ Opened: 0, Expected: 1, Estimated: 1, Closed: 2 })[v.Status] ?? 3), on = rows.filter(v => v.Status === 'Opened').map(v => v['Opened on'] || '');
+    A.deepEqual(rank, [...rank].sort()); A.deepEqual(on, [...on].sort().reverse());
+  }
+  const more = p.locator('[data-do=trackopen]').first(), n = +(await more.innerText()), was = await p.locator('.tracker tbody tr').count();
+  await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was + n - 1); await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was);
+});
+
 /* Adding */
 flow('a link to a posting: filled in, saved, undone', 'home', async (p, { saved }) => {
   await add(p, 'https://summitferry.example/jobs/5512098'); await p.waitForSelector('text=Filled in from'); A.equal(await p.inputValue('[id$="-program-name"]'), '2028 Summer Analyst, Real Assets');
@@ -67,7 +78,7 @@ flow('open a row beside the list, move with the keyboard, close', 'programs', as
   await p.click('td.title a >> nth=1'); A.equal(await p.evaluate(() => document.querySelector('#peek h2') === document.activeElement), true); const one = await p.textContent('#peek h2'); await p.keyboard.press('j'); await p.waitForTimeout(80); A.notEqual(await p.textContent('#peek h2'), one); await p.keyboard.press('Escape'); A.equal(await p.isVisible('#peek'), false);
 });
 flow('filter, save as a view, find it again after a reload', 'programs', async p => {
-  await p.click('#f-region'); await p.click('.pop label:has-text("UK")'); await p.keyboard.press('Escape'); const n = await p.locator('tbody tr:not(.grouphead, .more)').count(); A.ok(n > 0 && n < 25); await p.click('#saveview'); await p.keyboard.type('London season'); await p.keyboard.press('Enter'); await p.waitForSelector('.tabs button:has-text("London season")'); await p.reload(); await p.waitForSelector('.tabs button:has-text("London season")'); A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), n);
+  await p.click('#f-firm-type'); await p.click('.pop label:has-text("Bulge bracket")'); await p.keyboard.press('Escape'); const n = await p.locator('tbody tr:not(.grouphead, .more)').count(); A.ok(n > 0 && n < 25); await p.click('#saveview'); await p.keyboard.type('London season'); await p.keyboard.press('Enter'); await p.waitForSelector('.tabs button:has-text("London season")'); await p.reload(); await p.waitForSelector('.tabs button:has-text("London season")'); A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), n);
 });
 flow('several rows at once, and back', 'programs', async (p, { data, toast, undo }) => {
   const s = async () => (await data()).records.filter(r => r.values.Status === 'Closed' && r.type === 'program').length, was = await s(); await p.click('tbody .tick label >> nth=0'); await p.click('tbody .tick label >> nth=1'); await p.selectOption('#bulkv', 'Closed'); await p.click('.bulk .btn.main'); await toast('saved'); A.equal(await s(), was + 2); await undo(); await toast('Undone'); A.equal(await s(), was);

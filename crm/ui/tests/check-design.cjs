@@ -37,7 +37,7 @@ for (const [w, h, scheme] of [[1440, 900, 'light'], [1440, 900, 'dark'], [390, 8
       return out;
     }, [token('r'), token('R'), [token('t'), token('t-read'), token('t-big'), ...(w < 760 ? ['16px'] : [])], w < 760 ? 44 : parseInt(token('h'))])) bad.add(`${name}: ${x}`) };
     for (const s of SCREENS) { await p.evaluate(x => { location.hash = x }, s); await look(s) }
-    for (const l of ['board', 'calendar', 'timeline']) { await p.evaluate(l => App.openList('program', { look: l }), l); await look(l) }
+    for (const l of ['board', 'calendar', 'timeline', 'tracker']) { await p.evaluate(l => App.openList('program', { look: l }), l); await look(l) }
     await p.keyboard.press('n'); await look('add'); await p.keyboard.press('Escape'); await p.keyboard.press('Control+k'); await look('search'); await p.keyboard.press('Escape');
     if (w > 1200) { await p.evaluate(() => App.openList('program', {})); await p.waitForSelector('td.title a'); await p.click('td.title a'); await look('beside a list'); await p.click('.askbtn'); await look('assistant') }
   } finally { await b.close() }

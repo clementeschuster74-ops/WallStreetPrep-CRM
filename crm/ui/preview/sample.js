@@ -40,6 +40,11 @@ const SAMPLE = (() => {
     [13, '2028 Investment Summer Analyst', S, 'US', 'Opened', 33, 14, sa, 'Boston', 'Fixed window', 'Case by case'], [13, 'Full-Time Analyst Program', 'Full-time 2027', 'US', 'Closed', -11, 80, 'Full-time analyst', 'Boston', 'Fixed window', 'Case by case'], [2, 'Diversity Summer Analyst Program', S, 'US', 'Closed', -4, 60, 'Diversity program', 'New York', 'Fixed window', 'Yes'], [10, 'Spring Week', 'Spring 2027', 'UK', 'Closed', -15, 75, 'Spring week or insight', 'London', 'Fixed window', ''], [1, '2028 Investment Banking Summer Analyst, Industrials', S, 'US', 'Opened', 16, 12, sa, 'Chicago', 'Fixed window', ''],
   ], x => ({ Firm: F[x[0]], 'Program name': x[1], Cycle: x[2], Region: x[3], Status: x[4], Deadline: x[5] === '' ? '' : d(x[5]), 'Application link': x[4] === 'Opened' || x[4] === 'Closed' ? `https://jobs.${web[F[x[0]]]}.example/jobs/${44000 + F.indexOf(F[x[0]]) * 131 + x[1].length * 7 + (x[5] || 0)}` : '', 'Program type': x[7], Location: x[8], 'Opened on': x[6] === '' ? '' : d(-x[6]), 'Review type': x[9], 'Visa sponsorship': x[10] }));
 
+  /* What the tracker shows beside the dates. Every value is made up, and some are left out, as in life. */
+  records.filter(r => r.type === 'program').forEach((r, i) => { const x = r.values, set = (n, l, skip) => { if (i % skip) x[n] = l[i % l.length] };
+    set('Cover letter', ['Required', 'Optional', 'Not asked'], 4); set('Transcript', ['Optional', 'Required'], 3); set('Test provider', ['HireVue', 'Suited', 'SHL', 'Pymetrics'], 3); set('Graduating class', ['Dec 2028 to Jun 2029'], 5); if (x.Status === 'Opened' && Kit.between(x['Opened on'], Kit.today()) > 12) set('Latest stage', ['Online test', 'First round', 'Video interview', 'Superday'], 5);
+    if (i % 4) x['Opened last year'] = Kit.plus(x['Opened on'] || d(20 + i), -365 + (i * 5) % 17 - 8); if (x['Program type'] === 'Diversity program') x['Eligibility focus'] = 'Diversity program' });
+
   // question, answer, topic, type, difficulty, firm, round
   const T = 'Technical', B = 'Behavioral';
   add('question', 'QUE-', 4, [
