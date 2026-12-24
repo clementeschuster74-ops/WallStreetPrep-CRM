@@ -226,6 +226,87 @@ describe('still', { concurrency: CPUS }, () => {
     A.deepEqual(bad.slice(0, 30), [], `${bad.length} things moved`)
   })
 
+  /* Where the rows on the screen are, by their record. */
+  const onScreen = (p) =>
+    p.evaluate(() => {
+      const w = document.querySelector('.tablewrap').getBoundingClientRect()
+      return Object.fromEntries(
+        [...document.querySelectorAll('.grid tbody tr[data-key]')]
+          .map((e) => [e.dataset.key, Math.round(e.getBoundingClientRect().top)])
+          .filter(([, y]) => y > w.top && y < w.bottom),
+      )
+    })
+  test('a group says how many it has however the list is sorted, and more rows only come after the last', async () => {
+    const p = await open()
+    await p.evaluate(() => App.openList('program'))
+    await p.waitForSelector('td.title')
+    const jumps = () => p.locator('.jumps').innerText(),
+      was = await jumps(),
+      sum = (await p.locator('.jumps .count').allInnerTexts()).reduce((n, x) => n + +x.replace(',', ''), 0)
+    A.equal(sum, await p.evaluate(() => App.D.records.filter((r) => r.type === 'program').length))
+    for (const f of ['Firm', 'Program name', 'Status']) {
+      await p.click(`.grid th button[data-f="${f}"]`)
+      A.equal(await jumps(), was, `sorted by ${f}`)
+    }
+    A.equal(await p.evaluate(() => App.order.length), sum)
+    A.equal(await p.locator('.grid tbody tr[data-key]').count(), 200)
+    await p.evaluate(() => document.querySelector('.tablewrap').scrollTo(0, 1e6))
+    const rows = await onScreen(p)
+    A.ok(Object.keys(rows).length > 5)
+    await p.click('[data-do=moreof]')
+    A.equal(await p.locator('.grid tbody tr[data-key]').count(), 400)
+    A.deepEqual(await onScreen(p).then((l) => Object.fromEntries(Object.keys(rows).map((k) => [k, l[k]]))), rows)
+    await p.click('.jumps button >> nth=-1')
+    A.ok(await p.evaluate(() => document.querySelector('.grid tbody:last-of-type tr[data-key]')))
+    await p.click('.foldall')
+    A.equal(await p.locator('.grid tbody tr[data-key]').count(), 0)
+    A.equal(await p.locator('.grouphead').count(), await p.locator('.jumps button').count())
+    await p.close()
+  })
+
+  test('a row stays where it is after a change to it, until the list is sorted again', async () => {
+    const p = await open()
+    await p.evaluate(() => App.openList('program', { where: { Status: ['Opened'] } }))
+    await p.waitForSelector('td.title')
+    const was = await onScreen(p),
+      id = Object.keys(was)[1].slice(3)
+    const change = (values) =>
+      p.evaluate(
+        ([id, values]) =>
+          App.save(async () => ({
+            data: {
+              ...App.D,
+              records: App.D.records.map((r) => (r.id === id ? { ...r, values: { ...r.values, ...values } } : r)),
+            },
+          })),
+        [id, values],
+      )
+    await change({ Deadline: '2031-03-01' })
+    A.deepEqual(await onScreen(p), was)
+    A.match(await p.innerText(`[data-key="tr-${id}"]`), /Mar 1, 2031/)
+    await change({ Status: 'Closed' })
+    A.deepEqual(await onScreen(p), was)
+    await p.click('.grid th button[data-f="Firm"]')
+    A.equal(await p.locator(`[data-key="tr-${id}"]`).count(), 0)
+    await p.close()
+  })
+
+  test('the bar for chosen rows holds still while more are chosen', async () => {
+    const p = await open()
+    await p.evaluate(() => App.openList('program'))
+    await p.waitForSelector('td.title')
+    const at = () =>
+      p.locator('.bulk > :is(b, select, button)').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().left))
+    await p.click('td.tick label >> nth=0')
+    const was = await at()
+    await p.click('td.tick label >> nth=1')
+    A.deepEqual(await at(), was)
+    await p.click('th.tick label')
+    A.match(await p.innerText('.bulk b'), /^200 chosen/)
+    A.deepEqual(await at(), was)
+    await p.close()
+  })
+
   test('new records wait until the person asks for them or goes somewhere else', async () => {
     const p = await open()
     await p.evaluate(() => App.openList('program'))
@@ -384,6 +465,37 @@ describe('still', { concurrency: CPUS }, () => {
       same(home, await places(p), 'while Home loads').filter((x) => /card|welcome|title/.test(x)),
       [],
     )
+    await p.close()
+  })
+
+  test('Back closes an open record and stays on the list, at the same row', async () => {
+    const p = await open()
+    await p.evaluate(() => App.go('programs'))
+    await p.waitForSelector('td.title')
+    await p.evaluate(() => document.querySelector('.tablewrap').scrollTo(0, 900))
+    const was = await onScreen(p),
+      peek = () => p.evaluate(() => App.S.peek),
+      open_ = (n) => p.evaluate((n) => App.openRecord(App.order[n]), n)
+    await open_(20)
+    await open_(21)
+    A.ok(await peek())
+    await p.goBack()
+    A.equal(await peek(), '')
+    A.deepEqual(await onScreen(p), was)
+    await p.goForward()
+    A.ok(await peek())
+    await p.keyboard.press('Escape')
+    await p.waitForFunction(() => !App.S.peek)
+    await open_(20)
+    await p.evaluate(() => App.go('firms'))
+    await p.waitForSelector('.head h1:has-text("Firms")')
+    A.equal(await peek(), '')
+    await p.goBack()
+    await p.waitForSelector('.head h1:has-text("Programs")')
+    A.ok(await peek())
+    await p.goBack()
+    A.equal(await peek(), '')
+    A.equal(await p.innerText('.head h1'), 'Programs')
     await p.close()
   })
 
