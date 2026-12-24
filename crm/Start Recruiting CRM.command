@@ -9,8 +9,18 @@ up() { curl -s -m 5 "$page/" | grep -q 'Wall Street Prep Recruiting'; }
 if ! up; then
   echo 'Opening the CRM...'
   mkdir -p crm/private
-  python=(python3)
-  command -v uv >/dev/null && python=(uv run --no-project --python 3.13 python)
+  python=()
+  if command -v uv >/dev/null; then
+    python=(uv run --no-project --python 3.13 python)
+  else  # the python3 that comes with a Mac's developer tools is too old
+    for p in python3.13 python3.12 python3.14 python3; do
+      $p -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null && { python=($p); break }
+    done
+  fi
+  if (( ! $#python )); then
+    echo 'The CRM needs Python 3.12 or later. Get it from https://www.python.org/downloads/ and double-click this file again.'
+    exit 1
+  fi
   # In a session of its own, so that closing Terminal does not stop it.
   id=$($python -c 'import subprocess as s, sys; print(s.Popen([sys.executable, "-B", "crm/engine/server.py"], stdin=s.DEVNULL, stdout=open(sys.argv[1], "wb"), stderr=s.STDOUT, start_new_session=True).pid)' $log)
   for i in {1..60}; do
