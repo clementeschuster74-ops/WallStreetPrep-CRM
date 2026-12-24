@@ -828,6 +828,19 @@ span.when,
   box-shadow: 0 0 0 1px var(--line-2);
   container: main / inline-size;
 }
+/* Shows by itself when not even load.js came, so the page is never blank without a word. */
+#main:empty::after {
+  content: 'The CRM did not finish opening. Reload the page.';
+  display: block;
+  padding: 24px;
+  visibility: hidden;
+  animation: say 0.01s 8s forwards;
+}
+@keyframes say {
+  to {
+    visibility: visible;
+  }
+}
 #peek {
   display: none;
 }
