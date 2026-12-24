@@ -254,6 +254,19 @@ class Watching(Base):
             return self.programs()[0]['values']
         return go
 
+    def test_the_cities_in_a_title_never_replace_the_ones_a_page_gave(self):
+        """A page is opened once a day. For the rest of the day the list says "2 Locations", and the title may leave one out."""
+        posting = dict(role='2028 Investment Banking Summer Internship (Chicago)', deadline='', location='2 Locations', url='https://pell.example/jobs/1001', posted='')
+        def go(at, page):
+            with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', page):
+                watch.run([A], data=self.data, at=at, sites=object(), every=0)
+            return self.programs()[0]['values'].get('Location')
+        def shut(*_):
+            raise boards.Blocked('showed a bot check')
+        self.assertEqual(go(T.format(1, 0), shut), 'Chicago, IL')
+        for hour in (3, 6):
+            self.assertEqual(go(T.format(1, hour), lambda *_: {'text': '', 'place': 'WASHINGTON DC; CHICAGO, IL'}), 'Washington, DC; Chicago, IL')
+
     def test_an_anticipated_last_day_that_passed_is_said_and_closes_nothing(self):
         go, day = self.pages('Anticipated Posting Close Date:\nJan 10, 2027'), lambda v: (v['Status'], v.get('Deadline'), v.get('Announced last day'))
         self.assertEqual(day(go(T.format(9, 0))), ('Opened', '2027-01-10', None))
@@ -489,7 +502,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(boards.where('London, Greater London, England, United Kingdom', ''), ('UK', 'London, UK'))
         self.assertEqual(boards.where('New York, London, or Hong Kong', ''), ('UK', 'New York, NY; London, UK'))
         self.assertEqual(boards.where('DE - Frankfurt', '')[0], 'abroad')
-        self.assertEqual(boards.where('2 Locations', '2028 Summer Analyst Program - GCIB | San Francisco & Los Angeles, CA'), ('US', 'San Francisco, CA; Los Angeles, CA'))
+        self.assertEqual(boards.where('2 Locations', '2028 Summer Analyst Program - GCIB | San Francisco & Los Angeles, CA'), ('US', ''))
+        self.assertEqual(boards.named('2028 Summer Analyst Program - GCIB | San Francisco & Los Angeles, CA'), 'San Francisco, CA; Los Angeles, CA')
+        self.assertEqual((boards.named('2028 Summer Internship (Chicago/DC)'), boards.named('2028 Summer Analyst, London')), ('Chicago, IL; Washington, DC', ''))
 
     def test_a_place_has_no_street_address(self):
         for given, want in {
