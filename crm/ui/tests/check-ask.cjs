@@ -62,7 +62,7 @@ const places = (p) =>
     Object.fromEntries(
       [
         ...document.querySelectorAll(
-          '.head h1, .head .acts > *, .composer, .askfield, .askrow > *, .about button, .send, .fine, .chats-top > *, .chats li, .turn:last-child .you p, .work',
+          '.head h1, .head .acts > *, .composer, .composer-card, .composer-tools > *, .composer-trailing > *, .about button, .send, .fine, .chats-top > *, .chats li, .turn:last-child .you p, .work',
         ),
       ].map((e, i) => {
         const b = e.getBoundingClientRect()
@@ -352,15 +352,95 @@ describe('ask', { concurrency: CPUS }, () => {
     const p = await open()
     await byHand(p)
     await p.keyboard.type('What is open at @')
-    await p.waitForSelector('#askfind')
+    await p.waitForSelector('.composer-menu [role=option]')
     await p.keyboard.type('quayside')
     await p.keyboard.press('Enter')
     await p.waitForSelector('.about:has-text("Quayside")')
     A.equal(await p.inputValue('#askbox'), 'What is open at ')
+    await p.keyboard.press('End')
+    await p.keyboard.type('now? mail a@b or @ 5pm')
+    A.equal(await p.locator('.composer-menu').count(), 0)
     await p.keyboard.press('Enter')
     A.equal(await p.evaluate(() => sent[0].about), 'FRM-011')
     await end(p)
     await close(p)
+  })
+  test('/ and the plus open one menu: arrows, Enter, Escape, and what was written stays', async () => {
+    const p = await open(),
+      lines = () => p.locator('.composer-menu [role=option]'),
+      on = () => p.textContent('.composer-menu [aria-selected=true] .composer-name')
+    await byHand(p)
+    await p.keyboard.type('/')
+    const first = await on(),
+      tall = await p.locator('.composer-menu').evaluate((e) => e.offsetHeight),
+      all = await lines().count()
+    await p.keyboard.press('ArrowDown')
+    A.notEqual(await on(), first)
+    await p.keyboard.press('ArrowUp')
+    A.equal(await on(), first)
+    await p.keyboard.type('add question')
+    A.ok((await lines().count()) < all)
+    A.equal(await p.locator('.composer-menu').evaluate((e) => e.offsetHeight), tall)
+    A.equal(await on(), 'Add a question')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('dialog.add[open]')
+    A.equal(await p.inputValue('#askbox'), '')
+    await p.keyboard.press('Escape')
+    await p.click('#askbox')
+    await p.keyboard.type('/clo')
+    await p.keyboard.press('Escape')
+    A.equal(await lines().count(), 0)
+    await p.keyboard.type('se')
+    A.equal(await lines().count(), 0)
+    A.equal(await p.inputValue('#askbox'), '/close')
+    await p.fill('#askbox', 'half a question')
+    await p.click('[data-do=composermenu][data-kind="/"]')
+    await lines().first().hover()
+    A.equal(await p.evaluate(() => document.activeElement.id), 'askbox')
+    await lines().first().click()
+    await p.waitForSelector('.work.live')
+    A.equal(await p.evaluate(() => sent[0].text), first)
+    A.equal(await p.inputValue('#askbox'), 'half a question')
+    await end(p)
+    await p.click('[data-do=composermenu][data-kind="@"]')
+    A.equal(await p.inputValue('#askbox'), 'half a question @')
+    await p.click('.chats-top')
+    A.equal(await lines().count(), 0)
+    A.equal(await p.inputValue('#askbox'), 'half a question ')
+    await close(p)
+  })
+  test('opening the menus and saying who answers move nothing', async () => {
+    for (const hash of ['ask', 'PRG-0004']) {
+      const p = await open(hash),
+        id = hash === 'ask' ? '#askbox' : '#chatbox',
+        bad = []
+      if (hash !== 'ask') await p.keyboard.press('a')
+      await byHand(p)
+      await ask(p, 'One', id)
+      await say(p, { text: 'Yes.' })
+      await end(p)
+      const was = await places(p),
+        still = async (what) => {
+          const now = await places(p)
+          for (const k in was)
+            if (now[k] !== was[k]) bad.push(`${hash}, ${what}: ${k} was at ${was[k]}, is at ${now[k]}`)
+        }
+      for (const s of ['[data-kind="/"]', id + '-who']) {
+        await p.click('.composer ' + s)
+        await still(s)
+        A.deepEqual(await p.evaluate(look), [])
+        await p.keyboard.press('Escape')
+      }
+      await p.evaluate(() => {
+        const m = App.S.ask.threads[0].messages.at(-1)
+        m.plain = { why: 'limit', back: new Date(Date.now() + 864e5).toISOString() }
+        App.render()
+      })
+      A.match(await p.getAttribute(id + '-who', 'aria-label'), /records/)
+      await still('the assistant is out')
+      A.deepEqual(bad, [])
+      await close(p)
+    }
   })
   test('a long question grows over what is under it and moves nothing', async () => {
     const p = await open(),
@@ -390,6 +470,9 @@ describe('ask', { concurrency: CPUS }, () => {
             bad.push(`${what}: off the side`)
         }
       await see('start')
+      await p.click('.composer [data-kind="/"]')
+      await see('the menu')
+      await p.click('.composer [data-kind="/"]')
       await byHand(p)
       const long =
         'What closes in the next two weeks at every firm in New York, London and Hong Kong that sponsors a visa?'

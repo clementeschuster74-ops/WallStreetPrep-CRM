@@ -16,7 +16,7 @@ schema = json.loads(read('../schema.json'))
 js = 'const SCHEMA = ' + json.dumps(schema, ensure_ascii=False) + ';\n' + '\n'.join(f'/* {n} */\n{read(n)}' for n in files)
 for name in ('logo.svg', 'logo-dark.svg'): js = js.replace(f'src="{name}"', f'src="{data(name, "image/svg+xml")}"')
 assert '</script' not in js
-css = read('css/app.css') + read('css/ask.css')
+css = read('css/app.css') + read('css/ask.css') + read('css/composer.css')
 assert 'url(../fonts/inter-latin.woff2)' in css
 css = css.replace('url(../fonts/inter-latin.woff2)', f"url({data('fonts/inter-latin.woff2', 'font/woff2')})")
 about = 'A working preview of a recruiting CRM with invented records. People see what opened and what closes on a timeline, filter lists of programs, firms, universities, clubs, interview questions and prep material, ask questions in a chat with memory, and add anything by pasting, typing or dropping it.'

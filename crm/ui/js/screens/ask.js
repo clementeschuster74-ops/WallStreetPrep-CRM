@@ -17,7 +17,6 @@
     find: '', // the words in their search box
     named: null, // the one being renamed: {id, text}
     edit: null, // the question being changed: {thread, i, text}
-    pick: '', // the words in the box that finds a record
     open: {}, // what is unfolded in an answer
     spots: new Map(), // where each conversation was scrolled to
     note: '',
@@ -461,30 +460,95 @@
   }
 
   /* ---- The box ---- */
-  const found = () => {
-    const l = A.pick.trim() ? R.search(A.pick, D.records, 30) : [...new Set([...S.recent, ...S.stars])].map(App.rec),
+  const boxed = (id) => (id === 'chatbox' ? S.chat : A)
+  /* With no name typed yet: what was seen or starred lately, and otherwise the firms. */
+  const found = (q) => {
+    const late = [...new Set([...S.recent, ...S.stars])].map(App.rec).filter(Boolean),
+      [group, l] = q.trim()
+        ? ['Records', R.search(q, D.records, 30)]
+        : late.length
+          ? ['Seen lately', late]
+          : ['Firms', D.records.filter((r) => r.type === 'firm').slice(0, 12)],
       seen = new Set() // two that read the same are one line
     return l
-      .filter((r) => r && !seen.has(R.titleOf(r) + App.under(r)) && seen.add(R.titleOf(r) + App.under(r)))
+      .filter((r) => !seen.has(R.titleOf(r) + App.under(r)) && seen.add(R.titleOf(r) + App.under(r)))
       .slice(0, 12)
+      .map((r) => ({ group, name: R.titleOf(r), note: App.under(r), face: App.mark(r), id: r.id }))
   }
-  const picker = () => {
-    const l = found()
-    return html`<label class="sr" for="askfind">Find a record</label><input id="askfind" type="text" data-in="askfind" value="${A.pick}" placeholder="Find a firm, program, club" autocomplete="off"><ul>${l.map((r) => html`<li data-key="pk-${r.id}"><button type="button" data-do="askset" data-id="${r.id}">${App.mark(r)}<span title="${[R.titleOf(r), App.under(r)].filter(Boolean).join(', ')}">${R.titleOf(r)} <small>${App.under(r)}</small></span></button></li>`)}${l.length ? '' : html`<li class="hint">${A.pick.trim() ? 'Nothing by that name.' : 'Type a name.'}</li>`}</ul>`
+  /* The other questions the records always answer, for the menu. */
+  const COMMON = ['What closes today?', 'What closes in the next 30 days?', 'What changed this week?']
+  App.composer.use({
+    text: (id) => boxed(id)?.text || '',
+    write: (id, text) => {
+      boxed(id).text = text
+    },
+    items: (id, kind, query) => {
+      const panel = id === 'chatbox',
+        r = App.rec(boxed(id).about)
+      if (kind === '@') return found(query).map((x) => ({ ...x, run: () => attach(panel, x.id) }))
+      const first = r ? about(r) : starts(),
+        more = r ? [] : COMMON.filter((q) => !first.some((x) => x.q === q)).map((q) => ({ q })),
+        does = (group, l) =>
+          l.filter(Boolean).map(([name, face, run, note]) => ({ group, name, face: icon(face), run, note }))
+      return [
+        ...(A.now
+          ? []
+          : [...first, ...more].map((x) => ({
+              group: r ? `Ask about ${R.titleOf(r)}` : 'Ask',
+              name: x.q,
+              note: x.fact,
+              face: icon('ask'),
+              /* What was already written stays. */
+              run: () => {
+                const text = boxed(id).text
+                send(x.q, { panel })
+                if (text) boxed(id).text = text
+                render()
+              },
+            }))),
+        ...(D.readOnly
+          ? []
+          : does('Add', [
+              ...['program', 'question', 'material'].map((k) => [
+                `Add ${k === 'material' ? '' : 'a '}${T[k].one}`,
+                T[k].icon || 'plus',
+                () => App.openAdd({ type: k }),
+              ]),
+              ['Add from a text, link or file', 'import', () => App.openAdd()],
+            ])),
+        ...does('Conversation', [
+          !A.now && ['New conversation', 'plus', () => App.acts[panel ? 'chatnew' : 'asknew']()],
+          ['Memory', 'memory', () => App.show('memory')],
+        ]),
+      ]
+    },
+  })
+  /* Who answers now. It takes the same room either way. */
+  const who = (id) => {
+    const o = out(),
+      face = (i, name, off) =>
+        html`<span aria-hidden="${!!off}">${icon(i)}<span class="answerer">${name}</span>${icon('down', 'down')}</span>`
+    return App.menu(
+      id + '-who',
+      html`<span class="either">${face('ask', 'Assistant', o)}${face('table', 'Records', !o)}</span>`,
+      html`<dl class="answerers"><dt>${icon('ask')}Assistant${o ? '' : icon('check')}</dt><dd>${o ? `${reason(o)}.` : 'Answers now. It reads your saved records, and nothing changes until you confirm.'}</dd><dt>${icon('table')}Records${o ? icon('check') : ''}</dt><dd>${o ? 'Answer now. They cover' : 'Answer when the assistant is out. They cover'} what closes, what opened, what is where and what is still blank.</dd></dl>`,
+      { cls: 'quiet', label: o ? 'Your records answer now' : 'The assistant answers now' },
+    )
   }
   function composer(panel, asked) {
     const id = panel ? 'chatbox' : 'askbox',
-      text = panel ? S.chat.text : A.text,
-      r = App.rec(panel ? S.chat.about : A.about)
-    return html`<form class="composer" data-form="${panel ? 'chat' : 'ask'}" data-key="composer-${id}"><div class="askfield"><label class="sr" for="${id}">Your question</label><textarea id="${id}" rows="1" data-in="${id}" placeholder="${asked ? 'Ask a follow-up, or say what to change' : 'Ask a question, or say what to change'}">${text}</textarea><div class="askrow">${
-      r
+      r = App.rec(boxed(id).about)
+    return App.composer.bar({
+      id,
+      form: panel ? 'chat' : 'ask',
+      busy: !!A.now,
+      hint: `${asked ? 'Ask a follow-up' : 'Ask a question or say what to change'}, / for common questions, @ for a record`,
+      brief: `${asked ? 'Ask a follow-up' : 'Ask a question'}, or type / or @`,
+      tools: r
         ? html`<span class="about" data-key="about">${App.mark(r)}<span title="${R.nameOf(r)}">${R.titleOf(r)}</span><button type="button" class="iconbtn" data-do="noabout" aria-label="Not about this">${icon('close')}</button></span>`
-        : App.menu(id + '-pick', html`${icon('plus')}About a record`, picker, { cls: 'quiet' })
-    }${asked ? html`<button type="button" class="iconbtn further off" data-do="askend" aria-label="Go to the end of the answer">${icon('down')}</button>` : ''}${
-      A.now
-        ? html`<button type="button" class="send" data-key="stop" data-do="askstop" aria-label="Stop">${icon('stop')}</button>`
-        : html`<button class="send" data-key="send" aria-label="Send" aria-disabled="${!text.trim()}">${icon('send')}</button>`
-    }</div></div></form>`
+        : html`<button type="button" class="btn quiet" data-key="whole" data-do="composermenu" data-kind="@" aria-haspopup="listbox">${icon('file')}<span>About<span class="rest"> a record</span></span>${icon('down', 'down')}</button>`,
+      side: html`${asked ? html`<button type="button" class="composer-round further off" data-do="askend" aria-label="Go to the end of the answer">${icon('down')}</button>` : ''}${who(id)}`,
+    })
   }
   const fine = () => {
     const o = out()
@@ -562,7 +626,8 @@
   /* ---- Typing, keys and clicks ---- */
   const TALL = 200
   App.after(() => {
-    for (const b of document.querySelectorAll('#askbox,#chatbox,#askedit')) {
+    const b = document.getElementById('askedit')
+    if (b) {
       b.style.height = 'auto'
       b.style.height = Math.min(TALL, b.scrollHeight) + 'px'
     }
@@ -580,19 +645,14 @@
     const e = A.now && document.querySelector('.work .clock')
     if (e) e.textContent = spent(Date.now() - A.now.since)
   }, 1000)
-  /* An @ after a space finds a record to ask about. */
-  const at = (e, panel) => {
-    const n = e.selectionStart
-    if (!/(^|\s)@$/.test(e.value.slice(0, n)) || (panel ? S.chat : A).about) return e.value
-    setTimeout(() => document.getElementById(e.id + '-pick')?.click(), 0)
-    return e.value.slice(0, n - 1) + e.value.slice(n)
-  }
   onInput({
     askbox: (e) => {
-      A.text = at(e)
+      A.text = e.value
+      App.composer.track(e)
     },
     chatbox: (e) => {
-      S.chat.text = at(e, true)
+      S.chat.text = e.value
+      App.composer.track(e)
     },
     askedit: (e) => {
       A.edit.text = e.value
@@ -603,9 +663,6 @@
     },
     askpast: (e) => {
       A.find = e.value
-    },
-    askfind: (e) => {
-      A.pick = e.value
     },
     memnew: (e) => {
       A.note = e.value
@@ -670,7 +727,6 @@
         }
       if (e.key === 'Enter' && !e.isComposing) {
         if (['askbox', 'chatbox', 'askedit'].includes(id) && !e.shiftKey) done(() => e.target.form.requestSubmit())
-        else if (id === 'askfind') done(() => found()[0] && attach(e.target, found()[0].id))
       } else if (e.key === 'Escape') {
         if (id === 'askedit') done(editOff)
         else if (id === 'askname') done(nameOff)
@@ -688,15 +744,12 @@
   const inPanel = (e) => !!e.closest('.chat'),
     here = (e) => (inPanel(e) ? beside() : thread()),
     said = (e) => here(e).messages[+e.dataset.i]
-  function attach(e, id) {
-    const panel = inPanel(e)
+  function attach(panel, id) {
     if (panel) S.chat.about = id
     else A.about = id
     /* A question about something else starts its own conversation only when none is open. */
     if (panel && beside()) S.chat.thread = beside().id
-    A.pick = S.pop = ''
     render()
-    box(panel).focus()
   }
   const listed = (r) =>
     [
@@ -718,7 +771,6 @@
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       })
     },
-    askset: (e) => attach(e, e.dataset.id),
     noabout: (e) => {
       const p = inPanel(e)
       if (p) Object.assign(S.chat, { about: '', thread: beside()?.id || '' })

@@ -449,11 +449,7 @@ button.work:hover {
   border-top: 1px solid var(--line);
 }
 
-/* The box to write in */
-.composer {
-  position: relative;
-  padding-top: 8px;
-}
+/* A question being changed */
 .askfield:has(> textarea) {
   padding: 7px;
   border: 1px solid var(--line-2);
@@ -461,8 +457,7 @@ button.work:hover {
   background: var(--page);
 }
 .askfield:has(> textarea:focus) {
-  border-color: var(--brand);
-  outline: 1px solid var(--brand);
+  border-color: var(--edge);
 }
 .askfield > textarea {
   min-height: 32px;
@@ -476,26 +471,19 @@ button.work:hover {
 }
 .askfield > .askrow {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   min-height: 0;
   padding: 0;
   margin-top: 4px;
 }
-.editing .askrow {
-  justify-content: flex-end;
-}
-.askfield .send {
-  margin-left: auto;
-}
-.send:not([aria-disabled='true']):hover {
-  background: color-mix(in srgb, var(--brand) 88%, var(--strong));
-}
+
+/* In the bar: what the question is about, who answers, and the way to the end of the answer. composer.css draws the bar. */
 .about {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   height: var(--h);
   padding-left: 8px;
   border-radius: var(--r);
@@ -512,58 +500,76 @@ button.work:hover {
 .about .iconbtn {
   color: inherit;
 }
-.further {
-  margin-left: auto;
-}
-/* Its place is kept, so that what the question is about stays as wide as it was. */
+/* Its place is kept, so nothing beside it moves. */
 .further.off {
   visibility: hidden;
 }
-.further + .send,
-.askfield .popwrap:has(+ .further) {
-  margin-left: 0;
+/* Both words lie in one place, as wide as the longer one. */
+.either {
+  display: grid;
+  justify-items: end;
 }
-.send[data-key='stop'] .icon {
-  width: 24px;
-  height: 24px;
-  fill: currentColor;
+.either > * {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-/* Finding a record opens upward, over the log. Its size does not depend on what is found. */
+.either > [aria-hidden='true'] {
+  visibility: hidden;
+}
 .composer .pop {
   top: auto;
   bottom: calc(100% + 4px);
-  width: 320px;
-  height: 320px;
+  width: 300px;
+  cursor: default;
 }
-.composer .pop input {
-  position: sticky;
-  top: 0;
-  margin-bottom: 4px;
+.answerers {
+  padding: 8px;
 }
-.composer .pop button,
-.earlier button {
+.answerers dt {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  min-height: var(--h);
-  padding: 4px 8px;
-  border-radius: var(--r);
+  color: var(--strong);
+  font-weight: 500;
 }
-.composer .pop button > span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.answerers dt .icon + .icon,
+.answerers dt .icon:last-child:not(:first-child) {
+  margin-left: auto;
+  color: var(--brand);
 }
-.composer .pop .hint {
-  padding: 8px;
+.answerers dd {
+  margin: 0;
+  padding-left: 24px;
+  color: var(--muted);
+}
+.answerers dd + dt {
+  margin-top: 12px;
 }
 .earlier button {
   display: block;
+  width: 100%;
   max-width: 300px;
+  min-height: var(--h);
+  padding: 4px 8px;
+  border-radius: var(--r);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* A narrow bar keeps what the question is about and leaves out words. The line under it says who answers. */
+@container (max-width: 440px) {
+  .rest,
+  .answerer {
+    display: none;
+  }
+}
+@container (max-width: 300px) {
+  .popwrap:has(.either),
+  .btn > .down {
+    display: none;
+  }
 }
 .fine {
   margin-top: auto;
@@ -587,10 +593,10 @@ button.work:hover {
 .begin .composer {
   z-index: 3;
   flex: none;
-  height: calc(84px + var(--h));
+  height: calc(92px + var(--h));
 }
 .begin .composer textarea {
-  min-height: 56px;
+  min-height: 52px;
 }
 .begin .composer .pop {
   top: calc(100% + 4px);
@@ -628,39 +634,6 @@ button.work:hover {
 .chat .mini-table :is(td, th) {
   padding-inline: 8px;
 }
-/* Beside another screen a record takes the whole width, and its values stand under its name. */
-.chat .found thead {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.chat .found :is(tbody, tr, td) {
-  display: block;
-  width: auto;
-}
-.chat .found tbody tr {
-  padding-block: 8px;
-}
-.chat .found tr + tr {
-  border-top: 1px solid var(--line);
-}
-.chat .found tbody tr td {
-  padding-block: 0;
-  border: 0;
-}
-.chat .found td + td {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-  padding-left: 36px;
-}
-.chat .found td + td::before {
-  content: attr(data-name);
-  flex: 0 0 80px;
-  color: var(--muted);
-}
 .chat .about > span {
   max-width: 220px;
 }
@@ -672,6 +645,42 @@ button.work:hover {
 }
 .chat .outage .btn {
   margin-left: 28px;
+}
+
+/* In a narrow column a record takes the whole width, and its values stand under its name. */
+@container (max-width: 480px) {
+  .messages .found thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .messages .found :is(tbody, tr, td) {
+    display: block;
+    width: auto;
+  }
+  .messages .found tbody tr {
+    padding-block: 8px;
+  }
+  .messages .found tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .messages .found tbody tr td {
+    padding-block: 0;
+    border: 0;
+  }
+  .messages .found td + td {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+    padding-left: 36px;
+  }
+  .messages .found td + td::before {
+    content: attr(data-name);
+    flex: 0 0 80px;
+    color: var(--muted);
+  }
 }
 
 /* What it remembers */
@@ -749,9 +758,6 @@ dialog.memory {
     flex: 1 0 100%;
     padding-left: 32px;
     text-align: start;
-  }
-  .found.n3 :is(td, th):nth-child(2) {
-    display: none;
   }
   .outage {
     flex-wrap: wrap;

@@ -11,6 +11,7 @@
   /* Corners. --r is every control, tag, chip and mark. --R is every box that holds them: 4px of padding keeps the two concentric. */
   --r: 4px;
   --R: 8px;
+  --R-bar: 28px; /* the bar to write a question in, and nothing else */
   /* Heights. --h is every control; --bar is every header bar. */
   --h: 32px;
   --bar: 48px;
@@ -73,6 +74,7 @@
   --c9: light-dark(#55585f, #b9bdc4);
   --b9: light-dark(#ededef, #2c2f34);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --rise: 0 4px 16px #00000008, 0 0 24px #00000008;
   --float: 0 0 0 1px var(--line-2), 0 8px 24px #0000001f;
   --nav: 224px;
   --peek: 400px;
@@ -1343,20 +1345,6 @@ button.row:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.send {
-  display: grid;
-  place-items: center;
-  width: var(--h);
-  height: var(--h);
-  flex: none;
-  border-radius: var(--r);
-  background: var(--brand);
-  color: var(--on-brand);
-}
-.send[aria-disabled='true'] {
-  background: var(--press);
-  color: var(--muted);
 }
 .season {
   container-type: inline-size;
