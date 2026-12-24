@@ -260,6 +260,12 @@ def name_of(x):
     return f'{x["values"].get("Firm", "")}, {title_of(x)}' if x['type'] == 'program' else title_of(x)
 
 
+def as_of(records, today):
+    """The day after its deadline a program counts as closed, even before the updater has said so. The screens do the same: `over` in rules.js."""
+    past = lambda r: r['type'] == 'program' and r['values'].get('Status') == 'Opened' and re.match(r'\d{4}-', r['values'].get('Deadline', '')) and r['values']['Deadline'] < today
+    return [{**r, 'values': {**r['values'], 'Status': 'Closed'}} if past(r) else r for r in records]
+
+
 class Saved:
     """Finds the saved record that a new one would repeat, without going through them all."""
     def __init__(self, records):

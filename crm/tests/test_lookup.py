@@ -28,6 +28,7 @@ RECORDS = [
     program(3, 'Harrow Bank', 'Markets Analyst', deadline='', place='London, UK', Opened_on='2026-12-22'),
     program(4, 'Harrow Bank', 'Credit Analyst', status='Closed', deadline='2026-12-30'),
     program(5, 'Harrow Bank', 'Rates Analyst', status='Not known', deadline='2026-12-29', place=''),
+    program(7, 'Harrow Bank', 'Tax Analyst', deadline='2026-12-23', place='Leeds'),  # still saved as open, a day after its deadline
     program(6, 'Ares Vale', 'Research Analyst', status='Expected', Opened_last_year='2026-01-05', Visa_sponsorship='No'),
     record('SCH-001', 'school', School='Lakeshore University', City='Boston', Business_school='Alder'),
     record('SCH-002', 'school', School='Chicago'),
@@ -78,6 +79,8 @@ class Asked(unittest.TestCase):
         self.shows('Which open programs are in New York?', 'PRG-0001', 'PRG-0002')  # "are" is not Ares
         self.shows('And in London?', 'PRG-0003', before=['Which open programs are in New York?'])
         self.shows('Summer 2028 programs in Chicago', 'PRG-0002')
+        self.shows('Which open programs are in Leeds?')
+        self.shows('closed programs in Leeds', 'PRG-0007')
         self.shows('restructuring programs', 'PRG-0001', says='have “Track” blank, so they may fit too')
         self.shows('Which firms are hedge funds in Boston?', 'FRM-002', says='1 more has “HQ” blank')
         self.shows('Which bulge brackets have open programs?', 'FRM-003')
