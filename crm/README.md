@@ -27,6 +27,7 @@ every 3 hours, so that new copies start with it. Only job postings go, never wha
 | `engine/store.py`                                  | What people add, approve and undo                                                                                               |
 | `engine/intake.py`                                 | Checks everything a person adds, and the fields they make                                                                       |
 | `engine/ask.py`                                    | Ask: one Codex run for each question, its memory, and the checks on what it answers                                             |
+| `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
 | `engine/server.py`                                 | The server and its calls                                                                                                        |
 | `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it                                                        |
 | `engine/people.py`                                 | Only when shared: who may use it, and signing them in                                                                           |
@@ -59,6 +60,8 @@ what people added, and all history. It says how many it left out, and lists word
 - Ask sends the saved records and the conversation to OpenAI through Codex, except what `XLSX` signed and any name only those records gave. Keep Red Book and Blue Book text out of the
   records for that reason. Codex can only read, has no internet, and saves nothing: a person presses Save. Records it
   names must exist, and links it gives must come from the person or from saved records.
+- When Codex is at its limit, signed out or switched off, `lookup.py` answers instead, from all the records, and says so.
+  It answers only when it knows every word of the question. Those answers stay here: Codex never gets them.
 
 ## Shared
 
@@ -73,7 +76,7 @@ running and hand it over. These settings go in `server.env`:
 | `CRM_ISSUER`                         | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0`                                                                                               |
 | `CODEX_API_KEY`                      | An OpenAI key for Ask. Set a monthly limit for it at OpenAI                                                                                                          |
 | `CRM_KEPT_FROM_ASK`                  | Letters whose additions Ask never reads, so they never go to OpenAI. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
-| `CRM_ASK`                            | `off` switches Ask off, and says so when someone asks. Nothing goes to OpenAI                                                                                        |
+| `CRM_ASK`                            | `off` keeps Codex out of Ask, so nothing goes to OpenAI. Ask then answers simple questions from the records                                                          |
 | `CRM_MODEL`, `CRM_ASKS_A_DAY`        | If wanted: the model Codex uses, and questions a day for each person (60)                                                                                            |
 
 There are no passwords. An owner keeps the list on the People page: _adder_ (additions wait in Updates), _editor_ (saves,
