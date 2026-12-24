@@ -444,33 +444,51 @@ def leads(found, data=DATA, at=None):
 
 
 # ---- What another copy read ----
-def join(there, data=DATA):
-    """Takes over what another copy's updater saw of each program, when that copy read its boards more recently. Returns how many changed.
+def join(there, data=DATA, at=None):
+    """Takes over each posting that another copy's updater saw more recently than this one. Returns how many programs that changed.
 
     Some boards answer one computer and turn another away. Two copies number their programs differently, so a program is
     found by its postings or its name, and keeps the number it has here. What people added is not in these files."""
     with locked(data):
         public, memory, other, seen = load(data, PUBLIC), load(data, SOURCES), load(there, PUBLIC), load(there, SOURCES)['sources']
-        of, when = {}, lambda sources, id_: sources.get(id_, {}).get('read', '')
-        for id_, x in seen.items():
-            of.setdefault(x.get('firm'), []).append(id_)
-        fresher = lambda ids: all(when(seen, i) >= when(memory['sources'], i) for i in ids) and any(when(seen, i) > when(memory['sources'], i) for i in ids)
-        book, number, took = Book(public, now()), {}, 0
+        when = lambda sources, id_: sources.get(id_, {}).get('read', '')
+        book, new, changed = Book(public, at or now()), {}, set()
+
+        def fresher(firm, *postings):
+            """Whether that copy read every board that has the posting at least as late as this one, and one of them later."""
+            ids = {i for p in postings for i in p['src']} or {i for i, s in seen.items() if s.get('firm') == firm}
+            return all(when(seen, i) >= when(memory['sources'], i) for i in ids) and any(when(seen, i) > when(memory['sources'], i) for i in ids)
         for x in (r for r in other['records'] if r['type'] == 'program' and r['values']['Firm'] in book.firm):
-            if not fresher({i for p in x['postings'] for i in p['src']} or of.get(x['values']['Firm'], ())):
+            v = x['values']
+            own = [r for r in book.programs if r['values']['Firm'] == v['Firm']]
+            open_ = lambda r: {p['link'] for p in r['postings'] if not p.get('closed')}
+            links, up = {p['link'] for p in x['postings']}, open_(x)
+            same = [r for r in own if r['values']['Cycle'] == v['Cycle']]
+            r = next((r for r in same if any(p['link'] in links for p in r['postings'])), None) or next((r for r in same if fold(r['values']['Program name']) == fold(v['Program name'])), None) \
+                or next((r for r in own if open_(r) and open_(r) <= up), None)  # one of the two has since read which season it is
+            moved = bool(r) and r['values']['Cycle'] != v['Cycle']
+            here = {p['link']: p for p in r['postings']} if r else {}
+            take = [p for p in x['postings'] if (moved or p != here.get(p['link'])) and fresher(v['Firm'], p, *filter(None, [here.get(p['link'])]))]
+            if not take:
                 continue
-            links = {p['link'] for p in x['postings']}
-            own = [r for r in book.programs if r['values']['Firm'] == x['values']['Firm'] and r['values']['Cycle'] == x['values']['Cycle']]
-            r = next((r for r in own if links & {p['link'] for p in r['postings']}), None) or next((r for r in own if fold(r['values']['Program name']) == fold(x['values']['Program name'])), None)
             if not r:
-                r = dict(id=next_id('program', public['records']), type='program')
+                r = dict(id=next_id('program', public['records']), type='program', values=dict(v), postings=[])
                 public['records'].append(r)
                 book.programs.append(r)
-            number[x['id']], took = r['id'], took + (r.get('values') != x['values'])
-            r.update(values=x['values'], postings=x['postings'])
-        said = {(a['record'], a['field'], a['value']) for a in public['activity']}
-        public['activity'] += [dict(a, record=number[a['record']]) for a in other['activity'] if a['record'] in number and (number[a['record']], a['field'], a['value']) not in said]
+                new[x['id']] = r['id']
+            for field in ('Cycle', 'Program type'):
+                if r['values'].get(field) != v.get(field) and v.get(field):
+                    book.note(r, field, r['values'].get(field, ''), v[field], take[0]['link'], 'Its page says so.')
+                    r['values'][field] = v[field]
+            taken = {p['link'] for p in take}
+            r['postings'] = [p for p in r['postings'] if p['link'] not in taken] + take
+            for o in own if r['id'] in new.values() else ():  # one posting of a program turned out to be another program
+                if left := [p for p in o['postings'] if p.get('closed') or p['link'] not in taken]:
+                    o['postings'] = left
+            changed.add(r['id'])
+        public['activity'] += [dict(a, record=new[a['record']], id=digest(new[a['record']], a['field'], a['value'], a['at'])) for a in other['activity'] if a['record'] in new]
         public['activity'].sort(key=lambda a: a['at'])
+        book.settle_all()
         asked = {q['id'] for q in public['queue']}
         public['queue'] += [q for q in other['queue'] if q['kind'] == 'new' and q['id'] not in asked and q['row'].get('Firm') in book.firm]
         book.tidy()
@@ -479,11 +497,12 @@ def join(there, data=DATA):
                 memory['sources'].setdefault(id_, {}).update({k: v for k, v in s.items() if k in ('firm', 'url', 'read', 'listed', 'looked', 'unread', 'forms', 'jobs', 'empty')})
         save(data, PUBLIC, public)
         save(data, SOURCES, memory)
-    return took
+    return len(changed)
 
 
 def git(where, *a, ok=False):
-    return subprocess.run(['git', '-C', str(where), *a], capture_output=True, text=True, check=not ok, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+    who = ('-c', 'user.name=Recruiting CRM', '-c', 'user.email=updater@crm.invalid')  # never the name and address of whoever runs it
+    return subprocess.run(['git', '-C', str(where), *who, *a], capture_output=True, text=True, check=not ok, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
 
 
 def share(store):
@@ -493,9 +512,6 @@ def share(store):
     with tempfile.TemporaryDirectory() as folder:
         git(folder, 'clone', '-q', '--depth', '5', origin, 'repo')
         crm = Path(folder) / 'repo' / HERE.name
-        for k in ('user.name', 'user.email'):
-            if who := git(HERE, 'config', k, ok=True).stdout.strip():
-                git(crm, 'config', k, who)
         return push(crm) if join(store.data, crm / 'data') else 'nothing new to push'
 
 

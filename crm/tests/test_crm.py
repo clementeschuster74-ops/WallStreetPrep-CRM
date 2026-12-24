@@ -127,14 +127,39 @@ class Watching(Base):
             self.data = here
             self.run_(T.format(1, 0), sources=both, a=[one], b='showed a bot check')
             first = self.programs()[0]['id']
-            self.assertEqual((watch.join(there, here), watch.join(there, here)), (2, 0))
+            self.assertEqual((watch.join(there, here, self.at), watch.join(there, here, self.at)), (2, 0))
             self.assertEqual([(r['id'], r['values']['Program name']) for r in self.programs()], [(first, one['title']), ('PRG-0002', extra['title']), ('PRG-0003', late['title'])])
             self.assertEqual([d['title'] for d in self.store.view()['drops']], [late['title']])
             for hour in (0, 9, 12):  # what this one cannot read stays as it was told
                 self.run_(T.format(2, hour), sources=both, a=[], b='showed a bot check')
             self.assertEqual([r['values']['Status'] for r in self.programs()], ['Closed', 'Opened', 'Opened'])
-            self.assertEqual(watch.join(there, here), 0)  # an older look at the first board changes nothing
+            self.assertEqual(watch.join(there, here, self.at), 0)  # an older look at the first board changes nothing
             self.assertEqual(self.programs()[0]['values']['Status'], 'Closed')
+
+    def test_two_copies_that_each_read_one_board_better(self):
+        both = (A, dict(A, id='b'))
+        one, two = row(1, due='2027-02-20'), row(2, place='Boston, MA', due='2027-03-01')
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            self.data = there
+            self.run_(T.format(1, 0), sources=both, a=[one], b=[two])
+            self.run_(T.format(3, 0), sources=both, a='showed a bot check', b=[dict(two, due='2027-04-01')])
+            self.data = here
+            self.run_(T.format(1, 0), sources=both, a=[one], b=[two])
+            self.run_(T.format(2, 0), sources=both, a=[dict(one, due='2027-01-15')], b='showed a bot check')
+            self.assertEqual(watch.join(there, here, self.at), 1)
+            r, = self.programs()
+            self.assertEqual((sorted(p['due'] for p in r['postings']), r['values']['Deadline'], r['values']['Location']), (['2027-01-15', '2027-04-01'], '2027-01-15', 'New York, NY; Boston, MA'))
+            # Its page has said there since that it is a full-time job. The same posting stays one program.
+            self.data = there
+            self.run_(T.format(4, 0), sources=both, a='showed a bot check', b=[dict(two, title='Analyst, Summer 2027', link='https://pell.example/jobs/9', cycle='Full-time 2027')])
+            self.data = here
+            self.run_(T.format(3, 12), sources=both, a='showed a bot check', b=[dict(two, title='Analyst, Summer 2027', link='https://pell.example/jobs/9', cycle='Summer 2027')])
+            n = len(self.programs())
+            watch.join(there, here, T.format(4, 1))
+            self.assertEqual((len(self.programs()), self.programs()[-1]['values']['Cycle']), (n, 'Full-time 2027'))
+            ids = [x['id'] for x in load(here, PUBLIC)['activity']]
+            self.assertEqual(len(ids), len(set(ids)))
 
     def test_a_board_that_fails_or_goes_blank_closes_nothing(self):
         self.run_(T.format(1, 0), a=[row(1)])
