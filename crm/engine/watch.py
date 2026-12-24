@@ -156,6 +156,21 @@ def plain_places(public):
                 x[k] = boards.tidy(x[k])
 
 
+def gone(p, board, at):
+    """A full read of one board without this posting. True once that has lasted 20 minutes. Each board counts for itself."""
+    since = p['missing'] if isinstance(p.get('missing'), dict) else {}  # it was one time for all boards before
+    p['missing'] = {board: at, **since}
+    return seconds(at) - seconds(p['missing'][board]) >= AGAIN
+
+
+def listed_by(p, board):
+    """That board lists it, or no longer counts for it."""
+    left = {k: v for k, v in p['missing'].items() if k != board} if isinstance(p.get('missing'), dict) else {}
+    p.pop('missing', None)
+    if left:
+        p['missing'] = left
+
+
 class Book:
     """The public records, and the only place the updater changes them."""
 
@@ -216,8 +231,8 @@ class Book:
                 p = dict(link=row['link'], place='', opened='', due='', src=[])
                 r['postings'].append(p)
             p['src'] = sorted({*p['src'], sid})
-            for k in ('missing', 'closed'):
-                p.pop(k, None)
+            listed_by(p, sid)
+            p.pop('closed', None)
             for k in ('place', 'opened'):
                 if row[k]:
                     p[k] = row[k] if k != 'opened' or not p[k] else min(p[k], row[k])
@@ -241,11 +256,9 @@ class Book:
             for r in self.programs:
                 for p in r['postings']:
                     if sid in p['src'] and id(p) not in seen and r['values']['Firm'] == firm:
-                        if not p.get('missing'):
-                            p['missing'] = self.at
-                        elif seconds(self.at) - seconds(p['missing']) >= AGAIN:
+                        if gone(p, sid, self.at):
                             p['src'].remove(sid)
-                            p.pop('missing')
+                            listed_by(p, sid)
                             p.get('dues', {}).pop(sid, None)
                             p['due'] = min(p['dues'].values()) if p.get('dues') else p['due']
                             if not p['src']:
@@ -515,10 +528,7 @@ def join(there, data=DATA, at=None):
             for p in r['postings']:
                 if not p['src'] or (f, p['link']) in listed or not fresher(f, p) or any(seen[i].get('empty') or (f, r['values']['Cycle'], fold(r['values']['Program name']), i) in named for i in p['src']):
                     continue
-                last = min(when(seen, i) for i in p['src'])
-                if not p.get('missing'):
-                    p['missing'] = last
-                elif seconds(last) - seconds(p['missing']) >= AGAIN:
+                if all([gone(p, i, when(seen, i)) for i in p['src']]):
                     p.pop('missing')
                     p.update(src=[], closed=book.today)
                 changed.add(r['id'])

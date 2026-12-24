@@ -111,7 +111,8 @@ def tests(text):
 
 
 WHEN = rf'(?:(?:{MONTH}(?:\s?/\s?{MONTH})?(?: \d{{1,2}}(?:st|nd|rd|th)?,?)?|Winter|Spring|Summer|Fall|Autumn),? (?:of )?)?20\d\d'
-GRADUATES = re.compile(rf'\bgraduat\w*\b(?! programs?\b)[^.\n]{{0,60}}?(?P<span>{WHEN}(?:[^.\n]{{1,35}}?{WHEN})?)', I)
+JOIN = r'(?:[\s,;/()–—-]|(?:and|or|to|through|thru|until|by|but|no|not|later|earlier|before|after|than|between|the|of|end|as|late|early)\b)'  # words that make two dates one answer
+GRADUATES = re.compile(rf'\bgraduat\w*\b(?! programs?\b)[^.\n]{{0,60}}?(?P<span>{WHEN}(?:{JOIN}{{1,30}}{WHEN})?)', I)
 CLASS_OF = re.compile(r'\bclass of (20\d\d)\b', I)
 
 
@@ -122,7 +123,7 @@ def graduates(title, text):
             if re.search(r'\bbetween\b', m[0], I):
                 span = re.sub(r'\s+and\s+', ' to ', span)
             span = re.sub(r'\s*[-–—]\s*|\s+through\s+', ' to ', span)[:80]
-            return span[0].upper() + span[1:], said(s)
+            return f'Class of {span}' if span.isdigit() else span[0].upper() + span[1:], said(s)
         if m := CLASS_OF.search(s):
             return f'Class of {m[1]}', said(s)
 

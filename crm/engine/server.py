@@ -280,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {})
             elif path == '/api/ask':
                 return self.answer(given)
+            elif path.startswith('/api/ask/thread/'):
+                return self.reply(200, ask.rename(self.store, unquote(path[16:]), given.get('title')))
             elif path == '/api/ask/memory':
                 return self.reply(200, ask.remember(self.store, given.get('text')))
             else:
