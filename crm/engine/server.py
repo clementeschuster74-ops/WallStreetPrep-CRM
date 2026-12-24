@@ -7,6 +7,7 @@ With CRM_ORIGIN set it is the shared CRM instead: it answers on that address onl
 (people.py), and every change is signed by the account that made it.
 """
 import contextlib
+import gzip
 import html
 import ipaddress
 import json
@@ -101,8 +102,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, code, body, kind='application/json', **headers):
         body = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        plain = kind.startswith(('text/', 'application/json'))
+        if plain and len(body) > 10_000 and 'gzip' in self.headers.get('Accept-Encoding', ''):  # 4,000 records are 3.4 MB, and a tenth of that packed
+            body, headers = gzip.compress(body, 4), {**headers, 'Content-Encoding': 'gzip'}
         self.send_response(code)
-        for k, v in {'Content-Type': f'{kind}; charset=utf-8' if kind.startswith(('text/', 'application/json')) else kind, 'Content-Length': len(body), 'Cache-Control': 'no-store',
+        for k, v in {'Content-Type': f'{kind}; charset=utf-8' if plain else kind, 'Content-Length': len(body), 'Cache-Control': 'no-store',
                      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': POLICY, **headers}.items():
             self.send_header(k, str(v))
         self.end_headers()
