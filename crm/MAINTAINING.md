@@ -43,11 +43,13 @@ Never run `docker compose down -v`: `-v` deletes the records.
 
 ## Changing the code
 
-- Work on a branch, open a pull request, and wait for its tests.
+- Work on a branch and push it. Its tests run by themselves; merge when they pass.
 - The repository is public, and a commit shows the address of its author for good. Give commits a `noreply` address:
   `git config user.email` with the one GitHub shows under Settings, Emails. A check fails any other address.
-- GitHub's own merge button signs with the address of whoever presses it, unless "Keep my email addresses private" is on
-  there. Without that, merge on your computer: `git merge --no-ff BRANCH`, check `git log -1 --format='%ae %ce'`, then push.
+- GitHub signs the merge button, and the test merge it makes for every open pull request, with the address of the person,
+  unless "Keep my email addresses private" is on there. Without that, open no pull request and merge on your computer:
+  `git merge --no-ff BRANCH`, check `git log -1 --format='%ae %ce'`, then push.
+- The history was rewritten on 24 December 2026. A copy from before that is cloned afresh, never merged; the check fails it.
 
 ## Each year
 
