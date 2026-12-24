@@ -52,6 +52,19 @@ test('columns worked out from the programs', () => {
   A.equal(say('Programs', p('Closed'), p('Opened')), '2'); A.equal(say('Programs'), '0');
   A.equal(say('Next deadline', p('Opened', { Deadline: '2026-12-01' }), p('Closed', { Deadline: '2027-01-02' }), p('Opened', { Deadline: '2027-02-01' })), 'Feb 1, 2027');
 });
+test('last season\'s opening, and the order inside a firm type', () => {
+  const firm = { id: 'FRM-1', type: 'firm', values: { Firm: 'Pell' } }, other = { id: 'FRM-2', type: 'firm', values: { Firm: 'Ash' } };
+  const p = (name, more) => ({ id: name, type: 'program', values: { Firm: 'Pell', 'Program name': name, Cycle: 'Summer 2028', Region: 'US', 'Program type': 'Summer analyst', Status: 'Expected', ...more } });
+  const old = (name, on, more) => p(name, { Cycle: 'Summer 2027', Status: 'Closed', 'Opened on': on, ...more }), last = (r, ...l) => R.lastOpened(r, [firm, other, r, ...l]);
+  const next = p('2028 Summer Analyst, M&A');
+  A.equal(last(next, old('2027 Summer Analyst, M&A', '2026-01-10'), old('2027 Summer Analyst, Tech', '2026-01-05')).day, '2026-01-10');
+  A.equal(last(next, old('Summer intern', '2026-01-07')).from.id, 'Summer intern');
+  A.equal(last(next, old('One', '2026-01-07'), old('Two', '2026-01-08')).day, '', 'two that fit are not guessed between');
+  A.equal(last(next, old('One', '2026-01-07', { Region: 'UK' }), old('Two', '2026-01-08', { Firm: 'Ash' })).day, '');
+  A.equal(last(p('x', { 'Opened last year': '2025-12-01' }), old('x', '2026-01-07')).day, '2025-12-01');
+  const l = [p('closed', { Status: 'Closed', 'Opened on': '2026-11-01' }), p('someday'), p('February', { 'Opened last year': '2026-02-01' }), p('January', { 'Expected window': 'early January 2027' }), p('unknown', { Status: 'Not known' }), p('older', { Status: 'Opened', 'Opened on': '2026-11-02' }), p('no day', { Status: 'Opened' }), p('newer', { Status: 'Opened', 'Opened on': '2026-12-20' }), p('past', { Status: 'Opened', 'Opened on': '2026-12-01', Deadline: '2026-12-22' })];
+  A.deepEqual([...l].sort(R.season([firm, ...l], '2026-12-23')).map(r => r.id), ['newer', 'older', 'no day', 'January', 'February', 'someday', 'past', 'closed', 'unknown']);
+});
 test('schema: groups and worked columns name things that exist', () => {
   for (const g of R.schema.groups) for (const t of g.types) A.ok(R.T[t], t);
   for (const [k, t] of Object.entries(R.T)) { for (const w of t.worked || []) { A.ok(w.through ? R.fieldOf(R.fieldOf(k, w.through).to, w.name) : R.T[w.from].fields.some(f => f.to === k), w.name); A.ok(!R.fieldOf(k, w.name), w.name) } for (const c of [...t.columns, t.sort, t.group].filter(Boolean)) A.ok(R.fieldOf(k, c) || R.worksOut(k, c), k + ' ' + c) }

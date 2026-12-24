@@ -264,7 +264,7 @@ def last_day(moment):
 _MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?'
 _DAY = rf'(?P<day>{_MONTH} \d{{1,2}}(?!\d)(?:st|nd|rd|th)?(?:,? 20\d\d)?|\d{{1,2}}(?:st|nd|rd|th)? {_MONTH}(?:,? 20\d\d)?|\d{{1,2}}/\d{{1,2}}/20\d\d|20\d\d-\d\d-\d\d|\d{{1,2}}-{_MONTH}-20\d\d)'
 _SOME = r"(?:[\w’'()-]+ ){0,8}?"
-DEADLINE = re.compile(rf"\b(?:deadline|posting end date|clos(?:ing date|es?|ing)|(?:appl(?:y|ied|ications?)|submit(?:ted)?|submissions?) {_SOME}(?:by|before|until|no later than|due|(?:accepted|open) through))\b(?P<gap>:?\s{{0,3}}|[^.\n]{{0,60}}?)\b{_DAY}", re.I)
+DEADLINE = re.compile(rf"\b(?:deadline|posting end date|clos(?:(?:ing|e) date|es?|ing)|(?:appl(?:y|ied|ications?)|submit(?:ted)?|submissions?) {_SOME}(?:by|before|until|no later than|due|(?:accepted|open) through))\b(?P<gap>:?\s{{0,3}}|[^.\n]{{0,60}}?)\b{_DAY}", re.I)
 ANOTHER = re.compile(r'\b(?:transcripts?|offers?|references?|recommendations?|documents?|assessments?|tests?|visa|register|registration|enrol\w*|respond|responses?|housing)\b', re.I)  # a deadline, but maybe not the one to apply
 NOT_THAT = re.compile(r'\b(?:start|begin|graduat|commenc|interview|event|session|scholarship)\w*', re.I)
 FORM = re.compile(r'\bnot (?:a|an) (?:formal |official )?application\b', re.I)  # it takes no applications yet, and says so
@@ -275,7 +275,7 @@ def sentence(text, start, end):
     """The page's own words around a match."""
     a = max(text.rfind('\n', 0, start) + 1, text.rfind('. ', 0, start) + 1)
     b = min(x for x in (text.find('\n', end), text.find('. ', end) + 1 or -1, len(text)) if x >= end)
-    return re.sub(r'\s+', ' ', text[a:b]).strip()[:300]
+    return re.sub(r'\s+', ' ', text[a:b]).strip(' #*')[:300]
 
 
 def not_yet(title, text):
