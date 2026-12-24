@@ -274,7 +274,7 @@ def read(question, saved, about=None, base=None):
     start = r'^ (?:(?:and|only|just(?! open)|what about|how about|or) |which (?:one )?(?=of |is |are |do |have |close |closing |open |opened |closed |sponsor |recruit |take ))'
     refers = r' (?:those|them|these|they|their|it)(?= )|(?<= which) one(?= )'
     back = re.search(refers, w.text)
-    if back and (names(w.text[:back.start() + 1]) or re.search(rf' (?:{kinds}) ', w.text[:back.start() + 1])):
+    if back and (names(w.text[:back.start() + 1]) or re.search(rf' (?:{kinds}|close|closing|open|opening|opened|closed|due|deadline) ', w.text[:back.start() + 1])):
         back = None
     m = re.search(start, w.text)
     more = bool(m and (not m[0].startswith(' which') or not w.has(kinds))) or bool(back)
