@@ -227,7 +227,7 @@ def detail(src, url, client):
         base = f'https://{src["host"]}/recruiting/{src["tenant"]}/{src["site"]}' if src['host'].endswith('myworkdaysite.com') else f'https://{src["host"]}/{src["site"]}'
         info = client.json(f'https://{src["host"]}/wday/cxs/{src["tenant"]}/{src["site"]}{url[len(base):]}')['jobPostingInfo']
         places = [p for p in [info.get('location'), *(info.get('additionalLocations') or [])] if isinstance(p, str)]
-        return {'text': plain(info.get('jobDescription')), 'due': feeds.iso_day(info.get('endDate')), 'place': '; '.join(dict.fromkeys(places))[:300], 'country': (info.get('country') or {}).get('descriptor') or ''}
+        return {'text': plain(info.get('jobDescription')), 'due': feeds.iso_day(info.get('endDate')), 'place': '; '.join(dict.fromkeys(places)), 'country': (info.get('country') or {}).get('descriptor') or ''}
     if kind == 'greenhouse':
         info = client.json(f'https://boards-api.greenhouse.io/v1/boards/{src["board"]}/jobs/{ident}?questions=true')
         form = [(plain(q.get('label')), bool(q.get('required')), [f.get('type') for f in q.get('fields') or []]) for q in info.get('questions') or []]
@@ -395,8 +395,8 @@ CODES = _words('CODES')
 ABROAD = re.compile(rf'\b(?:{_words("ABROAD")})\b', I)
 CITIES_ABROAD = re.compile(rf'\b(?:{_words("CITIES_ABROAD")})\b', I)
 US = re.compile(rf'\b(?:United States|USA|{_words("STATES")}|{_words("US_CITIES")})\b', I)
-US_CODES = re.compile(rf'\bUS\b|(?:,\s*|\s)(?:{CODES})\b|^(?:{CODES})-')
-SHARED = re.compile(r'(?:,\s*|\s)(?:DE|IN|CA|IL)\b')
+US_CODES = re.compile(rf'\bUS\b|(?:,\s*|\s)(?:{CODES})\b|^(?:{CODES})\s*-')
+SHARED = re.compile(r'(?:^|,\s*|\s)(?:DE|IN|CA|IL)\b')
 NAMESAKES = re.compile(r'\b(?:Dublin|Paris|Vienna|Milan|Rome|Athens|Manchester|London|Berlin|Hamburg)\b', I)
 UK = re.compile(r'\b(?:United Kingdom|U\.?K\.?|England|Scotland|Wales|London|Edinburgh|Glasgow)\b', I)
 
@@ -414,22 +414,83 @@ def country(text):
 
 
 CODE = {name: code for code, name in feeds.STATES.items()}
-CITY = {'new york city': 'New York, NY', **{c.split(',')[0].lower(): c for c in ('New York, NY', 'San Francisco, CA', 'Los Angeles, CA', 'Chicago, IL', 'Boston, MA', 'Houston, TX', 'Dallas, TX', 'Austin, TX', 'Atlanta, GA', 'Charlotte, NC', 'Philadelphia, PA', 'Minneapolis, MN', 'Washington, DC')}}
+CITY = {c.lower(): f'{c}, {code}' for code, names in _words('CITIES_BY_STATE').items() for c in names.split('|')}  # not the names two states share, such as Portland
+CITY.update({'new york city': 'New York, NY', 'nyc': 'New York, NY', 'manhattan': 'New York, NY', 'st louis': 'St. Louis, MO'})
+UK_CITIES = re.compile(r'\b(?:London|Edinburgh|Glasgow|Manchester|Birmingham|Leeds|Bristol|Belfast|Cardiff|Liverpool)\b', I)
+KNOWN = re.compile(rf'\b(?:{"|".join(sorted(map(re.escape, CITY), key=len, reverse=True))})\b', I)
+OFFICE = re.compile(rf'\S+ \S+ .*{KNOWN.pattern}$', I)
+APART = re.compile(r'\b(?:United States(?: of America)?|USA|US)\b|[;|\n&]|\s(?:and|or)\s')
+ADDRESS = re.compile(r'\b(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Plaza|Parkway|Pkwy|Center|Towers?|Building|Bldg|Highway|Hwy|HQ|Headquarters|Offices?|Campus|Remote|Hybrid|On-?site)\.?$|^(?:Suite|Ste|Floor|Level|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\b', I)
+
+
+def pieces(text):
+    """[(piece, what came before it)] of one place: 'TX - Houston - 5847 San Felipe St' is TX, Houston. A street number ends a piece."""
+    out, before = [], ''
+    for i, x in enumerate(re.split(r'(\s+[-–—]\s*|\s*[-–—]\s+|-(?=\d)|[,/])', re.sub(rf'^\W*({CODES})\s*-\s*', r'\1 - ', text))):
+        if i % 2:
+            before = x.strip() or '-'
+            continue
+        x = re.sub(r'(?:^|\s+)#?\d.*$', '', x.strip()).strip(' .-')
+        whole = next((c for c in CITY.values() if x.lower() == f'{c[:-4]} {feeds.STATES[c[-2:]]}'.lower()), '')  # 'New York New York'
+        x = whole[:-4] + ' ' + whole[-2:] if whole else x
+        first, last = re.match(rf'({CODES}) (.+)$', x), re.match(rf'(.+) ({CODES})$', x)
+        if first and first[2].lower() in CITY:
+            out.append((first[2], before))
+        elif first and not first[2].isupper():
+            out += [(first[1], before), (first[2], '-')]
+        elif last:
+            out += [(last[1], before), (last[2], ',')]
+        elif x:
+            out.append((x, before))
+    return out
+
+
+def one_place(text):
+    """['Houston, TX'] from one place, or from several with only commas between them. A city no state is given for, and that we don't know, stays a name."""
+    all_, out, state, i = pieces(text), [], '', 0
+    states = [CODE.get(feeds.state_of(x), x.upper() if feeds.state_of(x) else '') for x, _ in all_]
+    named = [x.lower() in feeds.CITY_NAMED_STATES for x, _ in all_]  # 'New York' and 'Washington' are a city or a state
+    while i < len(all_):
+        x, before = all_[i]
+        known, after = CITY.get(x.lower(), ''), states[i + 1] if i + 1 < len(all_) else ''
+        if after and named[i + 1] and (i + 2 < len(all_) and states[i + 2] == after or known and not known.endswith(after)):
+            after = ''  # the next one is a city of its own
+        if after and (known or not states[i]):
+            out.append(known if known.endswith(after) else f'{x.title() if x.isupper() and len(x) > 3 else x}, {after}')
+            i += 1
+        elif known:
+            out.append(f'{known.split(",")[0]}, {state}' if state and before != ',' else known)
+        elif states[i]:
+            out += [state] if state else []
+            state, i = states[i], i + 1
+            continue
+        elif not out and not state and (KNOWN.match(x) and ADDRESS.search(x) or OFFICE.match(x)):  # 'Denver Tech Center', 'Harris Williams Boston'
+            out.append(CITY[KNOWN.search(x)[0].lower()])
+        elif ADDRESS.search(x) or not state and (out and before not in ('', ',', '/') or i + 1 < len(all_) and all_[i + 1][1] not in (',', '/') and all_[i + 1][0].lower() in CITY):
+            i += 1
+            continue
+        else:
+            x = x.title() if x.isupper() and len(x) > 3 else x
+            if state and before == ',':
+                out.append(state)
+                state = ''
+            out.append(f'{x}, {state}' if state else x)
+        state, i = '', i + 1
+    return out + ([state] if state else [])
 
 
 def tidy(place):
-    """['Houston, TX'] from 'HOUSTON, Texas, United States of America': one wording for a US place, however a board writes it."""
+    """'Houston, TX' from 'HOUSTON, Texas, United States of America' or 'TX - Houston - 5847 San Felipe St Ste 3800':
+    one wording for a place, however a board writes it, and no street. Several have '; ' between them."""
     out = []
-    for part in re.split(r'\b(?:United States(?: of America)?|USA|US)\b', place):
-        part = re.sub(r'\s*#\d+|\s+-\s+HQ\b', '', part).strip(' ,-')
-        part = re.sub(rf'^({CODES})-\s*(.+)$', r'\2, \1', part)
-        part = re.sub(rf'^([^,]+) ({CODES})$', r'\1, \2', part)
-        if not part or re.fullmatch(r'\d+ locations?', part, I):
+    for part in filter(str.strip, re.split(r'[;|]', place)):
+        if country(part) == 'UK':
+            out += [*(CITY[c.lower()] for c in KNOWN.findall(part)), *(f'{c.title()}, UK' for c in UK_CITIES.findall(part))] or [part.strip()]
             continue
-        words = [w.strip().title() if w.isupper() and len(w.strip()) > 3 else w.strip() for w in part.split(',')]
-        state = feeds.state_of(words[-1]) if len(words) > 1 else None
-        out.append(', '.join([*words[:-1], CODE[state]]) if state else CITY.get(part.lower(), ', '.join(words)))
-    return out or ['United States']
+        part = re.sub(r'\bD\.?\s?C\b\.?(?:, (?:VA|MD)\b)?', 'DC', re.sub(r'[()]', ' - ', ' '.join(part.split())))
+        part = re.sub(rf'(,\s*(?:{CODES}))\s+(?=[A-Z])', r'\1; ', part)  # 'Boston, MA Chicago, IL'
+        out += [x for one in APART.split(part) for x in one_place(one)] or ['Remote' if re.search('remote', part, I) else 'United States']
+    return '; '.join(dict.fromkeys(out))
 
 
 def where(place, title):
@@ -438,7 +499,8 @@ def where(place, title):
     kinds = [country(p) for p in parts]
     for region in ('US', 'UK'):
         if region in kinds:
-            return region, '; '.join(dict.fromkeys(x for p, k in zip(parts, kinds) if k == region for x in (tidy(p) if region == 'US' else [p])))
+            return region, tidy('; '.join(p for p, k in zip(parts, kinds) if k == region))
     if 'abroad' in kinds:
         return 'abroad', place
-    return country(title), ''
+    region = country(title)
+    return region, '; '.join(dict.fromkeys(CITY[c.lower()] for c in KNOWN.findall(title))) if region == 'US' else ''
