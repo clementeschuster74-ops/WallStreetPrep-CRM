@@ -761,25 +761,52 @@ describe('flows', { concurrency: 4 }, () => {
     A.equal(await p.locator('[data-key=hc-due] ul').count(), 0)
     A.equal(await p.locator('.homecard ul').count(), 5)
   })
-  flow('the folded menu keeps the logo and says what each icon is', 'home', async (p) => {
-    await p.click('[data-do=fold]')
-    A.ok((await p.locator('#nav .brand img >> visible=true').boundingBox()).width > 90)
-    for (const [where, name] of [
-      ['programs', 'Programs'],
-      ['evidence', 'Evidence log'],
-    ]) {
-      const icon = p.locator(`#nav [href="#${where}"]`)
-      await icon.hover()
-      A.equal(await p.textContent('#tip'), name)
-      const [a, b] = [await icon.boundingBox(), await p.locator('#tip').boundingBox()]
-      A.ok(b.x >= a.x + a.width && Math.abs(b.y + b.height / 2 - a.y - a.height / 2) < 2)
-    }
-    await p.keyboard.press('Escape')
-    A.equal(await p.isVisible('#tip'), false)
-    await p.focus('#nav [href="#programs"]')
-    await p.keyboard.press('Tab')
-    A.equal(await p.textContent('#tip'), 'Shortlist')
-  })
+  flow(
+    'the narrow menu shows the round logo, every page with its name, and moves nothing in the page',
+    'home',
+    async (p) => {
+      await p.setViewportSize({ width: 1512, height: 861 })
+      const icons = await p.$$eval('#nav .links svg path', (l) => l.map((e) => e.getAttribute('d')))
+      A.equal(new Set(icons).size, icons.length, 'two pages share an icon')
+      const page = () =>
+          p.$$eval('#main .head h1, #main .welcome h2, #main .homecard', (l) =>
+            l.map((e) => Math.round(e.getBoundingClientRect().top)),
+          ),
+        before = await page()
+      await p.click('[data-do=fold]')
+      A.deepEqual(await page(), before)
+      const logo = await p.locator('#nav .brand').boundingBox()
+      A.deepEqual([logo.width, logo.height, logo.x + 14], [28, 28, 42])
+      A.equal(await p.evaluate(() => document.querySelector('#main').getBoundingClientRect().left), 84)
+      A.deepEqual(
+        await p.evaluate(() => {
+          const m = document.querySelector('.side-mid'),
+            cut = [...m.querySelectorAll('a')].filter((a) => a.getClientRects().length && a.scrollWidth > a.clientWidth)
+          return [m.scrollHeight - m.clientHeight, cut.length]
+        }),
+        [0, 0],
+        'every page fits, whole',
+      )
+      A.deepEqual(
+        await p.$$eval('#nav :is(.links span:not(.sr), .find span)', (l) =>
+          l.filter((e) => !e.closest('.keys, .kept') && e.getBoundingClientRect().height < 11).map((e) => e.innerText),
+        ),
+        [],
+        'a name is not shown',
+      )
+      /* The one control there without a name says what it is, beside it. */
+      const button = p.locator('#nav [data-do=fold]')
+      await p.mouse.move(700, 500)
+      await button.hover()
+      A.equal(await p.textContent('#tip'), 'Widen the menu')
+      const [at, tip] = [await button.boundingBox(), await p.locator('#tip').boundingBox()]
+      A.ok(tip.x >= at.x + at.width && Math.abs(tip.y + tip.height / 2 - at.y - at.height / 2) < 2)
+      await p.keyboard.press('Escape')
+      A.equal(await p.isVisible('#tip'), false)
+      await button.click()
+      A.equal(await p.evaluate(() => document.querySelector('#main').getBoundingClientRect().left), 224)
+    },
+  )
   /* What the updater can hand over: many openings on one day, and a deadline that passed since */
   const program = (n, v) => ({
     id: 'PRG-9' + String(n).padStart(3, '0'),

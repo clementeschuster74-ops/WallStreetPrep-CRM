@@ -19,7 +19,7 @@ test('styles use the shared values and no others', () => {
   const bad = [],
     ok = {
       'border-radius': /^(0|50%|var\(--r\)|var\(--R(-bar|-menu)?\)|\s)+$/,
-      'font-size': /^(var\(--t(-read|-big)?\)|16px)$/,
+      'font-size': /^(var\(--t(-read|-big|-s)?\)|16px)$/,
     } // 16px: phones zoom into a smaller field
   for (const [, name, value] of rules.matchAll(/(?<![\w-])(border-radius|font-size)\s*:\s*([^;}]+)/g))
     if (!ok[name].test(value.replace('!important', '').trim())) bad.push(`${name}: ${value.trim()}`)
@@ -108,7 +108,7 @@ for (const [w, h, scheme] of [
           [
             token('r'),
             token('R'),
-            [token('t'), token('t-read'), token('t-big'), ...(w < 760 ? ['16px'] : [])],
+            [token('t'), token('t-read'), token('t-big'), token('t-s'), ...(w < 760 ? ['16px'] : [])],
             w < 760 ? 44 : parseInt(token('h')),
           ],
         ))

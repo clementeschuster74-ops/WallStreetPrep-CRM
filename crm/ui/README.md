@@ -30,7 +30,7 @@ Every size, corner and color is a value at the top of `css/app.css`. Nothing els
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `--r` 4px, `--R` 8px                                         | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in and `--R-menu` for its menus, and nothing else |
 | `--h` 32px (44px on touch), `--bar` 48px                     | Height of every control, then of the bar at the top of a screen                                                                         |
-| `--t` 13px, `--t-read` 15px, `--t-big` 20px                  | Type: the app, text to read, one headline                                                                                               |
+| `--t` 13px, `--t-read` 15px, `--t-big` 20px, `--t-s` 11px    | Type: the app, text to read, one headline, the small print of the menu                                                                  |
 | `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                                                                       |
 | `--brand`                                                    | The one main button on a screen, links and what is chosen                                                                               |
 | `--c0` to `--c9`, `--b0` to `--b9`                           | Ten tints, for tags and for the icon of each kind of record. Never for a control                                                        |
@@ -76,6 +76,10 @@ lines, where the rest is, and what it says when it is empty. A card shows five l
 
 Whatever has a heading folds: `App.foldHead(id, face)` draws the heading, `App.isShut(id)` says whether it is folded, and
 `App.foldAll()` is the button for all of them. What a person folds stays folded in their browser.
+
+The menu on the left copies the original Wall Street Prep Recruiting: 224px wide, or 84px with the round logo alone and each
+name under its icon. Every page in it has an icon of its own (`icon` in `schema.json`, drawn in `js/kit.js`), and all of them
+fit a window 860px high. In a lower window the middle scrolls.
 
 Looks of a list (List, Tracker, Timeline, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
 The tracker's columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
