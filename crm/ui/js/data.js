@@ -12,21 +12,25 @@ const Data =
     }
     async function call(path, { body, headers, signal, method } = {}) {
       let r
-      try {
-        r = await fetch(path, {
-          method: method || (body === undefined ? 'GET' : 'POST'),
-          headers: {
-            ...(body !== undefined && !(body instanceof Blob) && { 'Content-Type': 'application/json' }),
-            ...headers,
-          },
-          body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
-          signal,
-          cache: 'no-store',
-        })
-      } catch (e) {
-        if (e.name === 'AbortError') throw e
-        throw new Trouble('The CRM is not answering. What you typed is still here, so try again in a moment.', 0)
-      }
+      // Reading is tried three times. A change is sent once: the server may have made it before the line dropped.
+      for (let left = method || body !== undefined ? 0 : 2; !r; left--)
+        try {
+          r = await fetch(path, {
+            method: method || (body === undefined ? 'GET' : 'POST'),
+            headers: {
+              ...(body !== undefined && !(body instanceof Blob) && { 'Content-Type': 'application/json' }),
+              ...headers,
+            },
+            body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
+            signal,
+            cache: 'no-store',
+          })
+        } catch (e) {
+          if (e.name === 'AbortError') throw e
+          if (!left)
+            throw new Trouble('The CRM is not answering. What you typed is still here, so try again in a moment.', 0)
+          await new Promise((r) => setTimeout(r, 400))
+        }
       if (r.ok) return r
       const said = await r.json().catch(() => ({}))
       if (r.status === 401)
