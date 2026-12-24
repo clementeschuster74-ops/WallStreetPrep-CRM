@@ -154,9 +154,9 @@ def snapshot(folder, seen, kept):
     def put(name, rows, what):
         (folder / name).write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
         lines.append(f'- {name}: {len(rows)} {what}')
-    schema = seen['schema']
+    schema, records = seen['schema'], intake.as_of(seen['records'], dt.date.today().isoformat())
     for key, t in schema['types'].items():
-        put(f'{t["many"]}.jsonl', [{'id': r['id'], **{k: v for k, v in r['values'].items() if v}, **({'deadline_not_read_yet': True} if unread(r) else {})} for r in seen['records'] if r['type'] == key], f'(type {key}). Fields: {", ".join(f["name"] for f in t["fields"])}')
+        put(f'{t["many"]}.jsonl', [{'id': r['id'], **{k: v for k, v in r['values'].items() if v}, **({'deadline_not_read_yet': True} if unread(r) else {})} for r in records if r['type'] == key], f'(type {key}). Fields: {", ".join(f["name"] for f in t["fields"])}')
     keep = lambda rows, *names: [{k: r[k] for k in names if r.get(k)} for r in rows]
     put('changes.jsonl', keep((x for x in seen['activity'] if not x['undone']), 'at', 'by', 'record', 'label', 'field', 'old', 'value', 'drop', 'why', 'source'), 'saved changes, newest first. No field means the record was added. by "watcher" means the updater saved it from a job board; drop marks what happened to a program')
     put('waiting.jsonl', keep(seen['queue'], 'kind', 'type', 'record', 'label', 'column', 'old', 'new', 'row', 'why', 'url'), 'finds a person still has to approve on Updates. Not saved yet, so never answer with them as facts')
