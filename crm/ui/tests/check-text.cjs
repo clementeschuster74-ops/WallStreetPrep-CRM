@@ -1,5 +1,5 @@
-/* No text runs into other text, and none is cut without a way to read it all. Every field of every kind of record holds the
-   longest thing it can, on every screen, at six widths, with the menu open and folded.
+/* No text, icon or button runs into another, and no text is cut without a way to read it all. Every field of every kind of
+   record holds the longest thing it can, on every screen, at ten widths, with the menu open and folded.
    node --test crm/ui/tests/check-text.cjs   (build preview.html first: python3 crm/ui/build.py) */
 const { chromium } = require('playwright'),
   { describe, test, before, after } = require('node:test'),
@@ -57,13 +57,16 @@ describe('text', { concurrency: CPUS }, () => {
   for (const [w, h, folded] of [
     [1512, 860],
     [1512, 860, true],
+    [1360, 768],
     [1280, 720],
+    [1211, 720],
+    [1100, 720],
     [1024, 768, true],
     [768, 1024],
     [390, 844],
     [320, 640],
   ])
-    test(`no text over other text at ${w}${folded ? ', menu folded' : ''}`, async () => {
+    test(`nothing over anything else at ${w}${folded ? ', menu folded' : ''}`, async () => {
       const p = await browser.newPage({ viewport: { width: w, height: h } }),
         bad = []
       await p.goto('file://' + path.join(__dirname, '../preview.html'))

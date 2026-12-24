@@ -449,10 +449,15 @@ const App = (() => {
           : tile(r.type))
     )
   }
-  /* A picture that does not load gives way to the first letters. */
+  /* A picture that does not load is asked for once more, and then gives way to the first letters. */
+  const askedAgain = new WeakSet()
   document.addEventListener(
     'error',
     ({ target: e }) => {
+      if (e.matches?.('img') && !askedAgain.has(e)) {
+        askedAgain.add(e)
+        return setTimeout(() => e.setAttribute('src', e.getAttribute('src')), 500)
+      }
       const id = e.matches?.('img.mono') && Object.keys(D.logos || {}).find((k) => D.logos[k] === e.getAttribute('src'))
       if (id) {
         delete D.logos[id]
@@ -506,6 +511,13 @@ const App = (() => {
     r.values['Who may see'] && r.values['Who may see'] !== 'Students'
       ? html` <span class="pill bad">${r.values['Who may see']}</span>`
       : ''
+  /* The same in a row of a table, where it is a lock at the end of the name, so the row stays as high as the others. */
+  const lock = (r) => {
+    const who = r.values['Who may see']
+    return who && who !== 'Students'
+      ? html`<span class="lock" title="${who}">${icon('lock')}<span class="sr">${who}</span></span>`
+      : ''
+  }
   const star = (r) =>
     html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`
   const under = (r) =>
@@ -1026,6 +1038,7 @@ const App = (() => {
     tabs,
     star,
     limit,
+    lock,
     keepMine,
     under,
     row,

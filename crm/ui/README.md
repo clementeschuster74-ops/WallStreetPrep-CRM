@@ -53,7 +53,7 @@ A thing on the screen moves only when the person moved it. `tests/check-still.cj
 column before and after each action, and fails on a shift of a pixel. What keeps it so:
 
 - A column's width comes from its field, never from what is in it: `widthOf` in `js/screens/list.js`, `COLS` in the tracker.
-- A row holds two lines at most. `App.fit(text)` ends a longer text after a whole word and shows the rest on hover;
+- A row holds two lines at most, and a mark such as `App.lock` sits at the end of them, not under them. `App.fit(text)` ends a longer text after a whole word and shows the rest on hover;
   `App.several(text)` turns a long list of places into the first one and "and 5 more".
 - The bar, the tabs, the filters and the line under them each have one height and never wrap.
 - An open record and the assistant lie over the page, on every screen. Messages float. Neither pushes anything.
@@ -69,7 +69,7 @@ column before and after each action, and fails on a shift of a pixel. What keeps
 - The pencil of a cell has room of its own at the end of it, so it covers no text when it shows.
 - A button that comes and goes keeps its place while it is away, as "Clear filters" does.
 
-Text never lies over other text; `tests/overlap.js` finds it. `tests/check-text.cjs` fills every kind of record with the longest values there are.
+Text, icons, buttons and tags never lie over each other; `tests/overlap.js` finds it. `tests/check-text.cjs` fills every kind of record with the longest values there are.
 
 Home is a welcome, what to add, and cards of one size. Each card is an entry in `CARDS` in `js/screens/home.js`: its rows, its
 lines, where the rest is, and what it says when it is empty. A card shows five lines at most, one for each firm. No charts.
@@ -135,7 +135,8 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
     node --test crm/ui/tests/check-rules.cjs          what a paste means and what may be saved; no browser
     python3 crm/ui/build.py && node --test crm/ui/tests/check-flows.cjs       every flow in a real browser; needs Playwright
     node --test crm/ui/tests/check-still.cjs          nothing moves unless the person moved it, with about 4,000 records
-    node --test crm/ui/tests/check-text.cjs           no text over other text or cut, with the longest values, at seven widths
+    node --test crm/ui/tests/check-open.cjs           the page opens though the server refuses a file, whichever it is
+    node --test crm/ui/tests/check-text.cjs           no text, icon or button over another, and no text cut, with the longest values, at ten widths
     node --test crm/ui/tests/check-ask.cjs            the assistant: every part of an answer, and that nothing moves while one comes in
     node --test crm/ui/tests/check-design.cjs         corners, heights, type and colors on every screen; needs the preview and Playwright
 
