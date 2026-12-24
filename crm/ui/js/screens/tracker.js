@@ -4,8 +4,7 @@
 {
   const { D, S, R, T, on, render, openedOn, daysLeft } = App,
     { html, icon, plural } = Kit,
-    OPEN = {},
-    SHUT = new Set()
+    OPEN = {}
   const v = (r, f) => r.values[f] || '',
     live = App.isOpen,
     state = (r) => (v(r, 'Status') === 'Opened' && !live(r) ? 'Closed' : v(r, 'Status'))
@@ -166,11 +165,12 @@
       .filter((g) => g.l.length)
     return html`<div class="tablewrap" tabindex="0" role="region" aria-label="Tracker" style="--wide:${W.wide}px"><table class="grid tracker">${W.cols}<thead><tr><th class="tick"><span class="sr">Star</span></th><th scope="col"><span>Firm</span></th><th scope="col" class="num"><span>Programs</span></th><th scope="col" class="title"><span>Program</span></th>${cols.map(([n]) => html`<th scope="col"><span>${n}</span></th>`)}</tr></thead>${groups.map(
       ({ k, l }) => {
-        const shut = SHUT.has(k),
+        const id = 'tracker|' + k,
+          shut = App.isShut(id),
           rest = l.filter((x) => x.at === 4).length,
           all = OPEN['rest-' + k] || rest < 2,
           n = l.filter((x) => x.l.length && live(x.l[0])).length
-        return html`<tbody data-key="tg-${k}"><tr class="grouphead"><td colspan="${span}"><button data-do="trackshut" data-k="${k}" aria-expanded="${!shut}">${icon(shut ? 'right' : 'down')}<b class="pill h${k ? Groups.tint(field, k) : 9}">${k || 'Firm type not recorded'}</b><small>${plural(l.length, 'firm')}, ${n ? `${n} open` : 'none open'}</small></button></td></tr>${
+        return html`<tbody data-key="tg-${k}"><tr class="grouphead"><td colspan="${span}">${App.foldHead(id, html`<b class="pill h${k ? Groups.tint(field, k) : 9}">${k || 'Firm type not recorded'}</b><small>${plural(l.length, 'firm')}, ${n ? `${n} open` : 'none open'}</small>`)}</td></tr>${
           shut
             ? ''
             : l
@@ -198,11 +198,6 @@
   on({
     trackopen: (e) => {
       OPEN[e.dataset.id] = !OPEN[e.dataset.id]
-      render()
-    },
-    trackshut: (e) => {
-      const k = e.dataset.k
-      SHUT.has(k) ? SHUT.delete(k) : SHUT.add(k)
       render()
     },
   })

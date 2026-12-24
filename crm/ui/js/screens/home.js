@@ -1,148 +1,226 @@
-/* Home: what needs attention now, as one table. A tab is one question, with how many answer it. */
+/* Home: a welcome, what to add, and one card for each thing worth a look today. Every card has the same size and at most
+   ROWS lines, so nothing moves when the records arrive or change. */
 {
-  const { D, S, R, T, on, screen, render, openedOn: opened, isOpen, daysLeft: left } = App,
-    { html, icon } = Kit,
-    MOST = 200
-  const programs = () => D.records.filter((r) => r.type === 'program')
-  /* The season this page is about, until another one is chosen. */
-  const seasons = () => {
-    const n = {}
-    for (const r of programs()) if (r.values.Cycle) n[r.values.Cycle] = (n[r.values.Cycle] || 0) + 1
-    return R.schema.lists.Cycle.filter((c) => n[c])
-      .slice(0, 3)
-      .map((c) => [c, n[c]])
+  const { D, S, R, T, on, screen, isOpen, daysLeft: left } = App,
+    { html, icon, plural } = Kit,
+    ROWS = 5
+  const of = (type) => D.records.filter((r) => r.type === type)
+  /* The season a list starts with when a person asks for one. */
+  App.season = () => {
+    const has = new Set(of('program').map((r) => r.values.Cycle))
+    return R.schema.lists.Cycle.find((c) => has.has(c)) || ''
   }
-  App.season = () => seasons()[0]?.[0] || ''
-  const season = () =>
-    S.homeSeason === '' || seasons().some(([c]) => c === S.homeSeason) ? S.homeSeason : App.season()
-  const by = (f) => (a, b) => {
-    const k = (r) => f(r) + '|' + (r.values.Firm || r.values.School || '')
-    return k(a) < k(b) ? -1 : 1
+  const by = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0)
+  /* One line on a card: whose it is, what it is, and when. `to` says where it leads. */
+  const line = ({ mark, name, text, day, soon, to }) =>
+    html`<li><a class="item" ${to}>${mark}<span class="grow"><b title="${name}">${name}</b><small title="${text}">${text}</small></span>${day ? html`<span class="end ${soon ? 'hot' : ''}">${Kit.day(day)}<small>${Kit.away(day)}</small></span>` : ''}</a></li>`
+  const record = (r) => html`href="#${r.id}" data-key="${r.id}"`
+  /* A firm is one line, however many programs it has, with the nearest of their days. More than one leads to the list. */
+  const firms = (rows, field, soon) => {
+    const m = new Map()
+    for (const r of rows) {
+      const k = r.values.Firm
+      m.has(k) ? m.get(k).push(r) : m.set(k, [r])
+    }
+    return [...m.values()].map((l) => {
+      const [r] = l,
+        day = r.values[field]
+      return line({
+        mark: App.mark(r),
+        name: r.values.Firm,
+        text: l.length > 1 ? plural(l.length, 'program') : R.titleOf(r).replace(r.values.Firm, '').replace(/^\W+/, ''),
+        day,
+        soon: soon && left(r) <= 7,
+        to:
+          l.length > 1
+            ? html`href="#programs" data-do="homelist" data-firm="${r.values.Firm}" data-field="${field}"`
+            : record(r),
+      })
+    })
   }
-  /* Rows under headings, in order. A heading: its name, its tint, and what belongs under it when nothing before it took the row. */
-  const under = (rows, heads) => {
-    const g = heads.map(([label, tint]) => ({ key: label, label, tint, rows: [] }))
-    for (const r of rows) g[heads.findIndex((h) => h[2](r))].rows.push(r)
-    return g.filter((x) => x.rows.length)
+  const due = () =>
+      of('program')
+        .filter((r) => isOpen(r) && left(r) >= 0 && r.values.Deadline)
+        .sort(by((r) => r.values.Deadline + r.values.Firm)),
+    fresh = () =>
+      of('program')
+        .filter((r) => isOpen(r) && Query.fits(r.values['Opened on'], ['last 14 days']))
+        .sort(by((r) => r.values.Firm))
+        .sort((a, b) => by((r) => r.values['Opened on'])(b, a))
+  /* What waits in Updates, one line for each firm. */
+  const review = () => {
+    const m = new Map()
+    for (const g of App.decisions()) {
+      const q = g[0],
+        r = App.rec(q.record),
+        v = q.kind === 'new' ? q.row : r?.values || {},
+        name = v.Firm || v.School || (r ? R.titleOf(r) : q.label || 'A record that is gone')
+      m.has(name) ? m.get(name).push({ q, r, v }) : m.set(name, [{ q, r, v }])
+    }
+    return [...m].map(([name, l]) => {
+      const { q, r, v } = l[0],
+        what =
+          q.kind === 'new'
+            ? R.titleOf({ type: q.type, values: q.row })
+            : `${r ? R.label(R.fieldOf(r.type, q.column) || { name: q.column }) : q.column} to confirm`
+      return line({
+        mark: v.Firm
+          ? App.markOf('firm', name)
+          : v.School
+            ? App.markOf('school', name)
+            : r
+              ? App.mark(r)
+              : App.markOf('firm', name),
+        name,
+        text:
+          l.length < 2
+            ? what
+            : l.every((x) => x.q.kind === 'new' && x.q.type === 'program')
+              ? `${l.length} new programs`
+              : `${l.length} finds`,
+        day: v.Deadline >= Kit.today() ? v.Deadline : '',
+        to: html`href="#updates" data-do="homereview" data-id="${q.id}"`,
+      })
+    })
   }
-  const sunday = () => {
-    const d = Kit.today()
-    return Kit.plus(d, 6 - ((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7))
-  }
-  const ahead = (day) => [
-    ['Today', 4, (r) => day(r) === Kit.today()],
-    ['This week', 3, (r) => day(r) <= sunday()],
-    ['Next week', 6, (r) => day(r) <= Kit.plus(sunday(), 7)],
-    ['Later', 9, () => true],
-  ]
-  /* The tabs. To add one: its name, its rows, their headings, the columns, and the same rows as a list of their own. */
-  const TABS = [
+  const events = () =>
+    of('event')
+      .filter((r) => r.values.Date >= Kit.today() && r.values.Status !== 'Cancelled')
+      .sort(by((r) => r.values.Date))
+  const starred = () =>
+    S.stars
+      .map(App.rec)
+      .filter(Boolean)
+      .sort(by((r) => (isOpen(r) && r.values.Deadline) || '9'))
+  const one = (r, day = '') =>
+    line({
+      mark: App.mark(r),
+      name: R.titleOf(r),
+      text: App.under(r) || T[r.type].one,
+      day,
+      soon: r.type === 'program' && day && left(r) <= 7,
+      to: record(r),
+    })
+  /* The cards, in order. To add one: its icon, its name, how many there are, its lines, where the rest is, and what it says
+     when it has none. */
+  const CARDS = [
     {
       key: 'due',
-      name: 'Due next',
-      type: 'program',
-      rows: (l) => l.filter((r) => isOpen(r) && left(r) !== null && left(r) >= 0).sort(by((r) => r.values.Deadline)),
-      heads: () => ahead((r) => r.values.Deadline),
-      columns: ['Deadline', 'Firm', 'Program name', 'Program type', 'Location', 'Opened on'],
-      list: { where: { Status: ['Opened'], Deadline: ['next 400 days'] } },
+      icon: 'calendar',
+      name: 'Due soon',
+      rows: due,
+      lines: (l) => firms(l, 'Deadline', true),
+      more: ['View all deadlines', html`href="#programs" data-do="homelist" data-field="Deadline"`],
       none: 'No open program has a deadline ahead.',
     },
     {
-      key: 'new',
+      key: 'opened',
+      icon: 'program',
       name: 'Just opened',
-      type: 'program',
-      rows: (l) =>
-        l
-          .filter((r) => isOpen(r) && opened(r) >= Kit.plus(Kit.today(), -14) && opened(r) <= Kit.today())
-          .sort((a, b) => (opened(a) > opened(b) ? -1 : 1)),
-      heads: () => [
-        ['Today', 4, (r) => opened(r) === Kit.today()],
-        ['In the last seven days', 5, (r) => opened(r) >= Kit.plus(Kit.today(), -7)],
-        ['The week before', 9, () => true],
-      ],
-      columns: ['Opened on', 'Firm', 'Program name', 'Program type', 'Location', 'Deadline'],
-      list: { where: { Status: ['Opened'] }, sort: 'Opened on' },
+      rows: fresh,
+      lines: (l) => firms(l, 'Opened on'),
+      more: ['View all openings', html`href="#programs" data-do="homelist" data-field="Opened on"`],
       none: 'Nothing opened in the last two weeks.',
     },
     {
-      key: 'soon',
-      name: 'Not open yet',
-      type: 'program',
-      rows: (l) =>
-        l.filter((r) => ['Expected', 'Estimated'].includes(r.values.Status)).sort(R.season(D.records, Kit.today())),
-      heads: () => [
-        ['Expected', 3, (r) => r.values.Status === 'Expected'],
-        ['Estimated', 9, () => true],
-      ],
-      columns: ['Expected window', 'Firm', 'Program name', 'Program type', 'Location', 'Opened last year'],
-      list: { where: { Status: ['Expected', 'Estimated'] } },
-      none: 'No program is expected to open.',
+      key: 'review',
+      icon: 'updates',
+      name: 'Needs your review',
+      rows: () => App.decisions(),
+      lines: review,
+      more: ['Open Updates', html`href="#updates"`],
+      none: 'Nothing waits for you.',
     },
-    ...(T.event
-      ? [
-          {
-            key: 'campus',
-            name: 'On campus',
-            type: 'event',
-            rows: () =>
-              D.records
-                .filter((r) => r.type === 'event' && r.values.Date >= Kit.today() && r.values.Status !== 'Cancelled')
-                .sort(by((r) => r.values.Date)),
-            heads: () => ahead((r) => r.values.Date),
-            columns: ['Date', 'School', 'Event', 'Type', 'Firm'],
-            list: {},
-            none: 'No event ahead.',
-          },
-        ]
-      : []),
+    {
+      key: 'recent',
+      icon: 'clock',
+      name: 'Recently viewed',
+      rows: () => S.recent.map(App.rec).filter(Boolean),
+      lines: (l) => l.map((r) => one(r)),
+      more: ['Search all records', html`href="#home" data-do="find"`],
+      none: 'Records you open show up here.',
+    },
+    {
+      key: 'campus',
+      icon: 'event',
+      name: 'Coming up on campus',
+      rows: events,
+      lines: (l) => l.map((r) => one(r, r.values.Date)),
+      more: ['View all events', html`href="#events"`],
+      none: 'No event ahead.',
+    },
+    {
+      key: 'stars',
+      icon: 'star',
+      name: 'Your shortlist',
+      rows: starred,
+      lines: (l) => l.map((r) => one(r, isOpen(r) && left(r) >= 0 ? r.values.Deadline : '')),
+      more: ['View the shortlist', html`href="#shortlist"`],
+      none: 'Press the star in front of a name to keep it here.',
+    },
   ]
-  const now = () => TABS.find((t) => t.key === S.homeTab) || TABS[0]
-  screen(
-    'home',
-    () => {
-      const s = season(),
-        mine = programs().filter((r) => !s || r.values.Cycle === s),
-        tab = now(),
-        rows = TABS.map((t) => t.rows(mine)),
-        l = rows[TABS.indexOf(tab)],
-        groups = under(l.slice(0, MOST), tab.heads()),
-        t = T[tab.type]
-      App.order = l.map((r) => r.id)
-      return html`<div class="list look-table home" data-key="list-home">${App.place('home', {
-        after:
-          seasons().length > 1
-            ? html`<div class="seg" role="group" aria-label="Season">${[['', programs().length], ...seasons()].map(([c, n]) => html`<button data-do="homeseason" data-v="${c}" aria-pressed="${c === s}">${c || 'All'}${c ? App.count(n) : ''}</button>`)}</div>`
-            : '',
-        acts: html`${Data.can.check ? html`<button class="btn quiet ${S.checking ? 'turning' : ''}" data-do="check" aria-disabled="${!!S.checking}">${icon('refresh')}<span class="word">Check now</span></button>` : ''}${D.readOnly ? '' : html`<button class="btn main" data-do="add">${icon('plus')}<span class="word">Add</span></button>`}`,
-      })}
-      <div class="viewbar">${App.tabs(
-        'What needs attention',
-        TABS.map((t, i) => ({ name: t.name, n: rows[i].length, do: 'hometab', data: t.key, on: t === tab })),
-        programs().length,
-      )}<div class="tools"><span class="hint">${S.checking ? 'Reading the job boards' : D.checkedAt ? `Job boards read ${Kit.ago(D.checkedAt)}` : ''}</span></div></div>
-      ${App.strip(tab.type, l, groups, html`<div class="chips"><button class="btn quiet" data-do="homelist">Open as a list${icon('right')}</button></div>`)}
-      <div class="body">${l.length ? App.grid(tab.type, l, '', { stars: true, full: true, columns: tab.columns, groups }) : programs().length ? App.empty(tab.none, 'Choose another season, or another tab.') : App.empty('Nothing saved yet', 'Add a link, or paste a list.', D.readOnly ? '' : html`<button class="btn main" data-do="add">${icon('plus')}Add</button>`)}</div></div>`
-    },
-    { peeks: true },
-  )
+  const card = (c) => {
+    const l = D.loaded ? c.rows() : [],
+      id = 'home|' + c.key,
+      shut = App.isShut(id)
+    return html`<section class="homecard ${shut ? 'shut' : ''}" data-key="hc-${c.key}"><h3>${App.foldHead(id, html`${App.tile(c.icon)}<b>${c.name}</b>${l.length ? html`<span class="count">${l.length.toLocaleString('en-US')}</span>` : ''}`)}</h3>${shut ? '' : html`<ul>${D.loaded ? (l.length ? c.lines(l).slice(0, ROWS) : html`<li class="none">${c.none}</li>`) : ''}</ul><footer><a class="btn quiet" ${c.more[1]}>${c.more[0]}</a></footer>`}</section>`
+  }
+  /* Good morning, with a name when the person is signed in with one. */
+  const hello = () => {
+    const h = new Date().getHours(),
+      name = App.firstName()
+    return `Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${name ? ', ' + name : ''}`
+  }
+  const today = () => {
+    const day = Kit.show(Kit.today(), { weekday: 'long', month: 'long', day: 'numeric' })
+    if (!D.loaded) return day
+    const l = due(),
+      now = l.filter((r) => left(r) === 0).length,
+      week = l.filter((r) => left(r) <= 7).length
+    return `${day}. ${
+      now
+        ? `${plural(now, 'program')} ${now === 1 ? 'closes' : 'close'} today`
+        : week
+          ? `${plural(week, 'program')} ${week === 1 ? 'closes' : 'close'} in the next seven days`
+          : 'No program closes in the next seven days'
+    }.`
+  }
+  screen('home', () => {
+    App.order = []
+    const cards = html`<div class="homecards">${CARDS.filter((c) => c.key !== 'campus' || T.event).map(card)}</div>`
+    return html`<div class="list home" data-key="list-home" ${D.loaded ? '' : html`aria-busy="true"`}>${App.place(
+      'home',
+      {
+        acts: html`${App.foldAll()}${Data.can.check ? html`<button class="btn quiet ${S.checking ? 'turning' : ''}" data-do="check" aria-disabled="${!!S.checking}">${icon('refresh')}<span class="word">Check job boards</span></button>` : ''}`,
+      },
+    )}<div class="body"><header class="welcome"><div><h2>${hello()}</h2><p>${today()}</p></div>${
+      D.readOnly
+        ? ''
+        : html`<div class="quick">${['program', 'question', 'material']
+            .filter((k) => T[k])
+            .map(
+              (k, i) =>
+                html`<button class="btn ${i ? '' : 'main'}" data-do="addtype" data-type="${k}">${icon('plus')}Add ${k === 'material' ? '' : 'a '}${T[k].one}</button>`,
+            )}</div>`
+    }</header>${cards}</div></div>`
+  })
   on({
-    hometab: (e) => {
-      S.homeTab = e.dataset.name
-      render()
-      document.querySelector('.tablewrap')?.scrollTo(0, 0)
-    },
-    homeseason: (e) => {
-      S.homeSeason = e.dataset.v
-      render()
-      document.querySelector('.tablewrap')?.scrollTo(0, 0)
-    },
-    homelist: () => {
-      const t = now(),
-        s = season()
-      App.openList(t.type, {
-        ...t.list,
-        where: { ...(t.type === 'program' && s && { Cycle: [s] }), ...t.list.where },
+    /* The programs behind a line or a card, as a list. */
+    homelist: (e) => {
+      const { firm, field } = e.dataset
+      App.openList('program', {
+        where: {
+          Status: ['Opened'],
+          [field]: [field === 'Deadline' ? 'next 400 days' : 'last 14 days'],
+          ...(firm && { Firm: [firm] }),
+        },
+        sort: field,
+        dir: field === 'Deadline' ? 1 : -1,
       })
+    },
+    homereview: (e) => {
+      S.after = () => document.querySelector(`[data-key="q-${CSS.escape(e.dataset.id)}"]`)?.scrollIntoView()
+      App.go('updates')
     },
   })
 

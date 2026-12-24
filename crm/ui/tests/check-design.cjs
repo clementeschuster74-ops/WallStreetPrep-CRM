@@ -63,7 +63,7 @@ for (const [w, h, scheme] of [
       bad = new Set()
     try {
       await p.goto('file://' + path.join(ui, 'preview.html'))
-      await p.waitForSelector('.home')
+      await p.waitForSelector('.homecard .item')
       const look = async (name) => {
         await p.waitForTimeout(120)
         for (const x of await p.evaluate(
