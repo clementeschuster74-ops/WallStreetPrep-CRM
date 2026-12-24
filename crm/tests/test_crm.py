@@ -411,6 +411,29 @@ class People(Base):
         self.assertNotRegex(json.dumps(seen), 'Hidden|hidden|Secret|Oslo|XLSX')
         self.assertEqual((next(r['values']['Division'] for r in seen['records'] if r['id'] == 'PRG-0001'), seen['held']), ('Mergers', 2))
 
+    def test_no_trace_of_the_workbooks_in_what_people_add_around_them(self):
+        add = lambda by, item, approve=True: self.store.add([dict(item, by=by)], approve=approve)[0]['result']
+        change = lambda n, field, old, value, type_='program', record='PRG-0001': dict(id=f'k{n}', kind='change', type=type_, record=record, label='x', field=field, old=old, value=value, source='', at=self.at)
+        name = self.programs()[0]['values']['Program name']
+        said = [add('XLSX', self.item('firm', {'Firm': 'Hidden Harbor', 'Website domain': 'hidden.example'})),
+                add('XLSX', change(1, 'Division', '', 'Secret division')),
+                add('CS', change(2, 'Division', '', 'Typed')),  # typed while the page still showed a blank
+                add('XLSX', change(3, 'Program name', name, 'Secret 2028 Program')),
+                add('CS', change(4, 'Visa sponsorship', '', 'Yes')), add('CS', change(5, 'Location', 'New York, NY', 'Boston, MA'), False),
+                add('CS', self.item('question', {'Question': 'Why this firm?', 'Firm': 'Hidden Harbor'})),
+                add('CS', self.item('question', {'Question': 'Why this program?', 'Program': 'Secret 2028 Program'})),
+                add('CS', self.item('program', {'Program name': 'Typed Program', 'Firm': 'Hidden Harbor', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Expected'})),
+                add('CS', self.item('program', {'Program name': 'Waiting Program', 'Firm': 'Hidden Harbor', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Expected'}), False),
+                add('CS', self.item('question', {'Question': 'And at Pell?', 'Firm': 'Pell River'}))]
+        self.assertEqual(said, ['saved', 'saved', 'waiting', 'saved', 'saved', 'added', 'saved', 'saved', 'saved', 'added', 'saved'])
+        self.assertRegex(json.dumps(self.store.view()), 'Secret division here')
+        seen = self.store.for_ask()
+        self.assertNotRegex(json.dumps(seen), 'Hidden|hidden|Secret|XLSX')
+        text = json.dumps(seen)
+        for kept in ('Typed', name, 'Boston, MA', 'Why this firm?', 'Typed Program', 'Waiting Program', 'Pell River'):
+            self.assertIn(kept, text)
+        self.assertEqual(next(r['values']['Firm'] for r in seen['records'] if r['values'].get('Question') == 'And at Pell?'), 'Pell River')
+
     def test_a_firm_and_its_program_together(self):
         firm = self.item('firm', {'Firm': 'Harbor Field', 'Website domain': 'harbor.example'}, id='f1', source='https://harbor.example')
         prog = self.item('program', {'Firm': 'Harbor Field', 'Program name': 'Summer Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened'}, id='p1', needs='f1', source='https://harbor.example/jobs/77')
@@ -816,6 +839,17 @@ class Shared(Base):
         for path in ('/api/people', '/api/schema'):
             self.assertEqual([self.call(path, {}, c)[0] for c in (ad, ed)], [403, 403])
         self.assertEqual(self.call('/api/people', cookie=ed)[0], 403)
+
+    def test_a_copied_cookie_is_no_use_after_signing_out(self):
+        ed = self.person('ed@prep.example', 'ED', 'editor')
+        self.assertEqual((self.call('/auth/out', {}, ed)[0], self.call('/api/data', cookie=ed)[0], self.call('/api/data', cookie=self.owner)[0]), (303, 401, 200))
+        self.assertEqual(self.call('/api/data', cookie=self.sign_in('ed@prep.example'))[0], 200)
+
+    def test_workbook_records_are_not_signed_again(self):
+        item = dict(id='w1', kind='new', type='firm', values={'Firm': 'Hidden Harbor', 'Website domain': 'hidden.example'}, by='XLSX', at=self.at, source='')
+        code, _, body = self.call('/api/add', {'items': [item], 'approve': True}, self.owner)
+        self.assertEqual((code, 'Hidden Harbor' in json.dumps(self.store.view())), (400, False))
+        self.assertIn('MAINTAINING.md', body.decode())
 
     def test_taking_someone_off_ends_their_sign_in_and_an_owner_stays(self):
         ed = self.person('ed@prep.example', 'ED', 'editor')

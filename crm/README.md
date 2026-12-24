@@ -43,7 +43,7 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 - robots.txt is followed, for this program and for ClaudeBot. A bot check is a no: the board is left alone for 3 hours,
   doubling to 2 days, and never worked around. The program says what it is and never poses as a browser.
 - No names or contact details of people.
-- Ask sends the saved records and the conversation to OpenAI through Codex, except what `XLSX` signed. Keep Red Book and Blue Book text out of the
+- Ask sends the saved records and the conversation to OpenAI through Codex, except what `XLSX` signed and any name only those records gave. Keep Red Book and Blue Book text out of the
   records for that reason. Codex can only read, has no internet, and saves nothing: a person presses Save. Records it
   names must exist, and links it gives must come from the person or from saved records.
 

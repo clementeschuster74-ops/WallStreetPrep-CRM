@@ -36,6 +36,7 @@ server. There is one container, no database, and one copy at a time.
 | Back up, every night                               | `docker compose -f crm/compose.yaml exec -T crm flock crm/private/.lock tar -C crm/private -cz . > crm-$(date +%F).tgz`, kept on another machine. It holds everything, so guard it like the CRM                        |
 | Bring a backup back                                | `docker compose -f crm/compose.yaml down`, then `docker compose -f crm/compose.yaml run --rm -T crm tar -C crm/private -xz < FILE`, then `up -d`                                                                       |
 | Move a CRM from someone's Mac here                 | Close it there. `tar -C crm/private -czf mac.tgz .` on the Mac, then bring it back here as above, once, before anyone uses this one                                                                                    |
+| Bring in the original workbooks                    | On a Mac copy, signed `XLSX`, then move that copy here as above. The shared page refuses them, because it would sign them with your letters and Ask would then read them                                               |
 | Update it                                          | `git pull`, then the start command again. The records are in the volume `recruiting-crm_private` and stay                                                                                                              |
 
 Never run `docker compose down -v`: `-v` deletes the records.

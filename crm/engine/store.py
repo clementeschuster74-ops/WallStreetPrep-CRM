@@ -222,10 +222,38 @@ class Store:
         blank = lambda x, field, *names: {**x, **{n: '' for n in names if (x.get('record'), x.get(field), x.get(n)) in told}}
         own = {**own, 'activity': [blank(x, 'field', 'old') for x in own['activity'] if not kept(x) and x.get('undoes') not in ids],
                'queue': [blank(q, 'column', 'old', 'told') for q in own['queue'] if not kept(q)]}
-        seen = view(load(self.data, PUBLIC), own, load(self.data, SOURCES), load(self.data, OPENINGS))
-        known = {r['id'] for r in seen['records']}
+        seen, whole = view(load(self.data, PUBLIC), own, load(self.data, SOURCES), load(self.data, OPENINGS)), self.view()
+        known = {r['id']: r for r in seen['records']}
+        # What people add may point at a firm, school or program by a name that only the workbooks gave.
+        titles, all_ = {(r['type'], fold(title_of(r))) for r in seen['records']}, {r['id']: r for r in whole['records']}
+        secret = {(r['type'], fold(title_of(r))) for r in whole['records']}
+        for x in hidden:
+            type_ = x.get('type') or all_.get(x['record'], known.get(x['record'], {})).get('type')
+            if type_:
+                secret.add((type_, fold((x.get('values') or {x['field']: x['value']}).get(TYPES[type_]['title'], ''))))
+        secret -= titles
+
+        def open_(type_, name, value):
+            f = field_of(type_, name)
+            return '' if value and f and f['kind'] == 'ref' and ((f['to'], fold(value)) in secret or value in all_ and value not in known) else value
+        clean = lambda type_, values: {k: open_(type_, k, v) for k, v in values.items()}
+        for r in seen['records']:
+            r['values'] = clean(r['type'], r['values'])
         for part in ('activity', 'queue', 'drops'):  # lines about a record that is kept back would name it
             seen[part] = [x for x in seen[part] if not x.get('record') or x['record'] in known]
+        for x in [*seen['activity'], *seen['queue']]:  # labels and reasons are written with everything in view, so here they are written again
+            r = known.get(x.get('record')) or dict(type=x['type'], values=clean(x['type'], x['row']))
+            if x.get('row'):
+                x['row'] = r['values']
+            x['label'] = name_of(r)
+            name = x.get('field') or x.get('column')
+            x.update({k: open_(r['type'], name, x[k]) for k in ('old', 'told', 'new', 'value') if name and x.get(k)})
+        for q in seen['queue']:
+            q.pop('firm', None)
+            if q.get('by', 'watcher') != 'watcher':
+                q['why'] = f'Added by {q["by"]}.'
+        for d in seen['drops']:
+            d['firm'] = known[d['record']]['values'].get('Firm', '')
         return dict(seen, held=len(hidden))
 
     @contextlib.contextmanager
@@ -242,6 +270,8 @@ class Store:
         if not isinstance(items, list) or not items or len(items) > 2000 or not all(isinstance(x, dict) for x in items):
             raise Refused('There is nothing to add in that.')
         if self.who:  # signed by whoever is signed in, whatever the message says
+            if any(KEPT_FROM_ASK & set(str(x.get('by', '')).split(', ')) for x in items):  # signed again, Ask would read it
+                raise Refused('Those records came from the original workbooks, and Ask may not read them. Bring them in on the server itself: crm/MAINTAINING.md says how.')
             items = [{**x, 'by': self.who} for x in items]
         with self.change() as (own, seen):
             said = intake.receive(items, seen()['records'], own['queue'], self.clock())
