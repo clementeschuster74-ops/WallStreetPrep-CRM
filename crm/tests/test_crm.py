@@ -486,6 +486,15 @@ class People(Base):
         self.assertEqual(key('https://a.example/jobs/12345?x=1'), key('https://a.example/jobs/12345'))
         self.assertNotEqual(key('https://a.example/#/job/1'), key('https://a.example/#/job/2'))
 
+    def test_a_year_in_a_link_is_not_the_job_s_number(self):
+        key = intake.link_key
+        for a, b in (('jobs/2028-summer-analyst-sales/', 'jobs/2028-summer-analyst-trading/'), ('jobs/2028/sales', 'jobs/2028/trading'), ('Sales_2028-Summer', 'Trading_2028-Summer'), ('Sales_2028', 'Trading_2028')):
+            self.assertNotEqual(key(f'https://a.example/{a}'), key(f'https://a.example/{b}'))
+        for a, b in (('jobs/20281234-sales', 'jobs/20281234'), ('jobs/4028-sales', 'jobs/4028'), ('job/NY/Sales_2028-1234', 'job/Sales_2028-1234')):
+            self.assertEqual(key(f'https://a.example/{a}'), key(f'https://a.example/{b}'))
+        sales, trading = ({'Program name': f'2028 Summer Analyst, {x}', 'Firm': 'Pell', 'Application link': f'https://pell.example/jobs/2028-summer-analyst-{x}/'} for x in ('sales', 'trading'))
+        self.assertIsNone(intake.twin('program', trading, [{'type': 'program', 'values': sales}]))
+
     def test_only_the_page_s_own_words_are_quoted(self):
         self.run_(T.format(4, 0), a=[row(1, due='2027-02-05'), row(2, 'Another 2028 Summer Analyst')])
         self.assertEqual({x['quote'] for x in self.store.view()['activity']}, {''})

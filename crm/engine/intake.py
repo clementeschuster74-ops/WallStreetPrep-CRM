@@ -116,14 +116,15 @@ def read_link(text):
 
 
 def link_key(url):
-    """What makes two links the same page: the job's number in the path, or the path with what comes after the ?."""
+    """What makes two links the same page: the job's number in the path, or the path with what comes after the ?.
+    A year in the path (/jobs/2028-summer-analyst-sales) is part of the posting's name, not its number."""
     try:
         u = urlsplit(str(url or ''))
     except ValueError:
         return ''
     if not u.hostname:
         return ''
-    job = re.search(r'/jobs?/(\d{4,})', u.path, A) or re.search(r'_((?:JR|REQ|R|WD)?-?\d[\w-]*)$', u.path, A | re.I)
+    job = re.search(r'/jobs?/(?!20\d\d(?!\d))(\d{4,})', u.path, A) or re.search(r'_(?!20\d\d(?!-?\d))((?:JR|REQ|R|WD)?-?\d[\w-]*)$', u.path, A | re.I)
     asks = '&'.join(sorted(p for p in u.query.lower().split('&') if p and not re.match(r'(lang|language|locale)=', p)))
     inner = '#' + u.fragment.lower() if re.match(r'!?/', u.fragment) else ''  # some sites keep the page's address there
     return re.sub(r'^www\.', '', u.hostname).lower() + ('#' + job[1].lower() if job else u.path.rstrip('/').lower() + ('?' + asks if asks else '') + inner)

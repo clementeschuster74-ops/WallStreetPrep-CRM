@@ -45,6 +45,13 @@ test('schema: every list exists, every type has its title, parent and link', () 
 })
 test('a saved link opens its record, whatever is after the question mark', () =>
   A.equal(read('https://jobs.harborfield.example/jobs/448120?utm_source=x').record.id, 'PRG-0001'))
+test("a year in a link is not the job's number", () => {
+  const key = (path) => R.linkKey('https://a.example/' + path)
+  A.notEqual(key('jobs/2028-summer-analyst-sales/'), key('jobs/2028-summer-analyst-trading/'))
+  A.notEqual(key('Sales_2028-Summer'), key('Trading_2028-Summer'))
+  A.equal(key('jobs/20281234-sales'), key('jobs/20281234'))
+  A.equal(key('NY/Sales_2028-1234'), key('Sales_2028-1234'))
+})
 test('a new link finds the firm by its website', () => {
   const r = read('https://pellriver.example/jobs/5512098')
   A.equal(r.owner.id, 'FRM-006')
