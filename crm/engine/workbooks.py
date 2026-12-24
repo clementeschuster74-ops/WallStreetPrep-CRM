@@ -34,10 +34,16 @@ def logos(folder):
 
 # ---- Out
 def export(store, out=DATA):
-    """Writes each record and field that the workbooks gave, with the value it has now. No history, nothing removed, nothing waiting."""
+    """Writes each record and field that the workbooks gave, with the value it has now. No history, nothing removed, nothing waiting.
+    A value that a person gave since is left out, unless the record cannot be named without it."""
     own, public, seen = load(store.private, OWN), {r['id']: r for r in load(store.data, PUBLIC)['records']}, store.view()
     page, at = {r['id']: r for r in seen['records']}, {x['id']: x['record'] for x in seen['activity']}  # at: where a line's record is by now
-    left, made, sets = dict(names_and_contacts=0, added_by_people=0), {}, {}
+    left, made, sets, theirs = dict(names_and_contacts=0, added_by_people=0), {}, {}, set()
+    for x in own['activity']:
+        if not x.get('undone') and not x.get('undoes'):
+            put = theirs.discard if BY in x['by'].split(', ') else theirs.add
+            for k in x['values'] if x['field'] == '' and x.get('values') else [x['field']]:
+                put((at.get(x['id']), k))
 
     def private(text):
         left['names_and_contacts'] += (bad := bool(text and intake.person(text)))
@@ -60,21 +66,30 @@ def export(store, out=DATA):
             left['added_by_people'] += 1
             continue
         new = x['field'] == '' and bool(x.get('values'))
-        now = {k: r['values'].get(k, '') for k in (x['values'] if new else [x['field']])}
+        needed = {*name_of(r['type'], r['values']), *(f['name'] for f in TYPES[r['type']]['fields'] if f.get('need'))}
+        now = {k: r['values'].get(k, '') for k in (x['values'] if new else [x['field']]) if (r['id'], k) not in theirs or new and k in needed}
         same = now == (x['values'] if new else {x['field']: x['value']})
         base = dict(type=r['type'], at=x['at'], **{k: x[k] for k in ('source', 'quote') if x.get(k) and (same or new and k == 'source') and not private(x[k])})
         if new:
             made[r['id']] = dict(base, values=now)
         elif r['id'] in made:
             made[r['id']]['values'].update(now)
-        elif r['id'] in public:
+        elif r['id'] in public and now:
             sets[r['id'], x['field']] = dict(base, of=name_of(r['type'], public[r['id']]['values']), values=now)
     rows = [y for r in [*made.values(), *sets.values()] if (y := dict(r, values=clean(r['type'], r['values'])))['values']]
     with locked(store.private):  # this copy has them all, and never brings them in again
         own = load(store.private, OWN)
         own['brought'] = sorted({*own.get('brought', ()), *map(mark, rows)})
         save(store.private, OWN, own)
-    fields = [{k: v for k, v in c.items() if k != 'by'} for c in load(store.private, FIELDS)['changes']]
+    def used(c):
+        """A field, a choice or a kind of record that people made goes along only when something written here is in it."""
+        if not c.get('by') or BY in c['by'].split(', '):
+            return True
+        if 'list' in c:
+            terms = {fold(t) for t in c.get('terms') or [c.get('term')]}
+            return any(fold(v) in terms for r in rows for k, v in r['values'].items() if isinstance(v, str) and intake.field_of(r['type'], k).get('list') == c['list'])
+        return any(r['type'] == c['type'] and ('field' not in c or c['field']['name'] in r['values']) for r in rows)
+    fields = [{k: v for k, v in c.items() if k != 'by'} for c in load(store.private, FIELDS)['changes'] if used(c)]
     line = lambda x: '  ' + json.dumps(x, ensure_ascii=False)
     (out / FILE).write_text('{\n "fields": [\n' + ',\n'.join(map(line, fields)) + '\n ],\n "records": [\n' + ',\n'.join(map(line, rows)) + '\n ]\n}\n', encoding='utf-8')
     (out / 'logos').mkdir(exist_ok=True)

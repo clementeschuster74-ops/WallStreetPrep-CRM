@@ -269,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/people' and self.door:
                 return self.reply(200, {'people': self.door.change(self.me, given), 'me': self.me['id']})
             elif path == '/api/schema':
-                self.store.alter({**given, 'by': self.me['by'] if self.me else 'you'})  # what nobody signed is kept from Ask with the workbooks
+                self.store.alter({**given, 'by': str(given.get('by') or 'you')})  # what nobody signed is kept from Ask with the workbooks
                 return self.reply(200, {'schema': intake.SCHEMA})
             elif path == '/api/mine':
                 self.store.keep_mine(given)

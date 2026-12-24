@@ -527,6 +527,7 @@ class People(Base):
                 add('XLSX', self.item('club', {'Club': 'Lake Capital', 'School': 'Lake University'})), add('XLSX', change('club', 'CLB-A0001', 'What it runs', '', 'Old words')), add('AB', change('club', 'CLB-A0001', 'What it runs', 'Old words', 'Words now')),
                 add('XLSX', change('firm', pell, 'HQ', '', 'Oslo')), add('XLSX', change('program', 'PRG-0001', 'Track', '', 'Shipping')), add('XLSX', change('program', 'PRG-0001', 'Program name', '2028 Investment Banking Summer Analyst', '2028 Shipping Summer Analyst')),
                 add('XLSX', self.item('question', {'Question': 'Why shipping?', 'Program': 'PRG-0001'})), add('XLSX', self.item('firm', {'Firm': 'Gone Partners', 'Website domain': 'gone.example'})), add('AB', self.item('question', {'Question': 'Mine alone?'}))]
+        self.store.alter({'list': 'Track', 'term': 'Handmade', 'by': 'AB'})
         self.assertEqual(set(said), {'saved'}, said)
         self.store.undo(next(x['id'] for x in self.store.view()['activity'] if 'Gone' in x['label']))
         (self.private / 'logos').mkdir()
@@ -539,7 +540,7 @@ class People(Base):
             told = workbooks.export(self.store, other)
             text = (other / 'workbooks.json').read_text()
             self.assertEqual((told['records'], told['corrections'], told['logos'], told['left_out']['names_and_contacts']), (3, 3, 1, 0))
-            self.assertNotRegex(text, f'Old words|Gone|Mine|AB|{pell}|PRG-')
+            self.assertNotRegex(text, f'Old words|Words now|Handmade|Gone|Mine|AB|{pell}|PRG-')
             copy_ = Store(other, there, lambda: self.at)
             copy_.settle_in()
             self.assertGreater(workbooks.bring_in(copy_), 0)
@@ -547,12 +548,12 @@ class People(Base):
             page = {(r['type'], store.title_of(r)): r for r in copy_.view()['records']}
             self.assertEqual((page['firm', 'Pell River']['id'], page['firm', 'Pell River']['values']['HQ']), ('FRM-900', 'Oslo'))
             self.assertEqual((page['program', '2028 Shipping Summer Analyst']['id'], page['program', '2028 Shipping Summer Analyst']['values']['Track'], page['question', 'Why shipping?']['values']['Program']), ('PRG-0700', 'Shipping', 'PRG-0700'))
-            self.assertEqual(page['club', 'Lake Capital']['values'], {'Club': 'Lake Capital', 'School': 'Lake University', 'What it runs': 'Words now'})
+            self.assertEqual(page['club', 'Lake Capital']['values'], {'Club': 'Lake Capital', 'School': 'Lake University'})
             self.assertNotRegex(json.dumps(copy_.for_ask()['records'] + copy_.for_ask()['activity']), 'Lake|Oslo|[Ss]hipping|Words')
             self.assertEqual(workbooks.logos(other), {'firm-pell-river': 'firm-pell-river.png'})
             # The file changed since: only the difference comes in, and never over a person's own answer.
             copy_.add([change('firm', 'FRM-900', 'HQ', 'Oslo', 'Rome', by='AB')], approve=True)
-            (other / 'workbooks.json').write_text(text.replace('Oslo', 'Bergen').replace('Words now', 'Words later'))
+            (other / 'workbooks.json').write_text(text.replace('Oslo', 'Bergen').replace('"Club": "Lake Capital"', '"Club": "Lake Capital", "What it runs": "Words later"'))
             self.assertEqual(workbooks.bring_in(copy_), 1)
             page = {(r['type'], store.title_of(r)): r['values'] for r in copy_.view()['records']}
             self.assertEqual((page['firm', 'Pell River']['HQ'], page['club', 'Lake Capital']['What it runs']), ('Rome', 'Words later'))
@@ -744,6 +745,12 @@ class Serving(Base):
         code, got = self.ask('/api/add', {'items': [item], 'approve': True})
         self.assertEqual((code, got['results'][0]['result']), (200, 'saved'))
         self.assertIn('Why banking?', [r['values'].get('Question') for r in self.ask('/api/data')[1]['records']])
+
+    def test_a_choice_from_the_workbooks_keeps_its_signature(self):
+        self.addCleanup(intake.SCHEMA['lists'].update, copy.deepcopy({'Track': intake.SCHEMA['lists']['Track']}))
+        self.ask('/api/schema', {'list': 'Track', 'term': 'SECRET track', 'by': 'XLSX'})
+        self.ask('/api/schema', {'list': 'Track', 'term': 'Shipping'})
+        self.assertEqual([c['by'] for c in load(self.private, 'schema.json')['changes']], ['XLSX', 'you'])
 
     def test_other_sites_and_odd_paths_are_refused(self):
         self.assertEqual(self.ask('/api/add', {'items': []}, origin='https://elsewhere.example')[0], 403)
@@ -977,6 +984,8 @@ class Shared(Base):
         code, _, body = self.call('/api/add', {'items': [item], 'approve': True}, self.owner)
         self.assertEqual((code, 'Hidden Harbor' in json.dumps(self.store.view())), (400, False))
         self.assertIn('MAINTAINING.md', body.decode())
+        self.assertEqual(self.call('/api/schema', {'list': 'Track', 'term': 'SECRET track', 'by': 'XLSX'}, self.owner)[0], 400)
+        self.assertNotIn('SECRET track', intake.SCHEMA['lists']['Track'])
 
     def test_taking_someone_off_ends_their_sign_in_and_an_owner_stays(self):
         ed = self.person('ed@prep.example', 'ED', 'editor')

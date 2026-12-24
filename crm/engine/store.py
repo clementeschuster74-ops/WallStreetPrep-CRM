@@ -205,7 +205,16 @@ class Store:
             with contextlib.suppress(Refused):  # crm/schema.json has it by now
                 intake.alter(change)
 
+    def sign(self, x):
+        """Signed by whoever is signed in, whatever the message says. Alone on one computer, by whoever it says."""
+        if not self.who:
+            return x
+        if KEPT_FROM_ASK & set(str(x.get('by', '')).split(', ')):  # signed again, Ask would read it
+            raise Refused('That came from the original workbooks, and Ask may not read it. Bring it in on the server itself: crm/MAINTAINING.md says how.')
+        return {**x, 'by': self.who}
+
     def alter(self, change):
+        change = self.sign(change)
         with locked(self.private):
             saved = load(self.private, FIELDS)
             if intake.alter(change):
@@ -242,10 +251,7 @@ class Store:
         """Checks every item and puts it in the queue. With approve, the person at the app saves it in the same step."""
         if not isinstance(items, list) or not items or len(items) > 2000 or not all(isinstance(x, dict) for x in items):
             raise Refused('There is nothing to add in that.')
-        if self.who:  # signed by whoever is signed in, whatever the message says
-            if any(KEPT_FROM_ASK & set(str(x.get('by', '')).split(', ')) for x in items):  # signed again, Ask would read it
-                raise Refused('Those records came from the original workbooks, and Ask may not read them. Bring them in on the server itself: crm/MAINTAINING.md says how.')
-            items = [{**x, 'by': self.who} for x in items]
+        items = [self.sign(x) for x in items]
         with self.change() as (own, seen):
             said = intake.receive(items, seen()['records'], own['queue'], self.clock())
             if approve:
