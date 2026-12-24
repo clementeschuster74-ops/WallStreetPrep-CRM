@@ -81,6 +81,8 @@ describe('text', { concurrency: CPUS }, () => {
       for (const s of ['shortlist', 'updates', 'evidence', 'blanks', 'fields', 'ask', ...many, ...ids, 'home']) {
         await p.evaluate((s) => App.go(s), s)
         await see(s)
+        const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+        if (wide > 0) bad.push(`${s}: the page scrolls sideways by ${wide}`)
       }
       await p.evaluate(() => {
         App.S.recent = App.S.stars = Object.values(App.T).map((t) => t.prefix + '8000')

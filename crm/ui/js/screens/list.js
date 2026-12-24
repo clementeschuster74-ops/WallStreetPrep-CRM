@@ -26,7 +26,28 @@
       Object.fromEntries(Object.entries(S.lists).map(([k, v]) => [k, { ...v, chosen: [], most: PAGE, q: '' }])),
     )
   const query = (type, L) => ({ type, where: L.where, sort: L.sort, dir: L.dir, q: L.q, stars: L.stars && S.stars })
-  const found = (type, L) => Query.run(D.records, query(type, L))
+  /* A table keeps a row where it is after a change to it, until the list is sorted, filtered or opened again: see App.was. */
+  const stays = (L) => S.still.size && ['table', 'tracker'].includes(L.look),
+    found = (type, L) =>
+      stays(L)
+        ? Query.run(D.records.map(App.was), query(type, L)).map((r) => App.rec(r.id))
+        : Query.run(D.records, query(type, L))
+  /* The groups of a table, each made from every row that fits, and which of those rows are drawn: the first `most`, from the
+     top. More of them only ever come after the last one. */
+  const laid = (type, L, rows) => {
+    let room = L.most,
+      cut = false
+    return Groups.make(type, L.by, rows.map(App.was), D.records).map((g) => {
+      const id = [type, L.by, g.key].join('|'),
+        shut = !!g.label && App.isShut(id),
+        all = g.rows.map((r) => App.rec(r.id)),
+        here = !cut && (shut || room > 0),
+        drawn = here && !shut ? all.slice(0, room) : []
+      room -= drawn.length
+      cut ||= !shut && drawn.length < all.length
+      return { ...g, id, shut, here, drawn, rows: all }
+    })
+  }
   const sameWhere = (a, b) => {
     const c = (w) =>
       JSON.stringify(
@@ -40,6 +61,7 @@
   const isDate = (type) => T[type].fields.find((f) => f.kind === 'date' && ['Deadline'].includes(f.name))
   /* Opens a list already narrowed, from Home, Ask or a record. */
   App.openList = (type, { where = {}, sort, dir, look } = {}) => {
+    S.still.clear()
     S.lists[type] = {
       ...fresh(type),
       where,
@@ -85,6 +107,7 @@
     )
   }
   App.openView = (type, v) => {
+    S.still.clear()
     S.lists[type] = { ...fresh(type), ...sees(type, { ...fresh(type), ...v }), view: v.name }
     keep()
     App.go(T[type].many)
@@ -174,7 +197,8 @@
     if (S.pop !== 'f-more') S.ff = ''
     /* The same buttons are always in the same place. One that narrows the list says by how many, where its arrow was. */
     const shown = fs.filter((f) => f.name !== t.seasons).slice(0, 4),
-      others = on.filter((k) => !shown.some((f) => f.name === k)).length,
+      more = on.filter((k) => !shown.some((f) => f.name === k)),
+      others = more.length,
       end = (n) => (n ? html`<b class="some">${n}</b>` : icon('down')),
       saying = (f) => L.where[f.name].map(Query.say).join(', ')
     return html`<div class="viewbar">${views(type, L)}${
@@ -205,22 +229,25 @@
           label: n ? `${R.label(f)}: ${saying(f)}` : '',
         })
       })}
-      ${menu('f-more', html`${icon('filter')}<span class="word">All filters</span>${end(others)}`, () => (f ? html`<button class="line back-line" data-do="filterfield" data-f="">${icon('left')}<b>${R.label(f)}</b></button>${filterBody(type, L, f)}` : html`<div class="checks">${fs.map((f) => html`<button class="line" data-do="filterfield" data-f="${f.name}">${App.fieldIcon(f)}${R.label(f)}${L.where[f.name]?.length ? html`<span class="count">${L.where[f.name].length}</span>` : ''}</button>`)}</div>`), { cls: others ? 'on' : '', label: others ? `All filters, ${others} more in use` : 'All filters' })}
-      ${Data.can.ask ? menu('words', html`${icon('ask')}<span class="word">Describe a list</span>`, () => words(type), { cls: 'quiet', label: 'Describe a list in your own words' }) : ''}</div>`
+      ${menu('f-more', html`${icon('filter')}<span class="word">All filters</span><span class="if-wide">${end(others)}</span><span class="if-narrow">${end(on.length)}</span>`, () => (f ? html`<button class="line back-line" data-do="filterfield" data-f="">${icon('left')}<b>${R.label(f)}</b></button>${filterBody(type, L, f)}` : html`<div class="checks">${fs.map((f) => html`<button class="line" data-do="filterfield" data-f="${f.name}">${App.fieldIcon(f)}${R.label(f)}${L.where[f.name]?.length ? html`<span class="count">${L.where[f.name].length}</span>` : ''}</button>`)}</div>`), { cls: others ? 'on' : on.length ? 'on-narrow' : '', label: on.length ? `All filters, ${on.length} in use` : 'All filters' })}
+      ${Data.can.ask ? menu('words', html`${icon('ask')}<span class="word">Describe a list</span>`, () => words(type), { cls: 'quiet', label: 'Describe a list in your own words' }) : ''}
+      ${
+        others
+          ? html`<div class="chips" role="group" aria-label="Other filters in use">${more
+              .map((k) => Query.column(type, k))
+              .filter(Boolean)
+              .map(
+                (f) =>
+                  html`<button class="btn on" data-do="unfilter" data-f="${f.name}" data-key="chip-${f.name}" aria-label="Remove the ${R.label(f)} filter">${R.label(f)}: <b>${saying(f)}</b>${icon('close')}</button>`,
+              )}</div>`
+          : ''
+      }</div>`
   }
-  /* What narrows the list now, at the end of the line with the count, each with its way out. */
-  const narrowed = (type, L) => {
+  /* The way out of every filter keeps its place while there is none, so nothing beside it moves. */
+  const clearing = (type, L) => {
     const k = T[type].seasons,
-      on = Object.keys(L.where).filter((x) => L.where[x].length && !(x === k && L.where[x].length === 1))
-    return on.length || L.q
-      ? html`<div class="chips" role="group" aria-label="In use">${on
-          .map((k) => Query.column(type, k))
-          .filter(Boolean)
-          .map(
-            (f) =>
-              html`<button class="btn on" data-do="unfilter" data-f="${f.name}" data-key="chip-${f.name}" aria-label="Remove the ${R.label(f)} filter">${R.label(f)}: <b>${L.where[f.name].map(Query.say).join(', ')}</b>${icon('close')}</button>`,
-          )}<button class="btn quiet" data-do="clear">Clear all</button></div>`
-      : ''
+      on = L.q || Object.keys(L.where).some((x) => L.where[x].length && !(x === k && L.where[x].length === 1))
+    return html`<button class="btn quiet clearall ${on ? '' : 'off'}" data-do="clear" aria-label="Clear filters">Clear<span class="word"> filters</span></button>`
   }
   /* How many, and a way to jump to each group. */
   App.strip = (type, rows, groups, end) => {
@@ -305,13 +332,15 @@
     if (f.kind === 'count') return v === '0' ? html`<span class="none">0</span>` : html`<b>${v}</b>`
     return f.worked ? fit(shown(f, r)) : f.kind === 'text' ? App.several(v) : value(type, f, v, r)
   }
-  function table(type, L, rows, groups, left, nothing) {
+  function table(type, L, groups, nothing) {
     const t = T[type],
       cols = [...(L.cols.includes(t.title) ? [] : [t.title]), ...L.cols]
         .map((n) => Query.column(type, n))
         .filter((f) => f && !(f.kind === 'ref' && f.name === L.by)), // the heading of its group says it
-      all = rows.length && rows.every((r) => L.chosen.includes(r.id)),
+      drawn = groups.flatMap((g) => g.drawn),
+      all = drawn.length && drawn.every((r) => L.chosen.includes(r.id)),
       span = cols.length + 1,
+      left = groups.reduce((n, g) => n + (g.shut ? 0 : g.rows.length - g.drawn.length), 0),
       W = columns(type, cols, [72])
     const line = (r) =>
       html`<tr data-key="tr-${r.id}" class="${S.peek === r.id ? 'here' : ''} ${L.chosen.includes(r.id) ? 'chosen' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${L.chosen.includes(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
@@ -322,10 +351,15 @@
       )}</tr>`
     return html`<div class="tablewrap" tabindex="0" role="region" aria-label="${t.menu}" style="--wide:${W.wide}px"><table class="grid">${W.cols}<thead><tr><th class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="chooseall" ${all ? html`checked` : ''}><span class="sr">Choose every row shown</span></label>`}</th>${cols.map((f) => head(type, L, f))}</tr></thead>
       ${groups.map((g) => {
-        const id = [type, L.by, g.key].join('|'),
-          shut = g.label && App.isShut(id),
-          of = g.ref && R.refRecord(Query.column(type, L.by), g.key, D.records)
-        return html`<tbody data-key="g-${g.key}" data-g="${g.key}">${g.label ? html`<tr class="grouphead"><td colspan="${span}">${App.foldHead(id, html`${g.ref ? html`${of ? App.mark(of) : ''}<b>${of ? R.titleOf(of) : g.label}</b>` : html`<b class="pill h${g.tint}">${g.label}</b>`}<small>${plural(g.rows.length, t.one, t.many)}</small>`)}</td></tr>` : ''}${shut ? '' : g.rows.map(line)}</tbody>`
+        const of = g.ref && R.refRecord(Query.column(type, L.by), g.key, D.records),
+          name =
+            g.label &&
+            App.foldHead(
+              g.id,
+              html`${g.ref ? html`${of ? App.mark(of) : ''}<b>${of ? R.titleOf(of) : g.label}</b>` : html`<b class="pill h${g.tint}">${g.label}</b>`}<small>${plural(g.rows.length, t.one, t.many)}</small>`,
+            ) // "Collapse all" folds the groups further down too
+        if (!g.here) return ''
+        return html`<tbody data-key="g-${g.key}" data-g="${g.key}">${g.label ? html`<tr class="grouphead"><td colspan="${span}">${name}</td></tr>` : ''}${g.drawn.map(line)}</tbody>`
       })}
       ${nothing ? html`<tbody><tr class="grouphead"><td colspan="${span}">${nothing}</td></tr></tbody>` : ''}
       <tfoot>${left ? html`<tr><td colspan="${span}"><button class="btn quiet" data-do="moreof">Show ${Math.min(PAGE, left)} more of ${left.toLocaleString('en-US')}</button></td></tr>` : ''}${D.readOnly ? '' : html`<tr><td colspan="${span}"><button class="btn quiet" data-do="addtype" data-type="${type}">${icon('plus')}Add ${an(t)}</button></td></tr>`}</tfoot></table></div>`
@@ -411,7 +445,7 @@
       fs = t.fields.filter((f) => f.kind === 'list'),
       f = R.fieldOf(type, S.bulk?.f || (type === 'program' ? 'Status' : t.group)) || fs[0],
       v = S.bulk?.v || ''
-    return html`<form class="bulk" data-form="bulk" aria-label="Change the chosen rows"><b>${n} chosen</b><label class="sr" for="bulkf">Field</label><select id="bulkf" data-in="bulkf">${fs.map((x) => html`<option value="${x.name}" ${x === f ? html`selected` : ''}>${R.label(x)}</option>`)}</select><label class="sr" for="bulkv">New value</label><select id="bulkv" data-in="bulkv"><option value="">Set to</option>${R.schema.lists[f.list].map((x) => html`<option value="${x}" ${x === v ? html`selected` : ''}>${x}</option>`)}</select>${App.who('bulk-me')}<button class="btn main" aria-disabled="${!v}">Save ${plural(n, 'row')}</button><button type="button" class="btn" data-do="copyrows">${icon('copy')}Copy for a sheet</button><button type="button" class="btn quiet" data-do="unchoose">Cancel</button></form>`
+    return html`<form class="bulk" data-form="bulk" aria-label="Change the chosen rows"><b>${n} chosen</b><label class="sr" for="bulkf">Field</label><select id="bulkf" data-in="bulkf">${fs.map((x) => html`<option value="${x.name}" ${x === f ? html`selected` : ''}>${R.label(x)}</option>`)}</select><label class="sr" for="bulkv">New value</label><select id="bulkv" data-in="bulkv"><option value="">Set to</option>${R.schema.lists[f.list].map((x) => html`<option value="${x}" ${x === v ? html`selected` : ''}>${x}</option>`)}</select>${App.who('bulk-me')}<button class="btn main" aria-disabled="${!v}">Save</button><button type="button" class="btn" data-do="copyrows">${icon('copy')}Copy for a sheet</button><button type="button" class="btn quiet" data-do="unchoose">Cancel</button></form>`
   }
   /* Rows as a sheet has them: the headings, then one line for each record. Import reads the same shape back. */
   const sheet = (type, ids) => {
@@ -449,14 +483,13 @@
     const t = T[type],
       L = list(type),
       rows = found(type, L),
-      shown = rows.slice(0, L.most),
       total = D.records.filter((r) => r.type === type).length,
-      groups = L.look === 'table' ? Groups.make(type, L.by, shown, D.records) : []
+      groups = L.look === 'table' ? laid(type, L, rows) : []
     App.order = groups.length ? groups.flatMap((g) => g.rows.map((r) => r.id)) : rows.map((r) => r.id)
     const body = !total
         ? starter(type, t)
         : !rows.length
-          ? (L.look === 'table' ? (x) => table(type, L, [], [], 0, x) : (x) => x)(
+          ? (L.look === 'table' ? (x) => table(type, L, [], x) : (x) => x)(
               App.empty(
                 L.stars && !S.stars.length ? 'Nothing starred yet' : 'Nothing fits',
                 L.stars && !S.stars.length
@@ -477,7 +510,7 @@
                   ? App.tracker(rows)
                   : L.look === 'timeline' && type === 'program'
                     ? App.timeline(rows)
-                    : table(type, L, shown, groups, rows.length - shown.length),
+                    : table(type, L, groups),
       look =
         !total || (!rows.length && L.look !== 'table')
           ? 'none'
@@ -485,7 +518,7 @@
             ? 'table'
             : L.look
     return html`<div class="list look-${look}" data-key="list-${type}">${App.head({ mark: App.tile(type), title: t.menu, after: total ? seasons(type, L) : '', acts: html`${total ? html`<div class="seg looks" role="group" aria-label="Show as">${looksOf(type).map(([k, name, i]) => html`<button data-do="look" data-to="${k}" aria-pressed="${L.look === k}" aria-label="${name}">${icon(i)}<span class="word">${name}</span></button>`)}</div>` : ''}${D.readOnly || !total ? '' : html`<button class="iconbtn" data-do="importrows" aria-label="Import">${icon('import')}</button>`}${total ? menu('export', icon('export'), () => html`<div class="checks"><button class="line" data-do="copyall">${icon('copy')}Copy ${plural(rows.length, 'row')} for a sheet</button><button class="line" data-do="download">${icon('export')}Download ${plural(rows.length, 'row')} as CSV</button></div>`, { cls: 'quiet square', label: 'Export' }) : ''}${D.readOnly || !total ? '' : html`<button class="btn main" data-do="addtype" data-type="${type}">${icon('plus')}<span class="word">Add ${an(t)}</span></button>`}` })}
-      ${total ? html`${tools(type, L)}${App.strip(type, rows, groups, html`${narrowed(type, L)}${['table', 'tracker'].includes(L.look) ? App.foldAll() : ''}`)}` : ''}<div class="body">${body}</div>${bulk(type, L)}</div>`
+      ${total ? html`${tools(type, L)}${App.strip(type, rows, groups, html`${clearing(type, L)}${['table', 'tracker'].includes(L.look) ? App.foldAll() : ''}`)}` : ''}<div class="body">${body}</div>${bulk(type, L)}</div>`
   }
   screen('list', draw, {
     peeks: true,
@@ -500,6 +533,7 @@
   const alter = (o, more) => {
     const L = state()
     Object.assign(L, o, { most: PAGE })
+    S.still.clear()
     S.practice = null
     keep()
     render()
@@ -512,6 +546,7 @@
       const L = state()
       L.q = e.value
       L.most = PAGE
+      S.still.clear()
       toTop()
     },
     viewname: () => false,
@@ -522,6 +557,7 @@
       L.where = { ...L.where, [e.dataset.f]: e.checked ? [...w, v] : w.filter((x) => x !== v) }
       if (!L.where[e.dataset.f].length) delete L.where[e.dataset.f]
       L.most = PAGE
+      S.still.clear()
       S.practice = null
       keep()
       toTop()
@@ -539,11 +575,7 @@
     },
     chooseall: (e) => {
       const L = state()
-      L.chosen = e.checked
-        ? found(S.at.arg, L)
-            .slice(0, L.most)
-            .map((r) => r.id)
-        : []
+      L.chosen = e.checked ? laid(S.at.arg, L, found(S.at.arg, L)).flatMap((g) => g.drawn.map((r) => r.id)) : []
     },
     bulkf: (e) => {
       S.bulk = { f: e.value, v: '' }
@@ -599,10 +631,19 @@
     },
     jump: (e) => {
       const g = (aim = e.dataset.g),
-        id = [S.at.arg, state().by, g].join('|')
+        L = state(),
+        id = [S.at.arg, L.by, g].join('|')
       S.pop = ''
       if (App.isShut(id)) App.acts.shut({ dataset: { id } })
-      else render()
+      const gs = laid(S.at.arg, L, found(S.at.arg, L)),
+        above = gs
+          .slice(
+            0,
+            gs.findIndex((x) => x.key === g),
+          )
+          .filter((x) => !x.shut)
+      L.most = Math.max(L.most, above.reduce((n, x) => n + x.rows.length, 0) + PAGE)
+      render()
       const to = document.querySelector(`tbody[data-g="${CSS.escape(g)}"]`),
         w = to?.closest('.tablewrap')
       if (!to) return
@@ -984,7 +1025,7 @@
     const to = all[Math.max(0, Math.min(all.length - 1, at + (e.key === 'j' ? 1 : -1)))]
     to?.focus()
     if (S.peek && to) {
-      S.peek = to.dataset.id
+      App.openPeek(to.dataset.id)
       render()
     }
     return true

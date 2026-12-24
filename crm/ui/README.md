@@ -59,7 +59,12 @@ column before and after each action, and fails on a shift of a pixel. What keeps
 - A new question goes to the top of the conversation and stays there while its answer fills in below. The page never follows
   the words down by itself; the arrow beside Send does.
 - What the job boards bring waits behind "Show them" in the menu until the person asks for it or goes to another screen.
-- Going back returns to the same row.
+- Going back returns to the same row. An open record is a step of its own, so Back closes it first (`App.openPeek`).
+- A group counts every row it has, drawn or not, and "Show 200 more" only adds rows after the last (`laid` in
+  `js/screens/list.js`).
+- A changed row stays where it is until the list is sorted, filtered or opened again. `App.was(record)` gives the record as it
+  was when the list was laid out; use it for whatever sorts or groups a table.
+- A button that comes and goes keeps its place while it is away, as "Clear filters" does.
 
 Text never lies over other text; `tests/overlap.js` finds it. `tests/check-text.cjs` fills every kind of record with the longest values there are.
 
