@@ -267,6 +267,8 @@ _SOME = r"(?:[\w’'()-]+ ){0,8}?"
 DEADLINE = re.compile(rf"\b(?:deadline|posting end date|clos(?:(?:ing|e) date|es?|ing)|(?:appl(?:y|ied|ications?)|submit(?:ted)?|submissions?) {_SOME}(?:by|before|until|no later than|due|(?:accepted|open) through))\b(?P<gap>:?\s{{0,3}}|[^.\n]{{0,60}}?)\b{_DAY}", re.I)
 ANOTHER = re.compile(r'\b(?:transcripts?|offers?|references?|recommendations?|documents?|assessments?|tests?|visa|register|registration|enrol\w*|respond|responses?|housing)\b', re.I)  # a deadline, but maybe not the one to apply
 NOT_THAT = re.compile(r'\b(?:start|begin|graduat|commenc|interview|event|session|scholarship)\w*', re.I)
+WEEKDAY = re.compile(r'\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? (?:the )?$', re.I)
+SOFT = re.compile(r'\b(?:anticipated|expected|estimated|approximate(?:ly)?|tentative(?:ly)?)\b', re.I)  # a guess at the last day, not a promise
 FORM = re.compile(r'\bnot (?:a|an) (?:formal |official )?application\b', re.I)  # it takes no applications yet, and says so
 FORM_TITLE = re.compile(r'\b(?:interest form|expressions? of interest|register your interest)\b', re.I)
 
@@ -284,6 +286,21 @@ def not_yet(title, text):
     return sentence(text, m.start(), m.end()) if m else title if FORM_TITLE.search(title) else ''
 
 
+def passed(text, today):
+    """(day, the page's own words) of the last day it gave, when that is over and within a year. The posting may still be listed."""
+    out = ('', '')
+    for m in DEADLINE.finditer(text):
+        value = intake.read_date(m['day'].replace('.', ''))[0]
+        if value and f'{int(today[:4]) - 1}{today[4:]}' < value < today and value > out[0] and not NOT_THAT.search(m['gap']) and not ANOTHER.search(sentence(text, m.start(), m.end())):
+            out = value, sentence(text, m.start(), m.end())
+    return out
+
+
+def hires(title, text):
+    """Whether a title such as "Analyst, M&A - Summer 2027" is a full-time job that starts that summer. Its page asks for a finished degree."""
+    return bool(SUMMER.search(title) and not SUMMER_PROGRAM.search(title) and re.search(r'\bdegree\b[^.\n]{0,60}\brequired\b', text, I) and not re.search(r'\b(?:pursuing|enrolled|working towards?|\w+[- ]week)\b', text, I))
+
+
 def deadline(text, today):
     """(day, the page's own words, sure). Not sure: it gives no year, it could be read two ways, or it gives several days."""
     found, doubts = {}, {}
@@ -293,7 +310,10 @@ def deadline(text, today):
         if NOT_THAT.search(m['gap']) or value and not today <= value <= f'{int(today[:4]) + 1}{today[4:]}':
             continue  # another date, or one that is over
         if not value and 'year' in wrong:
-            value = min((v for y in (0, 1) if (v := intake.read_date(f'{given}, {int(today[:4]) + y}')[0]) >= today), default='')
+            week = WEEKDAY.search(text, max(0, m.start('day') - 14), m.start('day'))
+            fits = [v for y in (0, 1) if (v := intake.read_date(f'{given}, {int(today[:4]) + y}')[0]) >= today and week and dt.date.fromisoformat(v).strftime('%a') == week[1][:3].title()]
+            wrong = '' if len(fits) == 1 else wrong  # "Sunday, January 3" is in one year only
+            value = fits[0] if len(fits) == 1 else min((v for y in (0, 1) if (v := intake.read_date(f'{given}, {int(today[:4]) + y}')[0]) >= today), default='')
         elif not value:  # 1/3/2027 on a US board
             value = feeds.us_day(given)
         if value:
@@ -316,6 +336,7 @@ BANKS = ('Bulge bracket', 'Elite boutique', 'Middle market bank', 'Regional bank
 NOT_BANKING = re.compile(r'\b(?:wealth|asset management|research|trading|strats?|quant\w*)\b', I)  # other teams at a bank, the work itself at a fund
 NOT_NEAR = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|senior|experienced|lateral|attorney|counsel|mba|phd|wealth|asset management|operations|software|engineer\w*|technology|audit|marketing|research|trading)\b', I)
 SUMMER = re.compile(r'\bsummer\b', I)
+SUMMER_PROGRAM = re.compile(r'\bintern(?:ship)?s?\b|\bsummer (?:20\d\d )?(?:\w+ ){0,2}(?:analyst|program(?:me)?|experience)', I)
 FULL_TIME = re.compile(r'\bfull[- ]?time\b|\bnew analyst\b|\bclass of 20\d\d\b.*\banalyst\b|\bgraduate (?:program(?:me)?|analyst)\b|\bcampus analyst\b|\bfinancial analyst\b.*\bclass of\b', I)
 INTERN = re.compile(r'\bintern(?:ship)?s?\b', I)
 OFF_CYCLE = re.compile(r'off[- ]?cycle|seasonal|placement|long[- ]term|year[- ]round|\d+\s*[-–]?\s*months?|\bq[1-4]\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b', I)

@@ -104,6 +104,7 @@ def read(src, seen, sites, at):
     rows, looked, today, shut, unread = [], seen.setdefault('looked', {}), at[:10], False, 0
     done = f'{today} {facts.EDITION}'
     forms = seen.get('forms', [])  # postings that took no applications yet: their pages are read every time, the others once a day
+    jobs = set(seen.get('jobs', []))  # postings whose page is for a full-time job, though the title only says "Summer 2027"
     for r in found:
         program = boards.program(r['role'], src.get('type') in (None, *boards.BANKS))
         near = not program and src.get('type') in (None, *boards.BANKS) and boards.nearly(r['role'])
@@ -123,6 +124,9 @@ def read(src, seen, sites, at):
                 due = min(filter(None, [more.get('due') or due, sure and day]), default='')  # when a page gives two, the earlier is safe
                 page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']),
                             facts=facts.facts(r['role'], more['text'], more.get('form') or (), boards.where(place, r['role'])[1]))
+                if not due:
+                    page['past'] = boards.passed(more['text'], today)
+                (jobs.add if boards.hires(r['role'], more['text']) else jobs.discard)(r['url'])
                 looked[r['url']] = done
             except (boards.Blocked, boards.HTTPError) as e:  # the site has had enough: the rest are asked for on a later run
                 shut = True
@@ -132,10 +136,12 @@ def read(src, seen, sites, at):
                 pass
         unread += looked.get(r['url']) != done
         region, places = boards.where(place, r['role'])
+        if r['url'] in jobs:
+            program = program[0].replace('Summer', 'Full-time'), 'Full-time analyst'
         rows.append(dict(title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **page))
     links = {r['link'] for r in rows}
     seen['looked'] = {k: v for k, v in looked.items() if k in links}
-    seen.update(listed=len(found), unread=unread, cost=round(client.cost), forms=[r['link'] for r in rows if (r['form'] if r.get('page') else r['link'] in forms)])
+    seen.update(listed=len(found), unread=unread, cost=round(client.cost), forms=[r['link'] for r in rows if (r['form'] if r.get('page') else r['link'] in forms)], jobs=sorted(jobs & links))
     return rows, ''
 
 
@@ -174,7 +180,15 @@ class Book:
         for row in rows:
             if row['region'] == 'abroad':
                 continue
+            for r in self.programs if row['kind'] == 'Full-time analyst' else ():  # saved as a summer program before its page was read
+                if r['values']['Cycle'] == row['cycle'].replace('Full-time', 'Summer') and any(p['link'] == row['link'] and p.get('title') == row['title'] for p in r['postings']):
+                    r['values'].update({'Cycle': row['cycle'], 'Program type': row['kind']})
             r, p = self.place(firm, row, sid)
+            day, words = row.pop('past', None) or ('', '')
+            if day and p and day in p.get('dues', {}).values():  # the last day we saved is over, and the page still gives it
+                row.update(due=day, words=words)
+            elif day:
+                row['facts'] = {**row['facts'], 'Announced last day': (day, words)}
             over = row['due'] and row['due'] < self.today
             if not r and (over or not row['region'] or row.get('near')):
                 if not over:
@@ -236,6 +250,10 @@ class Book:
             if x.get(name) and x[name] < boards.first_day(r['values']['Cycle']):
                 x[name] = ''
         r['values'] = {k: v for k, v in r['values'].items() if v}
+        for p in r['postings']:  # an "anticipated" last day closes nothing while the firm still lists the posting
+            if not p.get('closed') and p['due'] and p['due'] < self.today and boards.SOFT.search(p.get('words', '')):
+                p.setdefault('facts', {})['Announced last day'] = [p['due'], p['words'], self.at]
+                p.update(due='', dues={}, words='')
         up = [p for p in r['postings'] if not p.get('closed') and not (p['due'] and p['due'] < self.today)]
         best = min(up, key=lambda p: (p['due'] or '9999', p['link'])) if up else None
         last = max(r['postings'], key=lambda p: (p.get('closed', ''), p['due']))
@@ -276,7 +294,7 @@ class Book:
                 self.count['changed'] += 1
                 said = 'The posting takes no applications yet.' if value == 'Expected' else 'The firm’s job board lists it again.' if field == 'Status' and old['Status'] == 'Closed' else 'It takes applications now.' if field == 'Status' else ''
                 if field == 'Deadline' and not value:
-                    said = 'The posting gives no deadline any more.'
+                    said = 'The last day it gave has passed, and the firm still lists it.' if 'Announced last day' in best.get('facts', {}) else 'The posting gives no deadline any more.'
                 elif field == 'Deadline' and best.get('ends'):  # some firms' last day is the day before this one
                     said = 'The day the firm’s board takes the posting down. Apply before it.'
                 quote = form if value == 'Expected' else best.get('words', '') if field == 'Deadline' and value else ''

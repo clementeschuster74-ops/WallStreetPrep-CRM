@@ -146,6 +146,7 @@
         {"name": "Program type", "kind": "list", "list": "Program type"},
         {"name": "Location", "kind": "text", "hint": "City or cities", "also": ["Office", "Offices", "City"]},
         {"name": "Deadline time", "kind": "text", "hint": "Like 11:59 PM ET"},
+        {"name": "Announced last day", "kind": "date", "hint": "The last day the posting gave. It has passed, and the firm still lists it"},
         {"name": "Opened on", "kind": "date", "also": ["Open date", "Opens"]},
         {"name": "Opened last year", "kind": "date", "hint": "The day last season's program opened", "also": ["Last year opening"]},
         {"name": "Review type", "kind": "list", "list": "Review type"},

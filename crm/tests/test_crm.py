@@ -162,6 +162,37 @@ class Watching(Base):
         self.run_(T.format(1, 6), a=[row(1, opened='2024-08-15'), row(2, 'Other 2028 Summer Analyst', opened='2026-09-25')])
         self.assertNotIn('Opened on', self.programs()[0]['values'])
 
+    def pages(self, text, title='2028 Investment Banking Summer Analyst'):
+        """Reads one board whose only posting has this page."""
+        posting = dict(role=title, deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='')
+        def go(at, text=text):
+            with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: {'text': text}):
+                watch.run([A], data=self.data, at=at, sites=object(), every=0)
+            return self.programs()[0]['values']
+        return go
+
+    def test_an_anticipated_last_day_that_passed_is_said_and_closes_nothing(self):
+        go, day = self.pages('Anticipated Posting Close Date:\nJan 10, 2027'), lambda v: (v['Status'], v.get('Deadline'), v.get('Announced last day'))
+        self.assertEqual(day(go(T.format(9, 0))), ('Opened', '2027-01-10', None))
+        for at in (T.format(11, 0), T.format(12, 0)):
+            self.assertEqual(day(go(at)), ('Opened', None, '2027-01-10'))
+        self.assertEqual(self.store.view()['records'][-1]['from']['Announced last day']['quote'], 'Anticipated Posting Close Date: Jan 10, 2027')
+
+    def test_a_deadline_that_passed_stays_closed_while_the_page_still_gives_it(self):
+        go = self.pages('Application deadline: January 10, 2027.')
+        self.assertEqual([go(T.format(d, 0))['Status'] for d in (9, 11, 12, 13)], ['Opened', 'Closed', 'Closed', 'Closed'])
+        self.assertEqual(self.programs()[0]['values']['Deadline'], '2027-01-10')
+
+    def test_a_job_that_starts_in_summer_is_not_a_summer_program(self):
+        title = 'Analyst, Investment Banking - Summer 2027 (San Francisco)'
+        go = self.pages('Apply now.', title)
+        self.assertEqual(go(T.format(1, 0))['Cycle'], 'Summer 2027')
+        for at, text in ((T.format(2, 0), 'Bachelor’s degree from a four-year institution, required.'), (T.format(2, 6), 'not read again today')):
+            v = go(at, text)
+            self.assertEqual((v['Cycle'], v['Program type'], v['Status'], len(self.programs())), ('Full-time 2027', 'Full-time analyst', 'Opened', 1))
+        self.assertFalse(boards.hires('2027 Summer Analyst', 'Bachelor’s degree required.'))
+        self.assertFalse(boards.hires(title, 'Pursuing a bachelor’s degree, required. A 10-week program.'))
+
     def test_a_new_season_is_one_new_choice(self):
         with own_schema():
             title = '2030 Investment Banking Summer Analyst'
@@ -338,7 +369,7 @@ class Rules(unittest.TestCase):
     def test_deadlines_in_a_posting(self):
         for text, want in {
             'The application deadline for this role is December 28, 2026 at 9AM EST. More.': ('2026-12-28', True), 'Apply by January 3rd to be considered for this opportunity.': ('2027-01-03', False),
-            'Posting End Date: \n24 Jan 2027': ('2027-01-24', True), '## Anticipated Posting Close Date:\nFeb 01, 2027\n---': ('2027-02-01', True), 'Application Deadline:\n01/03/2027\nAddress': ('2027-01-03', False), 'Applications will be accepted until 15 January 2027.': ('2027-01-15', True),
+            'Posting End Date: \n24 Jan 2027': ('2027-01-24', True), 'Applications close on Sunday, January 3, at 11:59 PM PST.': ('2027-01-03', True), 'Applications close on Monday, January 3.': ('2027-01-03', False), '## Anticipated Posting Close Date:\nFeb 01, 2027\n---': ('2027-02-01', True), 'Application Deadline:\n01/03/2027\nAddress': ('2027-01-03', False), 'Applications will be accepted until 15 January 2027.': ('2027-01-15', True),
             'Apply by January 5, 2027 for New York. Apply by January 9, 2027 for Chicago.': ('2027-01-05', False), 'Ability to meet deadlines. The program starts June 7, 2027.': ('', False), 'Apply before the program begins June 7, 2027.': ('', False),
             'Applications will be accepted through January 31, 2027.': ('2027-01-31', True), 'Closing Date: 31-Jan-2027': ('2027-01-31', True),
             'Deadline for transcript upload is March 3, 2027.': ('2027-03-03', False), 'Offer deadline December 30, 2026.': ('2026-12-30', False), 'Apply by January 5, 2027.\nDeadline for transcript upload is March 3, 2027.': ('2027-01-05', True),
