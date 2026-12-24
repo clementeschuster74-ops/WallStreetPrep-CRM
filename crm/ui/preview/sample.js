@@ -305,6 +305,7 @@ const SAMPLE = (() => {
   const logos = Object.fromEntries(
     records
       .filter((r) => ['firm', 'school'].includes(r.type))
+      .concat(records.filter((r, i) => r.type === 'headhunter' || (r.type === 'club' && i % 4 === 0)))
       .map((r, i) => [
         r.id,
         'data:image/svg+xml,' +

@@ -86,11 +86,14 @@ const Rules = ((schema) => {
       if (/^(utm_|gh_src|source$|src$|ref$|fbclid|gclid|mc_)/i.test(k)) u.searchParams.delete(k)
     return { value: u.href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') }
   }
-  /* What makes two links the same page: the job's number in the path, or the path with what comes after the ?. */
+  /* What makes two links the same page: the job's number in the path, or the path with what comes after the ?.
+     A year in the path (/jobs/2028-summer-analyst-sales) is part of the posting's name, not its number. */
   function linkKey(url) {
     try {
       const u = new URL(url),
-        job = u.pathname.match(/\/jobs?\/(\d{4,})/) || u.pathname.match(/_((?:JR|REQ|R|WD)?-?\d[\w-]*)$/i)
+        job =
+          u.pathname.match(/\/jobs?\/(?!20\d\d(?!\d))(\d{4,})/) ||
+          u.pathname.match(/_(?!20\d\d(?!-?\d))((?:JR|REQ|R|WD)?-?\d[\w-]*)$/i)
       const asks = u.search
           .slice(1)
           .toLowerCase()

@@ -30,6 +30,9 @@
   --strong: light-dark(#26282c, #f2f3f4);
   --ink: light-dark(#33353a, #dbdde0);
   --muted: light-dark(#62666d, #a6abb2);
+  /* Under a logo, in dark too: logos are drawn for white. */
+  --logo: #fff;
+  --logo-line: #0000001f;
   /* One accent, Wall Street Prep's blue: the main action, focus, and what is chosen. */
   --brand: light-dark(#00699d, #56c3e8);
   --brand-soft: light-dark(#e6f3fa, #14323f);
@@ -681,6 +684,9 @@ label.btn:has(:focus-visible) {
 }
 img.mono {
   object-fit: contain;
+  background: var(--logo);
+  outline: 1px solid var(--logo-line);
+  outline-offset: -1px;
 }
 .when {
   font-variant-numeric: tabular-nums;
@@ -2825,6 +2831,15 @@ td:hover .incell,
 .mini-table tbody tr:first-child td {
   border-top: 1px solid var(--line);
 }
+.marked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mini-table td a.marked {
+  display: flex;
+  align-items: flex-start;
+}
 .mini-table td b {
   font-weight: 500;
   color: var(--strong);
@@ -3304,7 +3319,7 @@ dialog.find {
   gap: 4px 12px;
   width: 100%;
 }
-.decide h3 small {
+.decide h3 small:not(.marked) {
   display: block;
 }
 .decide .ask {
@@ -3818,6 +3833,7 @@ dialog.find {
       [data-l='Opened last year'],
       [data-l='Test'],
       [data-l='Visa'],
+      [data-l='Minimum GPA'],
       [data-l='Class year'],
       [data-l='What to send'],
       [data-l='Page last read']
