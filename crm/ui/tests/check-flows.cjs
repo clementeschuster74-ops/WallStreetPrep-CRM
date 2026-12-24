@@ -57,6 +57,32 @@ describe('flows', { concurrency: 4 }, () => {
     await p.fill('#addbox', text)
   }
 
+  flow(
+    'tracker on a phone: nothing in a card is drawn over the rest',
+    'home',
+    async (p) => {
+      await p.evaluate(() => App.openList('program', { look: 'tracker' }))
+      await p.waitForSelector('.tracker .refchip')
+      const over = await p.locator('.tracker tbody tr:not(.grouphead, .more)').evaluateAll((rows) =>
+        rows.flatMap((r) => {
+          const l = [...r.querySelectorAll('td > *')]
+            .map((x) => [x, x.getBoundingClientRect()])
+            .filter(([, b]) => b.width)
+          return l.flatMap(([x, a], i) =>
+            l
+              .slice(i + 1)
+              .filter(
+                ([, b]) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+              )
+              .map(([y]) => `${x.innerText} / ${y.innerText}`),
+          )
+        }),
+      )
+      A.deepEqual(over, [])
+    },
+    { w: 390, h: 844 },
+  )
+
   flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
     await p.evaluate(() => App.openList('program', { look: 'tracker' }))
     const d = await data(),
