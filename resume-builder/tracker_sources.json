@@ -1,0 +1,1152 @@
+[
+  {
+    "id": "goldman-sachs-campus",
+    "firm": "Goldman Sachs",
+    "careers": "https://www.goldmansachs.com/careers/students",
+    "provider": "goldman",
+    "audience": "campus",
+    "experiences": ["CAMPUS"],
+    "scope": "ib",
+    "drop": "quantitative|strat|analytics|FICC|trading"
+  },
+  {
+    "id": "morgan-stanley-programs",
+    "firm": "Morgan Stanley",
+    "careers": "https://www.morganstanley.com/careers/career-opportunities-search?opportunity=sg",
+    "provider": "morganstanley",
+    "audience": "campus",
+    "scope": "ib"
+  },
+  {
+    "id": "morgan-stanley-events",
+    "firm": "Morgan Stanley",
+    "careers": "https://www.morganstanley.com/careers/career-opportunities-search?opportunity=sg",
+    "provider": "morganstanley",
+    "audience": "campus",
+    "kind": "events",
+    "scope": "early"
+  },
+  {
+    "id": "morgan-stanley-experienced",
+    "firm": "Morgan Stanley",
+    "careers": "https://www.morganstanley.com/careers/career-opportunities-search?opportunity=sg",
+    "provider": "eightfold",
+    "audience": "experienced",
+    "host": "morganstanley.eightfold.ai",
+    "domain": "morganstanley.com",
+    "api": "pcsx",
+    "params": {
+      "filter_businessarea": "investment banking",
+      "filter_country": "United States of America"
+    }
+  },
+  {
+    "id": "jp-morgan-seasonal",
+    "firm": "J.P. Morgan",
+    "careers": "https://www.jpmorganchase.com/careers/explore-opportunities/students-and-graduates",
+    "provider": "oracle",
+    "audience": "campus",
+    "host": "jpmc.fa.oraclecloud.com",
+    "site": "CX_1001",
+    "facets": "selectedLocationsFacet=300000000289738,selectedCategoriesFacet=300000086144116",
+    "scope": "ib",
+    "drop": "payments|risk|innovation|data|quantitative|research|technology|asset management"
+  },
+  {
+    "id": "jp-morgan-analysts",
+    "firm": "J.P. Morgan",
+    "careers": "https://www.jpmorganchase.com/careers/explore-opportunities/students-and-graduates",
+    "provider": "oracle",
+    "audience": "campus",
+    "host": "jpmc.fa.oraclecloud.com",
+    "site": "CX_1001",
+    "search": ["2027"],
+    "facets": "selectedLocationsFacet=300000000289738,selectedCategoriesFacet=300000086153065",
+    "scope": "ib",
+    "drop": "payments|risk|innovation|data|quantitative|research|technology|asset management"
+  },
+  {
+    "id": "bank-of-america-campus",
+    "firm": "Bank of America",
+    "careers": "https://careers.bankofamerica.com/en-us/students/job-search",
+    "provider": "bankofamerica",
+    "audience": "campus",
+    "scope": "ib"
+  },
+  {
+    "id": "citi-students",
+    "firm": "Citi",
+    "careers": "https://jobs.citi.com/",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "citi.wd5.myworkdayjobs.com",
+    "tenant": "citi",
+    "site": "2",
+    "facets": { "Country_and_Jurisdiction": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "search": ["2027", "2028"],
+    "scope": "ib"
+  },
+  {
+    "id": "citi-students-eightfold",
+    "firm": "Citi",
+    "careers": "https://jobs.citi.com/",
+    "provider": "eightfold",
+    "audience": "all",
+    "host": "citi.eightfold.ai",
+    "domain": "citi.com",
+    "api": "pcsx",
+    "search": ["2027", "2028"],
+    "params": { "location": "United States" },
+    "scope": "ib",
+    "mirror": "citi-students"
+  },
+  {
+    "id": "barclays-early-careers",
+    "firm": "Barclays",
+    "careers": "https://search.jobs.barclays/",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "barclays.wd3.myworkdayjobs.com",
+    "tenant": "barclays",
+    "site": "External_Career_Site_Barclays",
+    "facets": {
+      "jobFamilyGroup": ["1ab48a98eb7c1001e8e0c2947eeb0000"],
+      "locations": [
+        "112c054282011001637790a7a5310000",
+        "51bc94af1f6f1001b79f105ba9360000",
+        "d2c0c09f9d161001b7a6d389a3af0000",
+        "09eec88a8d151001b79dff127e170000",
+        "1ab48a98eb7c10016340c1c9feed0000",
+        "112c0542820110016377311348c60000",
+        "1ab48a98eb7c100163410baf3ab70000",
+        "1ab48a98eb7c10016340ac23e4860000",
+        "112c05428201100163762d1061590000",
+        "1ab48a98eb7c10016346632ee73f0000",
+        "1ab48a98eb7c100163480846fb7d0000",
+        "1ab48a98eb7c10016347b3831b670000",
+        "1ab48a98eb7c10016346dc6df43a0000"
+      ]
+    },
+    "scope": "ib"
+  },
+  {
+    "id": "barclays-investment-banking",
+    "firm": "Barclays",
+    "careers": "https://search.jobs.barclays/",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "barclays.wd3.myworkdayjobs.com",
+    "tenant": "barclays",
+    "site": "External_Career_Site_Barclays",
+    "facets": {
+      "jobFamilyGroup": ["112c054282011001e915f210568e0000"],
+      "locations": [
+        "112c054282011001637790a7a5310000",
+        "51bc94af1f6f1001b79f105ba9360000",
+        "d2c0c09f9d161001b7a6d389a3af0000",
+        "09eec88a8d151001b79dff127e170000",
+        "1ab48a98eb7c10016340c1c9feed0000",
+        "112c0542820110016377311348c60000",
+        "1ab48a98eb7c100163410baf3ab70000",
+        "1ab48a98eb7c10016340ac23e4860000",
+        "112c05428201100163762d1061590000",
+        "1ab48a98eb7c10016346632ee73f0000",
+        "1ab48a98eb7c100163480846fb7d0000",
+        "1ab48a98eb7c10016347b3831b670000",
+        "1ab48a98eb7c10016346dc6df43a0000"
+      ]
+    }
+  },
+  {
+    "id": "barclays-early-careers-radancy",
+    "firm": "Barclays",
+    "careers": "https://search.jobs.barclays/",
+    "provider": "radancy",
+    "audience": "all",
+    "host": "search.jobs.barclays",
+    "results": "/search-jobs/results",
+    "search": ["2027 program", "internship programme", "graduate programme"],
+    "scope": "ib",
+    "cities": [
+      "new-york",
+      "chicago",
+      "houston",
+      "san-francisco",
+      "whippany",
+      "wilmington",
+      "henderson"
+    ],
+    "mirror": "barclays-early-careers",
+    "query": "ActiveFacetID=0&CurrentPage={page}&RecordsPerPage=50&Keywords={kw}&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=1&SearchType=5"
+  },
+  {
+    "id": "deutsche-bank-graduates",
+    "firm": "Deutsche Bank",
+    "careers": "https://careers.db.com/students-graduates",
+    "provider": "deutschebank",
+    "audience": "campus",
+    "scope": "ib"
+  },
+  {
+    "id": "evercore-students",
+    "firm": "Evercore",
+    "careers": "https://www.evercore.com/careers/students-graduates/",
+    "provider": "oleeo",
+    "audience": "campus",
+    "feed": "https://evercore.tal.net/vx/mobile-0/appcentre-1/brand-6/candidate/jobboard/vacancy/2/feed"
+  },
+  {
+    "id": "evercore-events",
+    "firm": "Evercore",
+    "careers": "https://www.evercore.com/careers/students-graduates/",
+    "provider": "oleeo",
+    "audience": "campus",
+    "feed": "https://evercore.tal.net/vx/mobile-0/appcentre-1/brand-4/candidate/jobboard/vacancy/1/feed",
+    "scope": "early"
+  },
+  {
+    "id": "evercore-experienced",
+    "firm": "Evercore",
+    "careers": "https://www.evercore.com/careers/students-graduates/",
+    "provider": "oleeo",
+    "audience": "experienced",
+    "feed": "https://evercore.tal.net/vx/mobile-0/appcentre-1/brand-5/candidate/jobboard/vacancy/3/feed"
+  },
+  {
+    "id": "pjt-partners-students",
+    "firm": "PJT Partners",
+    "careers": "https://www.pjtpartners.com/careers/students",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "pjtpartners.wd1.myworkdayjobs.com",
+    "tenant": "pjtpartners",
+    "site": "Students"
+  },
+  {
+    "id": "pjt-partners-events",
+    "firm": "PJT Partners",
+    "careers": "https://www.pjtpartners.com/careers/students",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "pjtpartners.wd1.myworkdayjobs.com",
+    "tenant": "pjtpartners",
+    "site": "Studentevents",
+    "scope": "early"
+  },
+  {
+    "id": "pjt-partners-experienced",
+    "firm": "PJT Partners",
+    "careers": "https://www.pjtpartners.com/careers/students",
+    "provider": "workday",
+    "audience": "all",
+    "host": "pjtpartners.wd1.myworkdayjobs.com",
+    "tenant": "pjtpartners",
+    "site": "Careers"
+  },
+  {
+    "id": "lazard-students",
+    "firm": "Lazard",
+    "careers": "https://www.lazard.com/careers/jobs/",
+    "provider": "oracle",
+    "audience": "campus",
+    "host": "icbpjb.fa.ocs.oraclecloud.com",
+    "site": "CX_2",
+    "path": "LazardStudentCareers",
+    "drop": "asset management|fixed income|portfolio|stage\\b"
+  },
+  {
+    "id": "lazard-professionals",
+    "firm": "Lazard",
+    "careers": "https://www.lazard.com/careers/jobs/",
+    "provider": "oracle",
+    "audience": "experienced",
+    "host": "icbpjb.fa.ocs.oraclecloud.com",
+    "site": "CX_1",
+    "path": "LazardProfessionalCareers"
+  },
+  {
+    "id": "moelis-and-company-experienced",
+    "firm": "Moelis & Company",
+    "careers": "https://www.moelis.com/careers/explore-opportunities/",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "moelis.wd1.myworkdayjobs.com",
+    "tenant": "moelis",
+    "site": "Experienced-Hires"
+  },
+  {
+    "id": "moelis-and-company-students",
+    "firm": "Moelis & Company",
+    "careers": "https://www.moelis.com/careers/explore-opportunities/",
+    "provider": "oleeo",
+    "audience": "campus",
+    "feed": "https://moelis-careers.tal.net/vx/mobile-0/appcentre-1/brand-4/candidate/jobboard/vacancy/2/feed"
+  },
+  {
+    "id": "perella-weinberg-partners-experienced",
+    "firm": "Perella Weinberg Partners",
+    "careers": "https://pwpartners.com/careers/intern-graduate-recruitment/",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "pwp.wd1.myworkdayjobs.com",
+    "tenant": "pwp",
+    "site": "PWP_Experienced_Opportunities"
+  },
+  {
+    "id": "perella-weinberg-partners-experienced-mirror",
+    "firm": "Perella Weinberg Partners",
+    "careers": "https://pwpartners.com/careers/intern-graduate-recruitment/",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "wd1.myworkdaysite.com",
+    "tenant": "pwp",
+    "site": "PWP_Experienced_Opportunities",
+    "mirror": "perella-weinberg-partners-experienced"
+  },
+  {
+    "id": "perella-weinberg-partners-students",
+    "firm": "Perella Weinberg Partners",
+    "careers": "https://pwpartners.com/careers/intern-graduate-recruitment/",
+    "provider": "oleeo",
+    "audience": "campus",
+    "feed": "https://pwpcareers.tal.net/vx/mobile-0/appcentre-1/brand-4/candidate/jobboard/vacancy/2/feed"
+  },
+  {
+    "id": "liontree-jobs",
+    "firm": "LionTree",
+    "careers": "https://job-boards.greenhouse.io/liontree",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "liontree"
+  },
+  {
+    "id": "liontree-jobs-departments",
+    "firm": "LionTree",
+    "careers": "https://job-boards.greenhouse.io/liontree",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "liontree",
+    "view": "departments",
+    "mirror": "liontree-jobs"
+  },
+  {
+    "id": "raine-group-jobs",
+    "firm": "Raine Group",
+    "careers": "https://jobs.lever.co/raine/",
+    "provider": "lever",
+    "audience": "all",
+    "board": "raine"
+  },
+  {
+    "id": "jefferies-experienced",
+    "firm": "Jefferies",
+    "careers": "https://www.jefferies.com/careers/students-and-graduates/",
+    "provider": "oracle",
+    "audience": "experienced",
+    "host": "hdid.fa.us2.oraclecloud.com",
+    "site": "CX_1",
+    "facets": "selectedLocationsFacet=300000000361862,selectedCategoriesFacet=300000009105557"
+  },
+  {
+    "id": "rothschild-and-co-lateral",
+    "firm": "Rothschild & Co",
+    "careers": "https://www.rothschildandco.com/en-us/careers/",
+    "provider": "workday",
+    "audience": "all",
+    "host": "rothschildandco.wd3.myworkdayjobs.com",
+    "tenant": "rothschildandco",
+    "site": "Rothschildandco_Lateral",
+    "facets": { "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"] }
+  },
+  {
+    "id": "rothschild-and-co-interns",
+    "firm": "Rothschild & Co",
+    "careers": "https://www.rothschildandco.com/en-us/careers/",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "rothschildandco.wd3.myworkdayjobs.com",
+    "tenant": "rothschildandco",
+    "site": "Rothschildandco_Interns"
+  },
+  {
+    "id": "houlihan-lokey-campus",
+    "firm": "Houlihan Lokey",
+    "careers": "https://hl.com/careers/",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "hl.wd1.myworkdayjobs.com",
+    "tenant": "hl",
+    "site": "Campus"
+  },
+  {
+    "id": "houlihan-lokey-lateral",
+    "firm": "Houlihan Lokey",
+    "careers": "https://hl.com/careers/",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "hl.wd1.myworkdayjobs.com",
+    "tenant": "hl",
+    "site": "Lateral"
+  },
+  {
+    "id": "wells-fargo-early-careers",
+    "firm": "Wells Fargo",
+    "careers": "https://www.wellsfargojobs.com/en/early-careers/",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "wd1.myworkdaysite.com",
+    "tenant": "wf",
+    "site": "WellsFargoJobs",
+    "facets": {
+      "jobFamily": ["a474682131921001babf17eb9f800000"],
+      "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"]
+    },
+    "scope": "ib"
+  },
+  {
+    "id": "rbc-capital-markets-early-talent",
+    "firm": "RBC Capital Markets",
+    "careers": "https://jobs.rbc.com/ca/en/students-graduates",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "rbc.wd3.myworkdayjobs.com",
+    "tenant": "rbc",
+    "site": "RBCEARLYTALENT1",
+    "facets": { "Country": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "scope": "ib"
+  },
+  {
+    "id": "rbc-capital-markets-careers",
+    "firm": "RBC Capital Markets",
+    "careers": "https://jobs.rbc.com/ca/en/students-graduates",
+    "provider": "workday",
+    "audience": "all",
+    "host": "rbc.wd3.myworkdayjobs.com",
+    "tenant": "rbc",
+    "site": "RBCGLOBAL1",
+    "facets": { "Country": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "search": "investment banking",
+    "scope": "ib"
+  },
+  {
+    "id": "guggenheim-securities-campus",
+    "firm": "Guggenheim Securities",
+    "careers": "https://www.guggenheimsecurities.com/careers",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "guggenheim.wd1.myworkdayjobs.com",
+    "tenant": "guggenheim",
+    "site": "Guggenheim_Careers_Campus",
+    "facets": { "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"] }
+  },
+  {
+    "id": "guggenheim-securities-undergraduate",
+    "firm": "Guggenheim Securities",
+    "careers": "https://www.guggenheimsecurities.com/careers",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "guggenheim.wd1.myworkdayjobs.com",
+    "tenant": "guggenheim",
+    "site": "Guggenheim_Undergraduate_Programs"
+  },
+  {
+    "id": "guggenheim-securities-experienced",
+    "firm": "Guggenheim Securities",
+    "careers": "https://www.guggenheimsecurities.com/careers",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "guggenheim.wd1.myworkdayjobs.com",
+    "tenant": "guggenheim",
+    "site": "Guggenheim_Careers",
+    "facets": { "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "search": "analyst"
+  },
+  {
+    "id": "william-blair-jobs",
+    "firm": "William Blair",
+    "careers": "https://www.williamblair.com/Careers",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "williamblair",
+    "scope": "ib",
+    "drop": "technology|WiT"
+  },
+  {
+    "id": "harris-williams-careers",
+    "firm": "Harris Williams",
+    "careers": "https://www.harriswilliams.com/careers",
+    "provider": "workday",
+    "audience": "all",
+    "host": "pnc.wd5.myworkdayjobs.com",
+    "tenant": "pnc",
+    "site": "HarrisWilliams"
+  },
+  {
+    "id": "ardea-partners-jobs",
+    "firm": "Ardea Partners",
+    "careers": "https://www.ardeapartners.com/careers",
+    "provider": "ashby",
+    "audience": "all",
+    "board": "ardea-partners"
+  },
+  {
+    "id": "ardea-partners-jobs-graphql",
+    "firm": "Ardea Partners",
+    "careers": "https://www.ardeapartners.com/careers",
+    "provider": "ashby",
+    "audience": "all",
+    "board": "ardea-partners",
+    "view": "graphql",
+    "mirror": "ardea-partners-jobs"
+  },
+  {
+    "id": "solomon-partners-students",
+    "firm": "Solomon Partners",
+    "careers": "https://solomonpartners.com/careers/",
+    "provider": "greenhouse",
+    "audience": "campus",
+    "board": "solomonpartnersstudentsgraduates"
+  },
+  {
+    "id": "solomon-partners-professionals",
+    "firm": "Solomon Partners",
+    "careers": "https://solomonpartners.com/careers/",
+    "provider": "greenhouse",
+    "audience": "experienced",
+    "board": "solomonpartnersprofessionals"
+  },
+  {
+    "id": "lincoln-international-jobs",
+    "firm": "Lincoln International",
+    "careers": "https://www.lincolninternational.com/careers-and-culture/careers/campus-early-careers/",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "lincolninternational"
+  },
+  {
+    "id": "lincoln-international-jobs-departments",
+    "firm": "Lincoln International",
+    "careers": "https://www.lincolninternational.com/careers-and-culture/careers/campus-early-careers/",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "lincolninternational",
+    "view": "departments",
+    "mirror": "lincoln-international-jobs"
+  },
+  {
+    "id": "baird-careers",
+    "firm": "Baird",
+    "careers": "https://www.bairdcareers.com/",
+    "provider": "workday",
+    "audience": "all",
+    "host": "baird.wd1.myworkdayjobs.com",
+    "tenant": "baird",
+    "site": "careers",
+    "scope": "ib"
+  },
+  {
+    "id": "baird-careers-mirror",
+    "firm": "Baird",
+    "careers": "https://www.bairdcareers.com/",
+    "provider": "workday",
+    "audience": "all",
+    "host": "wd1.myworkdaysite.com",
+    "tenant": "baird",
+    "site": "Careers",
+    "scope": "ib",
+    "mirror": "baird-careers"
+  },
+  {
+    "id": "piper-sandler-careers",
+    "firm": "Piper Sandler",
+    "careers": "https://www.pipersandler.com/careers/students",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "pipersandler.wd501.myworkdayjobs.com",
+    "tenant": "pipersandler",
+    "site": "Piper_Sandler_Careers",
+    "scope": "ib"
+  },
+  {
+    "id": "ft-partners-jobs",
+    "firm": "FT Partners",
+    "careers": "https://ftpartners.com/careers",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "financialtechnologypartners"
+  },
+  {
+    "id": "ft-partners-jobs-departments",
+    "firm": "FT Partners",
+    "careers": "https://ftpartners.com/careers",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "financialtechnologypartners",
+    "view": "departments",
+    "mirror": "ft-partners-jobs"
+  },
+  {
+    "id": "ducera-partners-campus",
+    "firm": "Ducera Partners",
+    "careers": "https://ducerapartners.com/careers/",
+    "provider": "greenhouse",
+    "audience": "campus",
+    "board": "ducerapartnerscampus"
+  },
+  {
+    "id": "ducera-partners-experienced",
+    "firm": "Ducera Partners",
+    "careers": "https://ducerapartners.com/careers/",
+    "provider": "greenhouse",
+    "audience": "experienced",
+    "board": "ducerapartners"
+  },
+  {
+    "id": "leerink-partners-careers",
+    "firm": "Leerink Partners",
+    "careers": "https://leerink.com/careers/",
+    "provider": "workday",
+    "audience": "all",
+    "host": "leerink.wd5.myworkdayjobs.com",
+    "tenant": "leerink",
+    "site": "leerinkpartners"
+  },
+  {
+    "id": "mizuho-americas",
+    "firm": "Mizuho",
+    "careers": "https://www.mizuhogroup.com/americas/careers/campus-recruiting",
+    "provider": "workday",
+    "audience": "all",
+    "host": "mizuho.wd1.myworkdayjobs.com",
+    "tenant": "mizuho",
+    "site": "mizuhoamericas",
+    "scope": "ib"
+  },
+  {
+    "id": "bmo-capital-markets-capital-markets",
+    "firm": "BMO Capital Markets",
+    "careers": "https://jobs.bmo.com/us/en",
+    "provider": "workday",
+    "audience": "all",
+    "host": "bmo.wd3.myworkdayjobs.com",
+    "tenant": "bmo",
+    "site": "External",
+    "facets": {
+      "Country": ["bc33aa3152ec42d4995f4791a106ed09"],
+      "jobFamilyGroup": ["c3170091f3cd0175d9fe606ad000bc20"]
+    },
+    "scope": "ib"
+  },
+  {
+    "id": "bmo-capital-markets-capital-markets-phenom",
+    "firm": "BMO Capital Markets",
+    "careers": "https://jobs.bmo.com/us/en",
+    "provider": "phenom",
+    "audience": "all",
+    "host": "jobs.bmo.com",
+    "lang": "en_us",
+    "country": "us",
+    "page": "us/en",
+    "facets": { "category": ["Capital Market Sales & Service"] },
+    "scope": "ib",
+    "mirror": "bmo-capital-markets-capital-markets"
+  },
+  {
+    "id": "mufg-early-careers",
+    "firm": "MUFG",
+    "careers": "https://careers.mufgamericas.com/",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "mufgub.wd3.myworkdayjobs.com",
+    "tenant": "mufgub",
+    "site": "MUFG-EarlyCareers",
+    "facets": { "Country": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "scope": "ib"
+  },
+  {
+    "id": "mufg-experienced",
+    "firm": "MUFG",
+    "careers": "https://careers.mufgamericas.com/",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "mufgub.wd3.myworkdayjobs.com",
+    "tenant": "mufgub",
+    "site": "MUFG-Careers",
+    "facets": { "Country": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "scope": "ib"
+  },
+  {
+    "id": "keybanc-capital-markets-interns",
+    "firm": "KeyBanc Capital Markets",
+    "careers": "https://keybank.wd5.myworkdayjobs.com/External_Career_Site",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "keybank.wd5.myworkdayjobs.com",
+    "tenant": "keybank",
+    "site": "External_Career_Site",
+    "facets": { "jobFamilyGroup": ["8a3a66d0b19f1001995eed4900ec0000"] },
+    "scope": "ib",
+    "keep": "investment bank|capital markets|M&A|institutional|KBCM|KeyBanc|real estate capital|ICG|leveraged|sponsor|debt|equity"
+  },
+  {
+    "id": "raymond-james-early-careers",
+    "firm": "Raymond James",
+    "careers": "https://www.raymondjames.com/careers",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "raymondjames.wd1.myworkdayjobs.com",
+    "tenant": "raymondjames",
+    "site": "RaymondJamesEarlyCareers",
+    "facets": { "Country": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "scope": "ib"
+  },
+  {
+    "id": "raymond-james-experienced",
+    "firm": "Raymond James",
+    "careers": "https://www.raymondjames.com/careers",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "raymondjames.wd1.myworkdayjobs.com",
+    "tenant": "raymondjames",
+    "site": "RaymondJamesCareers",
+    "facets": { "jobFamilyGroup": ["09bf253903871000cae2c329479b0000"] }
+  },
+  {
+    "id": "cantor-fitzgerald-jobs",
+    "firm": "Cantor Fitzgerald",
+    "careers": "https://www.cantor.com/careers/",
+    "provider": "oracle",
+    "audience": "all",
+    "host": "hdow.fa.us6.oraclecloud.com",
+    "site": "CX_1003",
+    "facets": "selectedLocationsFacet=300000000229164",
+    "scope": "ib"
+  },
+  {
+    "id": "macquarie-campus",
+    "firm": "Macquarie",
+    "careers": "https://www.macquarie.com/us/en/careers/graduates-and-interns.html",
+    "provider": "rss",
+    "audience": "campus",
+    "feed": "https://recruitment.macquarie.com/en_US/careers/SearchJobs/feed/?10671=%5B871428%5D&10671_format=21337&7959=%5B421070%2C421069%5D&7959_format=14495&listFilterMode=1",
+    "scope": "ib",
+    "cap": 20
+  },
+  {
+    "id": "td-securities-campus",
+    "firm": "TD Securities",
+    "careers": "https://www.tdsecurities.com/ca/en/careers",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "td.wd3.myworkdayjobs.com",
+    "tenant": "td",
+    "site": "TD_Bank_Careers",
+    "facets": {
+      "jobFamily": ["de769652963501ab29a8b80c0704c3aa"],
+      "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"]
+    },
+    "scope": "ib"
+  },
+  {
+    "id": "td-securities-lateral",
+    "firm": "TD Securities",
+    "careers": "https://www.tdsecurities.com/ca/en/careers",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "td.wd3.myworkdayjobs.com",
+    "tenant": "td",
+    "site": "TD_Bank_Careers",
+    "facets": {
+      "jobFamilyGroup": ["de769652963501d54ac13db5070407ac"],
+      "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"]
+    }
+  },
+  {
+    "id": "eastdil-secured-careers",
+    "firm": "Eastdil Secured",
+    "careers": "https://www.eastdilsecured.com/careers/",
+    "provider": "bamboohr",
+    "audience": "all",
+    "host": "eastdilsecured.bamboohr.com"
+  },
+  {
+    "id": "stephens-jobs",
+    "firm": "Stephens",
+    "careers": "https://www.stephens.com/careers/students-and-graduates",
+    "provider": "ukg",
+    "audience": "all",
+    "host": "recruiting2.ultipro.com",
+    "tenant": "STE1004",
+    "board": "fbeef081-b55b-0ae3-a2ac-7b4fb3db6826"
+  },
+  {
+    "id": "oppenheimer-and-co-jobs",
+    "firm": "Oppenheimer & Co.",
+    "careers": "https://oppenheimer.com/careers/students-graduates",
+    "provider": "clearcompany",
+    "audience": "all",
+    "site": "55552453-5136-4ac7-ae4a-3c45549fefa3",
+    "hosts": ["opco.clearcompany.com"]
+  },
+  {
+    "id": "canaccord-genuity-us",
+    "firm": "Canaccord Genuity",
+    "careers": "https://www.canaccordgenuity.com/global-careers/us-opportunities/",
+    "provider": "adp",
+    "audience": "all",
+    "cid": "cf46812f-b021-426f-844b-c83523c426e6"
+  },
+  {
+    "id": "cibc-capital-markets-students",
+    "firm": "CIBC Capital Markets",
+    "careers": "https://cibc.wd3.myworkdayjobs.com/search",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "cibc.wd3.myworkdayjobs.com",
+    "tenant": "cibc",
+    "site": "search",
+    "facets": {
+      "Country": ["bc33aa3152ec42d4995f4791a106ed09"],
+      "jobFamilyGroup": ["4bbe6c74e8a7013edb3931a881012710"]
+    },
+    "scope": "ib"
+  },
+  {
+    "id": "hsbc-investment-banking",
+    "firm": "HSBC",
+    "careers": "https://www.hsbc.com/careers/students-and-graduates",
+    "provider": "eightfold",
+    "audience": "all",
+    "host": "hsbc.eightfold.ai",
+    "domain": "hsbc.com",
+    "params": {
+      "department": "Investment Banking, Markets, and Research",
+      "location": "United States"
+    },
+    "hosts": ["portal.careers.hsbc.com"],
+    "scope": "ib"
+  },
+  {
+    "id": "hsbc-investment-banking-portal",
+    "firm": "HSBC",
+    "careers": "https://www.hsbc.com/careers/students-and-graduates",
+    "provider": "eightfold",
+    "audience": "all",
+    "host": "portal.careers.hsbc.com",
+    "domain": "hsbc.com",
+    "params": {
+      "department": "Investment Banking, Markets, and Research",
+      "location": "United States"
+    },
+    "scope": "ib",
+    "mirror": "hsbc-investment-banking"
+  },
+  {
+    "id": "credit-agricole-cib-internships",
+    "firm": "Crédit Agricole CIB",
+    "careers": "https://www.ca-cib.com/en/careers/students-and-young-graduates",
+    "provider": "rss",
+    "audience": "campus",
+    "feed": "https://jobs.ca-cib.com/handlers/offerRss.ashx?LCID=2057&Rss_JobCountry=76&Rss_Contract=579",
+    "strip": "^\\d{4}-\\d+ - ",
+    "location": "category",
+    "cap": 20
+  },
+  {
+    "id": "credit-agricole-cib-fixed-term",
+    "firm": "Crédit Agricole CIB",
+    "careers": "https://www.ca-cib.com/en/careers/students-and-young-graduates",
+    "provider": "rss",
+    "audience": "campus",
+    "feed": "https://jobs.ca-cib.com/handlers/offerRss.ashx?LCID=2057&Rss_JobCountry=76&Rss_Contract=578",
+    "strip": "^\\d{4}-\\d+ - ",
+    "location": "category",
+    "cap": 20
+  },
+  {
+    "id": "natixis-us",
+    "firm": "Natixis",
+    "careers": "https://americas.cib.natixis.com/career",
+    "provider": "natixis",
+    "audience": "all",
+    "host": "recrutement.natixis.com",
+    "place": "united-states-en-en",
+    "scope": "ib"
+  },
+  {
+    "id": "santander-careers",
+    "firm": "Santander",
+    "careers": "https://www.santander.com/en/careers/where-you-want-to-create-an-impact/santander-future-talent/us-corporate--investment-banking-summer-analyst-program",
+    "provider": "workday",
+    "audience": "all",
+    "host": "santander.wd3.myworkdayjobs.com",
+    "tenant": "santander",
+    "site": "SantanderCareers",
+    "facets": { "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"] },
+    "search": "investment banking",
+    "scope": "ib"
+  },
+  {
+    "id": "ing-us",
+    "firm": "ING",
+    "careers": "https://careers.ing.com/en",
+    "provider": "radancy",
+    "audience": "all",
+    "host": "careers.ing.com",
+    "results": "/en/search-jobs/results",
+    "scope": "ib",
+    "query": "ActiveFacetID=6252001&CurrentPage={page}&RecordsPerPage=30&Keywords={kw}&Location=&Distance=50&RadiusUnitType=0&ShowRadius=False&IsPagination=False&FacetTerm=&FacetType=0&FacetFilters%5B0%5D.ID=6252001&FacetFilters%5B0%5D.FacetType=2&FacetFilters%5B0%5D.Display=United+States&FacetFilters%5B0%5D.IsApplied=true&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=1&SearchType=5&ResultsType=0"
+  },
+  {
+    "id": "stout-students",
+    "firm": "Stout",
+    "careers": "https://www.stout.com/en/careers",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "stout.wd5.myworkdayjobs.com",
+    "tenant": "stout",
+    "site": "Stout-Student-Careers",
+    "scope": "ib"
+  },
+  {
+    "id": "stout-investment-banking",
+    "firm": "Stout",
+    "careers": "https://www.stout.com/en/careers",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "stout.wd5.myworkdayjobs.com",
+    "tenant": "stout",
+    "site": "Stout-Careers",
+    "facets": { "jobFamilyGroup": ["3e75d2ff729a01843cd78e9ca8090a15"] }
+  },
+  {
+    "id": "truist-securities-wholesale",
+    "firm": "Truist Securities",
+    "careers": "https://careers.truist.com/us/en",
+    "provider": "workday",
+    "audience": "all",
+    "host": "truist.wd1.myworkdayjobs.com",
+    "tenant": "truist",
+    "site": "Careers",
+    "facets": { "Job_Area": ["79e521f9f723100102e8a7e145c30000"] },
+    "scope": "ib"
+  },
+  {
+    "id": "truist-securities-wholesale-phenom",
+    "firm": "Truist Securities",
+    "careers": "https://careers.truist.com/us/en",
+    "provider": "phenom",
+    "audience": "all",
+    "host": "careers.truist.com",
+    "lang": "en_us",
+    "country": "us",
+    "page": "us/en",
+    "facets": { "category": ["Corporate and Institutional Banking"] },
+    "scope": "ib",
+    "mirror": "truist-securities-wholesale"
+  },
+  {
+    "id": "pnc-capital-markets-trainee",
+    "firm": "PNC Capital Markets",
+    "careers": "https://careers.pnc.com/global/en",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "pnc.wd5.myworkdayjobs.com",
+    "tenant": "pnc",
+    "site": "External",
+    "facets": { "jobFamilyGroup": ["36fb3379099801e9ad119dd053078e01"] },
+    "scope": "ib",
+    "drop": "technology|retail"
+  },
+  {
+    "id": "pnc-capital-markets-students-phenom",
+    "firm": "PNC Capital Markets",
+    "careers": "https://careers.pnc.com/global/en",
+    "provider": "phenom",
+    "audience": "campus",
+    "host": "careers.pnc.com",
+    "lang": "en_global",
+    "country": "global",
+    "page": "global/en",
+    "facets": { "category": ["Students & Graduates"] },
+    "scope": "ib",
+    "drop": "technology|retail",
+    "mirror": "pnc-capital-markets-trainee"
+  },
+  {
+    "id": "citizens-jobs",
+    "firm": "Citizens",
+    "careers": "https://jobs.citizensbank.com",
+    "provider": "oracle",
+    "audience": "all",
+    "host": "hcgn.fa.us2.oraclecloud.com",
+    "site": "CX_1",
+    "search": ["intern", "summer analyst", "2027", "2028", "insight", "sophomore"],
+    "scope": "ib"
+  },
+  {
+    "id": "citizens-jobs-radancy",
+    "firm": "Citizens",
+    "careers": "https://jobs.citizensbank.com",
+    "provider": "radancy",
+    "audience": "all",
+    "host": "jobs.citizensbank.com",
+    "results": "/search-jobs/results",
+    "search": ["intern", "summer analyst", "2027", "2028"],
+    "scope": "ib",
+    "mirror": "citizens-jobs",
+    "query": "ActiveFacetID=0&CurrentPage={page}&RecordsPerPage=50&Distance=50&RadiusUnitType=0&Keywords={kw}&ShowRadius=False&FacetTerm=&FacetType=0&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=1&SearchType=5&ResultsType=0"
+  },
+  {
+    "id": "fifth-third-securities-careers",
+    "firm": "Fifth Third Securities",
+    "careers": "https://www.53.com/careers",
+    "provider": "workday",
+    "audience": "all",
+    "host": "fifththird.wd5.myworkdayjobs.com",
+    "tenant": "fifththird",
+    "site": "53careers",
+    "search": ["2027", "2028", "summer analyst"],
+    "scope": "ib"
+  },
+  {
+    "id": "huntington-capital-markets-early-careers",
+    "firm": "Huntington Capital Markets",
+    "careers": "https://huntington-careers.com/early-careers",
+    "provider": "jtable",
+    "audience": "campus",
+    "host": "huntington-careers.com",
+    "family": "07eb4169-22df-4177-873f-9601605b917b",
+    "scope": "ib"
+  },
+  {
+    "id": "regions-securities-careers",
+    "firm": "Regions Securities",
+    "careers": "https://careers.regions.com/us/en",
+    "provider": "workday",
+    "audience": "all",
+    "host": "regions.wd5.myworkdayjobs.com",
+    "tenant": "regions",
+    "site": "Regions_Careers",
+    "search": ["intern", "summer analyst", "2027", "2028"],
+    "scope": "ib"
+  },
+  {
+    "id": "capital-one-intern",
+    "firm": "Capital One",
+    "careers": "https://www.capitalonecareers.com/",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "capitalone.wd12.myworkdayjobs.com",
+    "tenant": "capitalone",
+    "site": "Capital_One",
+    "facets": { "workerSubType": ["a12c70bf789e10572aab83c4780919ad"] },
+    "scope": "ib"
+  },
+  {
+    "id": "capital-one-tripletree",
+    "firm": "Capital One",
+    "careers": "https://www.capitalonecareers.com/",
+    "provider": "workday",
+    "audience": "all",
+    "host": "capitalone.wd12.myworkdayjobs.com",
+    "tenant": "capitalone",
+    "site": "Capital_One",
+    "search": "TripleTree",
+    "scope": "ib"
+  },
+  {
+    "id": "da-davidson-jobs",
+    "firm": "D.A. Davidson",
+    "careers": "https://www.dadavidson.com/What-We-Do/Investment-Banking/Our-Professionals/Career-Opportunities",
+    "provider": "lever",
+    "audience": "all",
+    "board": "dadavidson"
+  },
+  {
+    "id": "brown-gibbons-lang-and-company-jobs",
+    "firm": "Brown Gibbons Lang & Company",
+    "careers": "https://www.bglco.com/careers/students/",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "browngibbonslangcompany"
+  },
+  {
+    "id": "brown-gibbons-lang-and-company-jobs-departments",
+    "firm": "Brown Gibbons Lang & Company",
+    "careers": "https://www.bglco.com/careers/students/",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "browngibbonslangcompany",
+    "view": "departments",
+    "mirror": "brown-gibbons-lang-and-company-jobs"
+  },
+  {
+    "id": "b-riley-securities-jobs",
+    "firm": "B. Riley Securities",
+    "careers": "https://www.brileysecurities.com/careers",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "brileysecurities"
+  },
+  {
+    "id": "b-riley-securities-jobs-departments",
+    "firm": "B. Riley Securities",
+    "careers": "https://www.brileysecurities.com/careers",
+    "provider": "greenhouse",
+    "audience": "all",
+    "board": "brileysecurities",
+    "view": "departments",
+    "mirror": "b-riley-securities-jobs"
+  },
+  {
+    "id": "mesirow-jobs",
+    "firm": "Mesirow",
+    "careers": "https://www.mesirow.com/careers",
+    "provider": "ukg",
+    "audience": "all",
+    "host": "recruiting2.ultipro.com",
+    "tenant": "MES1003MFAC",
+    "board": "69451223-cdce-4faf-9407-23a2cd5ac83b"
+  },
+  {
+    "id": "texas-capital-campus",
+    "firm": "Texas Capital",
+    "careers": "https://texascapitalbank.com/who-we-are/careers",
+    "provider": "workday",
+    "audience": "campus",
+    "host": "texascapitalbank.wd12.myworkdayjobs.com",
+    "tenant": "texascapitalbank",
+    "site": "Careers",
+    "search": ["2027", "2028", "summer analyst"]
+  },
+  {
+    "id": "texas-capital-investment-bank",
+    "firm": "Texas Capital",
+    "careers": "https://texascapitalbank.com/who-we-are/careers",
+    "provider": "workday",
+    "audience": "experienced",
+    "host": "texascapitalbank.wd12.myworkdayjobs.com",
+    "tenant": "texascapitalbank",
+    "site": "Careers",
+    "facets": { "jobFamilyGroup": ["a2a9056096f710012c0d40de55650000"] }
+  },
+  {
+    "id": "ziegler-jobs",
+    "firm": "Ziegler",
+    "careers": "https://www.ziegler.com/who-we-are/careers/",
+    "provider": "adp",
+    "audience": "all",
+    "cid": "43c38b06-45d4-4a3e-b934-7559b88c2d3e"
+  },
+  {
+    "id": "wedbush-securities-jobs",
+    "firm": "Wedbush Securities",
+    "careers": "https://wedbush.atsondemand.com/",
+    "provider": "atsondemand",
+    "audience": "all",
+    "host": "wedbush.atsondemand.com",
+    "cid": "512079",
+    "scope": "ib"
+  }
+]
