@@ -292,7 +292,7 @@ def answer(store, given, emit):
     question, about = str(given.get('text') or '').strip(), given.get('about')
     if not question or len(question) > 20_000:
         raise Refused('Write a question, up to 20,000 characters.')
-    seen, kept = store.view(), load(store)
+    seen, kept = store.for_ask(), load(store)
     records = {r['id']: r for r in seen['records']}
     thread = next((t for t in kept['threads'] if t['id'] == given.get('thread')), None) or dict(id=new_id(), title=question if len(question) <= 60 else question[:57].rsplit(' ', 1)[0].rstrip(' ,.;:') + '…', at=now(), messages=[])
     mine = dict(who='you', at=now(), text=question, **({'about': about} if about in records else {}))
@@ -324,7 +324,8 @@ def answer(store, given, emit):
         with tempfile.TemporaryDirectory(prefix='crm-ask-') as tmp:
             folder = Path(tmp).resolve()
             (folder / 'records').mkdir()
-            asked = prompt(snapshot(folder / 'records', seen, kept), kept, thread, question, records.get(about))
+            files = snapshot(folder / 'records', seen, kept) + ('\n- Not here: records loaded from the original workbooks. They are kept from you, so when something is missing, say that it may be among those' if seen['held'] else '')
+            asked = prompt(files, kept, thread, question, records.get(about))
             final = codex(folder, asked, lambda s: give(step=s), lambda: emit({}), bool(store.who))
         try:
             got = json.loads(final)

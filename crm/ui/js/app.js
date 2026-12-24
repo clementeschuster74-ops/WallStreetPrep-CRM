@@ -18,12 +18,16 @@ const App = (() => {
   const may = what => !D.me || { save: ['owner', 'editor'], rule: ['owner'] }[what].includes(D.me.role);
 
   /* ---- Loading and saving ---- */
+  let mineTimer;
+  function keepMine() { store.set('stars', S.stars); store.set('views', S.saved); if (D.mine) { clearTimeout(mineTimer); mineTimer = setTimeout(() => Data.mine({ stars: S.stars, views: S.saved }).catch(e => toast(e.message)), 400) } }
   function take(data) {
     const before = D.loaded && new Set(D.activity.map(a => a.id));
     Object.assign(D, { records: data.records || [], queue: data.queue || [], activity: data.activity || [], drops: data.drops || [], sources: data.sources || [], openings: data.openings || [], logos: data.logos || null, checkedAt: data.checkedAt || '', version: data.version || '', me: data.me || null, readOnly: !!data.readOnly, loaded: true, trouble: '' });
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
     D.records = D.records.map(r => R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r);
     if (D.me) { S.me = D.me.by; Data.can.schema = may('rule') }
+    /* Stars and saved views follow the person to any computer. What this browser had goes along the first time. */
+    if (!before && data.mine) { D.mine = true; if (data.mine.stars.length || Object.keys(data.mine.views).length) { S.stars = data.mine.stars; S.saved = data.mine.views } else if (S.stars.length || Object.keys(S.saved).length) keepMine() }
     D.byId = new Map(D.records.map(r => [r.id, r]));
     return before ? D.activity.filter(a => !before.has(a.id)) : [];
   }
@@ -108,12 +112,14 @@ const App = (() => {
   /* The bar on top of every page: where you are on the left, what you can do on the right. The assistant is on all of them. */
   const askBtn = () => Data.can.ask && S.at.name !== 'ask' ? html`<button class="btn askbtn" data-do="chat" aria-pressed="${!!S.chat}" aria-label="Ask the assistant">${icon('ask')}<span class="word">Ask</span></button>` : '';
   const head = ({ mark: m, crumb, title, h1 = true, after = '', acts = '' }) => html`<header class="head">${m || ''}${crumb ? html`<a class="crumb" href="#${crumb[0]}">${crumb[1]}</a><span class="slash" aria-hidden="true">/</span>` : ''}${h1 ? html`<h1 tabindex="-1">${title}</h1>` : html`<span class="here">${title}</span>`}${after}<div class="acts">${acts}${askBtn()}</div></header>`;
+  /* Something not everyone may see says so wherever it is named. */
+  const limit = r => r.values['Who may see'] && r.values['Who may see'] !== 'Students' ? html` <span class="pill bad">${r.values['Who may see']}</span>` : '';
   const star = r => html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`;
   const under = r => [r.type === 'program' ? r.values.Firm : '', r.values.School && r.type !== 'school' ? r.values.School : '', r.type === 'program' ? r.values.Cycle : '', r.type === 'firm' ? r.values['Firm type'] : '', r.type === 'firm' ? r.values.HQ : '', r.type === 'school' ? r.values.City : '', r.type === 'question' || r.type === 'material' ? r.values.Topic : '', r.type === 'material' ? r.values.Kind : '', r.type === 'question' ? r.values.Firm : ''].filter(Boolean).join(', ');
   /* One line for one record, the same everywhere. */
   function row(r, { end, icon: withIcon = true } = {}) {
     const last = end !== undefined ? end : r.type === 'program' ? r.values.Deadline && r.values.Status === 'Opened' ? value('program', R.fieldOf('program', 'Deadline'), r.values.Deadline, r) : pill(r.values.Status) : '';
-    return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? mark(r) : ''}<span class="grow"><b>${R.titleOf(r)}</b><small>${under(r)}</small></span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`;
+    return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? mark(r) : ''}<span class="grow"><b>${R.titleOf(r)}</b><small>${under(r)}</small>${limit(r)}</span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`;
   }
   /* A button with a menu that always opens downward. */
   const menu = (id, face, body, { cls = '', label = '' } = {}) => html`<span class="popwrap" data-key="pop-${id}"><button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}</span>`;
@@ -147,7 +153,7 @@ const App = (() => {
   const keyName = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   const logo = () => html`<a class="brand" href="#home" aria-label="Wall Street Prep Recruiting, Home"><img class="on-light" src="logo.svg" alt="Wall Street Prep"><img class="on-dark" src="logo-dark.svg" alt="Wall Street Prep"></a>`;
   /* schema.json says which kinds of record sit under which heading. A kind made later, under no heading, comes last. */
-  const groups = () => { const g = R.schema.groups || [], in_ = new Set(['program', ...g.flatMap(x => x.types)]), rest = Object.keys(T).filter(k => !in_.has(k)); return [...g, ...(rest.length ? [{ name: 'More', types: rest }] : [])].filter(x => !x.hidden) };
+  const groups = () => { const g = R.schema.groups || [], in_ = new Set(['program', ...g.flatMap(x => x.types)]), rest = Object.keys(T).filter(k => !in_.has(k)); return [...g, ...(rest.length ? [{ name: 'More', types: rest }] : [])].filter(x => x.menu !== false) }; // left out of the menu: found on a firm's or university's page, and in Search
   const nav = () => html`<div class="side-top">${logo()}<button class="iconbtn" data-do="fold" aria-pressed="${!!S.fold}" aria-label="${S.fold ? 'Show the menu’s names' : 'Fold the menu'}">${icon('fold')}</button></div>
     <div class="side-find"><button class="find" data-do="find" aria-label="Search">${icon('search')}<span>Search</span><kbd>${keyName}K</kbd></button>${D.readOnly ? '' : html`<button class="btn main" data-do="add" aria-label="Add">${icon('plus')}</button>`}</div>
     <div class="links">${link('home', 'Home', tile('home'))}${link('programs', 'Programs', tile('program'))}${link('shortlist', 'Shortlist', tile('star'))}${Data.can.ask ? link('ask', 'Ask', tile('ask')) : ''}${link('updates', 'Updates', tile('updates'), badge(decisions().length))}</div>
@@ -189,7 +195,7 @@ const App = (() => {
     reload: () => { D.trouble = ''; render(); refresh() },
     open: (e, ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return true; if (S.dialog) { S.dialog = ''; render() } openRecord(e.dataset.id) },
     page: e => openRecord(e.dataset.id, true), unpeek: () => { if (S.chat) { S.chat = null; render(); return document.querySelector('[data-do=chat],[data-do=askabout]')?.focus() } const id = S.peek; S.peek = ''; S.edit = null; render(); document.querySelector(`#main [data-id="${id}"]`)?.focus() },
-    star: e => { const id = e.dataset.id; S.stars = S.stars.includes(id) ? S.stars.filter(x => x !== id) : [...S.stars, id]; store.set('stars', S.stars); render() },
+    star: e => { const id = e.dataset.id; S.stars = S.stars.includes(id) ? S.stars.filter(x => x !== id) : [...S.stars, id]; keepMine(); render() },
     pop: e => { S.pop = S.pop === e.id ? '' : e.id; render(); const p = $(`#${e.id}-pop`); if (p) { p.scrollIntoView({ block: 'nearest' }); p.querySelector('input,button,a')?.focus({ preventScroll: true }) } },
     fold: () => { S.fold = !S.fold; store.set('fold', S.fold); render() },
     menu: () => { S.menu = !S.menu; render(); if (S.menu) $('#nav a')?.focus() }, close: hide,
@@ -234,5 +240,5 @@ const App = (() => {
   if (!Data.preview) { setInterval(look, 10e3); document.addEventListener('visibilitychange', look) }
   function start() { S.at = read(location.hash); screens[S.at.name].enter?.(S.at.arg, {}); render(); return refresh() }
 
-  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, offers, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pane, pill, value, plain, mono, mark, markOf, logo, keyName, tile, fieldIcon, head, star, under, row, menu, empty, who, signed, may, toast, render, show, hide, start, take };
+  return { D, S, R, T, $, screen, screens, on, onInput, onSubmit, dialogs, keys, acts, offers, after: f => drawn.push(f), typeOf, rec, iconOf, unread, waiting, decisions, refresh, save, saveItems, undo, go, openRecord, wide, pane, pill, value, plain, mono, mark, markOf, logo, keyName, tile, fieldIcon, head, star, limit, keepMine, under, row, menu, empty, who, signed, may, toast, render, show, hide, start, take };
 })();

@@ -43,7 +43,7 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 - robots.txt is followed, for this program and for ClaudeBot. A bot check is a no: the board is left alone for 3 hours,
   doubling to 2 days, and never worked around. The program says what it is and never poses as a browser.
 - No names or contact details of people.
-- Ask sends the saved records and the conversation to OpenAI through Codex. Keep Red Book and Blue Book text out of the
+- Ask sends the saved records and the conversation to OpenAI through Codex, except what `XLSX` signed. Keep Red Book and Blue Book text out of the
   records for that reason. Codex can only read, has no internet, and saves nothing: a person presses Save. Records it
   names must exist, and links it gives must come from the person or from saved records.
 
@@ -59,6 +59,7 @@ running and hand it over. These settings go in `server.env`:
 | `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back` |
 | `CRM_ISSUER` | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0` |
 | `CODEX_API_KEY` | An OpenAI key for Ask. Set a monthly limit for it at OpenAI |
+| `CRM_KEPT_FROM_ASK` | Letters whose additions Ask never reads, so they never go to OpenAI. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
 | `CRM_MODEL`, `CRM_ASKS_A_DAY` | If wanted: the model Codex uses, and questions a day for each person (60) |
 
 There are no passwords. An owner keeps the list on the People page: *adder* (additions wait in Updates), *editor* (saves,
