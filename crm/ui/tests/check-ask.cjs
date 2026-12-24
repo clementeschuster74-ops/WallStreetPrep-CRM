@@ -148,13 +148,17 @@ describe('ask', { concurrency: CPUS }, () => {
     await byHand(p)
     await ask(p, 'Write me a plan')
     await say(p, {
-      error: 'Codex has reached its usage limit.',
+      error:
+        'Codex has reached its usage limit. The records can answer simple questions without it, but not this one: there is no way to look up “plan”.',
       why: 'limit',
       back: new Date(Date.now() + 864e5).toISOString(),
       next: ['What closes today?'],
     })
     await end(p)
-    A.match(await p.textContent('.outage'), /The assistant is back .*M\..*Your question is kept/)
+    A.match(
+      await p.textContent('.outage'),
+      /The assistant is back .*M\..*Your question is kept\. The records can .*“plan”/,
+    )
     A.match(await p.textContent('.fine'), /simple rules|back/)
     A.equal(await p.textContent('.turn .you p'), 'Write me a plan')
     A.match(await p.textContent('.turn .asks'), /What closes today\?/)
@@ -165,7 +169,7 @@ describe('ask', { concurrency: CPUS }, () => {
     })
     await end(p)
     A.equal(await p.locator('.turn').count(), 1)
-    A.match(await p.textContent('.work'), /Answered from your records\. The assistant is back/)
+    A.match(await p.textContent('.work'), /Answered from your records, without the assistant/)
     A.deepEqual(await p.evaluate(() => sent.map((s) => [s.text, s.from])), [
       ['Write me a plan', undefined],
       ['Write me a plan', 0],
@@ -308,6 +312,14 @@ describe('ask', { concurrency: CPUS }, () => {
     await end(p)
     const now = await places(p)
     for (const k in was) A.equal(now[k], was[k], k)
+    A.deepEqual(await p.evaluate(look), [])
+    A.ok(
+      await p.evaluate(() => {
+        const e = document.querySelector('.chat .found').parentElement
+        return e.scrollWidth <= e.clientWidth
+      }),
+      'the table is wider than the panel',
+    )
     await p.click('[data-do=chatnew]')
     await p.click('#chatpast')
     await p.click('[data-do=chatopen]')

@@ -640,8 +640,18 @@ button.work:hover {
 .chat .about > span {
   max-width: 220px;
 }
+.chat .found .when,
+.chat .found .when small {
+  white-space: normal;
+}
 .chat .outage {
   flex-wrap: wrap;
+}
+.chat .outage > div {
+  flex-basis: 70%;
+}
+.chat .outage .btn {
+  margin-left: 28px;
 }
 
 /* What it remembers */
@@ -725,6 +735,12 @@ dialog.memory {
   }
   .outage {
     flex-wrap: wrap;
+  }
+  .outage > div {
+    flex-basis: 70%;
+  }
+  .outage .btn {
+    margin-left: 28px;
   }
   /* One line or two, it takes the room of two. */
   .fine {

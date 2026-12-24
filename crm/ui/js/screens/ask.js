@@ -287,7 +287,7 @@
   const out = () => {
     const m = A.threads.flatMap((t) => t.messages).filter((m) => m.who === 'ask' && !m.live && !m.stopped)
     const last = m.reduce((a, b) => (!a || b.at > a.at ? b : a), null)
-    return last && back(last) ? last : null
+    return last && (back(last) || ['signin', 'missing', 'off'].includes(why(last))) ? last : null
   }
 
   /* ---- Questions to start from, each worked out from the records and answerable without the assistant ---- */
@@ -400,7 +400,8 @@
   function work(m, asked, k) {
     if (m.live)
       return html`<p class="work live"><i class="spin"></i><span class="clock">${spent(Date.now() - A.now.since)}</span><span>${m.steps?.at(-1) || 'Looking through your records'}</span></p>`
-    if (m.plain) return html`<p class="work">${icon('table')}<span>Answered from your records. ${reason(m)}.</span></p>`
+    if (m.plain)
+      return html`<p class="work">${icon('table')}<span>Answered from your records, without the assistant</span></p>`
     if (m.error) return ''
     const took = Date.parse(m.at) - Date.parse(asked.at),
       open = A.open['how' + k],
@@ -412,8 +413,13 @@
       : html`<p class="work"><span>${face}</span></p>`
   }
   /* When there is no answer: what happened, that the question is kept, and what still works. */
+  /* The heading says why. Under it: what to do about it, or what in the question the records can't look up. */
+  const told = (m) =>
+    ['limit', 'slow', 'off'].includes(why(m))
+      ? ['Your question is kept.', m.error.match(/The records can .+/s)?.[0]].filter(Boolean).join(' ')
+      : m.error
   const trouble = (m, i, last) =>
-    html`<section class="outage" role="status">${icon('clock')}<div><h3>${why(m) ? `${reason(m)}.` : 'That question got no answer.'}</h3><p>${why(m) === 'limit' ? 'Your question is kept.' : m.error}${last ? ' These can be answered from your records now.' : ''}</p></div>${last ? html`<button class="btn" data-do="askagain" data-i="${i}">${icon('refresh')}Try again</button>` : ''}</section>`
+    html`<section class="outage" role="status">${icon('clock')}<div><h3>${why(m) ? `${reason(m)}.` : 'That question got no answer.'}</h3><p>${told(m)}${last ? ' These can be answered from your records now.' : ''}</p></div>${last ? html`<button class="btn" data-do="askagain" data-i="${i}">${icon('refresh')}Try again</button>` : ''}</section>`
   const tools = (l) => html`<div class="asktools">${l}</div>`
   const tool = (what, i, sign, name) =>
     html`<button class="iconbtn" data-do="${what}" data-i="${i}" aria-label="${name}">${icon(sign)}</button>`
@@ -469,7 +475,7 @@
   }
   const fine = () => {
     const o = out()
-    return html`<p class="fine">${Data.preview ? 'Preview: simple rules answer here. The assistant answers in the app.' : o ? `${reason(o)}. Until then, answers come straight from your records.` : 'Answers come from your saved records. Nothing changes until you confirm.'}</p>`
+    return html`<p class="fine">${Data.preview ? 'Preview: simple rules answer here. The assistant answers in the app.' : o ? `${reason(o)}. ${back(o) ? 'Until then, answers' : 'Answers'} come straight from your records.` : 'Answers come from your saved records. Nothing changes until you confirm.'}</p>`
   }
 
   /* ---- Beside another screen ---- */
