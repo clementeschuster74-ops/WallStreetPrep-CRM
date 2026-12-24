@@ -415,7 +415,7 @@ def country(text):
 
 CODE = {name: code for code, name in feeds.STATES.items()}
 CITY = {c.lower(): f'{c}, {code}' for code, names in _words('CITIES_BY_STATE').items() for c in names.split('|')}  # not the names two states share, such as Portland
-CITY.update({'new york city': 'New York, NY', 'nyc': 'New York, NY', 'manhattan': 'New York, NY'})
+CITY.update({'new york city': 'New York, NY', 'nyc': 'New York, NY', 'manhattan': 'New York, NY', 'st louis': 'St. Louis, MO', 'saint louis': 'St. Louis, MO'})
 UK_CITIES = re.compile(r'\b(?:London|Edinburgh|Glasgow|Manchester|Birmingham|Leeds|Bristol|Belfast|Cardiff|Liverpool)\b', I)
 KNOWN = re.compile(rf'\b(?:{"|".join(sorted(map(re.escape, CITY), key=len, reverse=True))})\b', I)
 OFFICE = re.compile(rf'\S+ \S+ .*{KNOWN.pattern}$', I)

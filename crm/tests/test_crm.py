@@ -523,6 +523,8 @@ class Rules(unittest.TestCase):
             'Fort Lauderdale, FL': ('Ft Lauderdale, Florida, USA', 'Ft. Lauderdale, FL', 'FORT LAUDERDALE, FL'), 'Port St. Lucie, FL': ('Port Saint Lucie, FL',), 'Mount Laurel, NJ': ('Mt. Laurel, NJ',), "O'Fallon, MO": ('OFALLON, MO', "O'FALLON, MO"),
         }.items():
             self.assertEqual({way: boards.where(way, '')[1] for way in (city, *ways)}, dict.fromkeys((city, *ways), city))
+        for title in ('2028 Summer Analyst, St Louis', '2028 Summer Analyst (Saint Louis)', '2028 Summer Analyst - St. Louis'):
+            self.assertEqual(boards.named(title), 'St. Louis, MO')
 
     def test_several_places_in_one_line(self):
         for given, want in {
