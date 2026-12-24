@@ -369,6 +369,14 @@ describe('still', { concurrency: CPUS }, () => {
             ...[...document.querySelectorAll('.grid tbody .pill')]
               .filter((e) => e.closest('td').offsetWidth < 160 && e.offsetHeight > 26)
               .map((e) => `${t}: a tag on two lines: ${e.innerText}`),
+            ...[...document.querySelectorAll('.grid td > .incell')]
+              .filter((e) => {
+                const r = document.createRange()
+                r.selectNodeContents(e.parentElement)
+                r.setEndBefore(e)
+                return [...r.getClientRects()].some((b) => b.width && b.right > e.getBoundingClientRect().left)
+              })
+              .map((e) => `${t}: the pencil covers: ${e.parentElement.innerText}`),
           ]
         }, t)),
       )
@@ -386,6 +394,42 @@ describe('still', { concurrency: CPUS }, () => {
     await p.close()
     A.deepEqual(bad.slice(0, 20), [], `${bad.length} in all`)
   })
+
+  for (const w of [1512, 1280])
+    test(`the assistant lies over every screen at ${w}, and moves nothing on it`, async () => {
+      const p = await open(w),
+        bad = [],
+        at = () =>
+          p.evaluate(() =>
+            [...document.querySelectorAll('#main :is(h1, h2, h3, p, li, section, td, button, a)')].map((e) => {
+              const b = e.getBoundingClientRect()
+              return `${e.tagName} ${e.textContent.slice(0, 24)} ${[b.left, b.top, b.width].map(Math.round)}`
+            }),
+          )
+      const screens = await p.evaluate(() => [
+        ...['home', 'shortlist', 'updates', 'evidence', 'blanks', 'fields'],
+        ...Object.values(App.T)
+          .flatMap((t) => [t.many, App.D.records.find((r) => r.id.startsWith(t.prefix))?.id])
+          .filter(Boolean),
+      ])
+      for (const s of [...screens, 'look timeline', 'look board', 'look calendar']) {
+        await p.evaluate((s) => (s.startsWith('look ') ? App.openList('program', { look: s.slice(5) }) : App.go(s)), s)
+        await p.waitForTimeout(60)
+        const was = await at()
+        await p.evaluate(() => document.querySelector('.head .askbtn').click())
+        await p.waitForSelector('#peek .chat')
+        const now = await at()
+        bad.push(...was.filter((x, i) => x !== now[i]).map((x) => `${s}: ${x}`))
+        await p.keyboard.press('Escape')
+      }
+      // What it covers can be scrolled out from under it.
+      await p.evaluate(() => App.go(App.D.records.find((r) => r.type === 'firm').id))
+      await p.waitForSelector('.record')
+      await p.click('.head .askbtn')
+      A.equal(await p.locator('#main').evaluate((e) => e.scrollWidth - e.clientWidth), 400)
+      await p.close()
+      A.deepEqual(bad.slice(0, 20), [], `${bad.length} things moved`)
+    })
 
   for (const w of [1512, 1280])
     test(`every screen starts in the same place at ${w}`, async () => {
@@ -455,16 +499,24 @@ describe('still', { concurrency: CPUS }, () => {
       App.go('home')
     })
     await p.waitForSelector('.homecard .item')
-    const home = await places(p)
-    A.ok(home['card Due soon'])
-    await p.evaluate(() => {
-      App.D.loaded = false
-      App.render()
-    })
-    A.deepEqual(
-      same(home, await places(p), 'while Home loads').filter((x) => /card|welcome|title/.test(x)),
-      [],
-    )
+    for (const w of [1512, 1024, 390, 320]) {
+      await p.setViewportSize({ width: w, height: 860 })
+      await p.waitForTimeout(60)
+      const home = await places(p)
+      A.ok(home['card Due soon'])
+      await p.evaluate(() => {
+        App.D.loaded = false
+        App.render()
+      })
+      A.deepEqual(
+        same(home, await places(p), `while Home loads at ${w}`).filter((x) => /card|welcome|title/.test(x)),
+        [],
+      )
+      await p.evaluate(() => {
+        App.D.loaded = true
+        App.render()
+      })
+    }
     await p.close()
   })
 
