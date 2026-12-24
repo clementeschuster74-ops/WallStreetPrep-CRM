@@ -165,7 +165,7 @@
     unfilter: e => { const w = { ...state().where }; delete w[e.dataset.f]; S.pop = ''; alter({ where: w }) },
     filterfield: e => { S.ff = e.dataset.f; render(); document.querySelector('#f-more-pop :is(input, .line)')?.focus() }, sayit: e => say(e.dataset.q),
     savedview: e => { const v = (S.saved[e.dataset.type] || []).find(v => v.name === e.dataset.name); if (v) App.openView(e.dataset.type, v) },
-    look: e => alter({ look: e.dataset.to, chosen: [] }), group: e => { S.pop = ''; alter({ group: e.dataset.f }) }, month: e => alter({ month: e.dataset.to }),
+    look: e => { const L = state(), k = T[S.at.arg].seasons; alter({ look: e.dataset.to, chosen: [], ...(e.dataset.to === 'tracker' && !L.where[k]?.length && App.season() && { where: { ...L.where, [k]: [App.season()] } }) }) }, group: e => { S.pop = ''; alter({ group: e.dataset.f }) }, month: e => alter({ month: e.dataset.to }),
     sameday: e => alter({ look: 'table', where: { ...state().where, Firm: [e.dataset.firm], [e.dataset.f]: [e.dataset.day], Status: e.dataset.status.split('|') } }),
     sort: e => { const L = state(); alter(L.sort === e.dataset.f ? L.dir > 0 ? { dir: -1 } : { sort: T[S.at.arg].sort || '', dir: 1 } : { sort: e.dataset.f, dir: 1 }) },
     moreof: () => { state().most += PAGE; render() }, addtype: e => App.openAdd({ type: e.dataset.type, raw: { ...(e.dataset.title && { [T[e.dataset.type].title]: e.dataset.title }), ...(e.dataset.v && { [e.dataset.f]: e.dataset.v }) } }),

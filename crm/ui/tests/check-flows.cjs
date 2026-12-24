@@ -19,12 +19,19 @@ const add = async (p, text) => { await p.keyboard.press('n'); await p.fill('#add
 
 flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
   await p.evaluate(() => App.openList('program', { look: 'tracker' })); const d = await data(), firms = d.records.filter(r => r.type === 'firm');
-  A.equal(await p.locator('.tracker [data-l="Firm"]').count(), firms.length);
-  for (const l of await p.locator('.tracker tbody').evaluateAll(l => l.map(b => [...b.querySelectorAll('tr:not(.grouphead)')].map(r => r.querySelector('td.title a')?.dataset.id || '')))) {
+  /* One firm of each kind of nothing: found but not decided, announced, board refused, no board. */
+  await p.evaluate(() => { const own = new Set(App.D.records.filter(r => r.type === 'program').map(r => r.values.Firm)), kind = App.D.records.find(r => r.type === 'firm').values['Firm type'], mk = n => ({ id: 'FRM-90' + n, type: 'firm', values: { ...App.D.records.find(r => r.type === 'firm').values, [Rules.schema.types.firm.title]: 'Test Firm ' + n, 'Firm type': kind }, from: {} });
+    App.take({ ...App.D, records: [...App.D.records, mk(1), mk(2), mk(3), mk(4)], queue: [...App.D.queue, { id: 'q90', state: 'open', kind: 'new', type: 'program', record: '', row: { Firm: 'Test Firm 1', 'Program name': 'X' }, by: 'watcher', found: new Date().toISOString() }], openings: [...App.D.openings, { firm: 'Test Firm 2', on: Kit.plus(Kit.today(), 9), url: '' }], sources: [...App.D.sources, { firm: 'Test Firm 3', name: 'x', read: '', problem: 'Refused' }] }); App.render() });
+  const line = n => p.locator(`.tracker tbody tr:has-text("Test Firm ${n}")`);
+  await line(1).locator('a:has-text("1 waiting in Updates")').waitFor(); await line(2).locator('.pill.soon:has-text("Opens")').waitFor(); A.equal(await line(3).count(), 0);
+  const folds = p.locator('.tracker .more button'); for (let i = 0; i < await folds.count(); i++) await folds.nth(i).click();
+  await line(3).locator('text=Board can’t be read').waitFor(); await line(4).locator('text=No board to read').waitFor();
+  A.equal(await p.locator('.tracker [data-l="Firm"]').count(), firms.length + 4);
+  for (const l of await p.locator('.tracker tbody').evaluateAll(l => l.map(b => [...b.querySelectorAll('tr:not(.grouphead, .more)')].filter(r => r.querySelector('td.title [data-id]') && r.querySelector('.refchip')).map(r => r.querySelector('td.title a').dataset.id)))) {
     const rows = l.map(id => d.records.find(r => r.id === id)?.values || {}), rank = rows.map(v => ({ Opened: 0, Expected: 1, Estimated: 1, Closed: 2 })[v.Status] ?? 3), on = rows.filter(v => v.Status === 'Opened').map(v => v['Opened on'] || '');
     A.deepEqual(rank, [...rank].sort()); A.deepEqual(on, [...on].sort().reverse());
   }
-  const more = p.locator('[data-do=trackopen]').first(), n = +(await more.innerText()), was = await p.locator('.tracker tbody tr').count();
+  const more = p.locator('[data-do=trackopen]:not([data-id^=rest])').first(), n = +(await more.innerText()), was = await p.locator('.tracker tbody tr').count();
   await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was + n - 1); await more.click(); A.equal(await p.locator('.tracker tbody tr').count(), was);
 });
 

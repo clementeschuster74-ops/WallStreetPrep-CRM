@@ -10,7 +10,7 @@
   }
   /* The season everything on this page is about, until another one is chosen. */
   const seasons = () => { const n = {}; for (const r of programs()) if (r.values.Cycle) n[r.values.Cycle] = (n[r.values.Cycle] || 0) + 1; return R.schema.lists.Cycle.filter(c => n[c]).slice(0, 3) };
-  const season = () => seasons().includes(S.homeSeason) ? S.homeSeason : seasons()[0] || '';
+  const season = () => seasons().includes(S.homeSeason) ? S.homeSeason : seasons()[0] || ''; App.season = () => seasons()[0] || '';
   const monday = d => Kit.plus(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7)), link = (text, act, more = '') => html`<button class="more-link" data-do="${act}" ${more}>${text}${icon('right')}</button>`;
   function due() {
     const now = season(), list = programs().filter(r => r.values.Cycle === now && isOpen(r) && left(r) !== null && left(r) >= 0).sort((a, b) => a.values.Deadline < b.values.Deadline ? -1 : a.values.Deadline > b.values.Deadline ? 1 : a.values.Firm < b.values.Firm ? -1 : 1), start = monday(Kit.today());
