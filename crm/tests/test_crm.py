@@ -355,6 +355,18 @@ class Watching(Base):
         self.run_(T.format(1, 12), a=[row(1, due='2027-01-20')])
         self.assertEqual((self.deadline(), len(self.store.view()['activity'])), ('2027-01-18', n))
 
+    def test_a_deadline_goes_with_the_board_that_took_the_posting_down(self):
+        for link in (1, 9):  # one link on both boards, and two
+            for order in ((A, B), (B, A)):
+                with self.subTest(link=link, first=order[0]['id']), tempfile.TemporaryDirectory() as fresh:
+                    self.data = self.store.shipped = Path(fresh)
+                    other = row(3, '2028 Restructuring Summer Analyst')
+                    self.run_(T.format(1, 0), sources=order, a=[row(1, due='2027-05-10')], b=[row(link, due='2027-03-01'), other])
+                    self.run_(T.format(2, 0), sources=order, a=[row(1, due='2027-05-10')], b=[other])
+                    self.assertEqual(self.deadline(), '2027-03-01')  # one look is not enough
+                    self.run_(T.format(2, 6), sources=order, a=[row(1, due='2027-05-10')], b=[other])
+                    self.assertEqual((self.deadline(), self.programs()[0]['values']['Status'], 'missing' in self.programs()[0]['postings'][0]), ('2027-05-10', 'Opened', False))
+
     def test_a_link_used_again_for_the_next_year_is_another_program(self):
         self.run_(T.format(1, 0), a=[row(1)])
         self.run_(T.format(2, 0), a=[row(1, '2029 Investment Banking Summer Analyst', cycle='Summer 2029')])
