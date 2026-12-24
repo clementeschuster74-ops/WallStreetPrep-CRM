@@ -396,7 +396,9 @@ const Rules = ((schema) => {
       (x) =>
         x.values['Opened on'] &&
         x.values.Cycle === v.Cycle.replace(year, year - 1) &&
-        ['Region', 'Program type'].every((f) => (x.values[f] || '') === (v[f] || '')),
+        ['Region', 'Program type'].every((f) => (x.values[f] || '') === (v[f] || '')) &&
+        // Firms still open programs for one season while the next is open. That is no guide to when a season opens.
+        !(v.Status === 'Opened' && v['Opened on'] && days(v['Opened on'], x.values['Opened on']) < 180),
     )
     const named = same.filter((x) => noYear(x.values['Program name']) === noYear(v['Program name'])),
       one = named.length ? named : same
@@ -415,7 +417,7 @@ const Rules = ((schema) => {
       if (!['Expected', 'Estimated'].includes(v.Status)) return [3, '', 1]
       const was = lastOpened(r, records).day,
         window = roughly(v['Expected window'])
-      return [1, on || (window !== '9999' ? window : was ? was.slice(0, 4) - -1 + was.slice(4) : '9999'), 1]
+      return [1, on >= today ? on : window !== '9999' ? window : was ? was.slice(0, 4) - -1 + was.slice(4) : '9999', 1]
     }
     const at = (r) => seen.get(r) || (seen.set(r, place(r)), seen.get(r))
     return (a, b) => {

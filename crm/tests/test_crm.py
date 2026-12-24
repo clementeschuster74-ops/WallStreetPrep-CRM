@@ -141,14 +141,16 @@ class Watching(Base):
         self.assertEqual([self.run_(at.format(m), every=None, a=[])['due'] for m in (11, 12)], [0, 1])  # a fault is tried again soon
 
     def test_a_posting_that_takes_no_applications_yet_is_opened_every_time(self):
-        posting = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='')
+        posting = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='2026-08-26')
         page = {'text': 'This is not a formal application.'}
         with mock.patch.object(boards, 'read', lambda *_: [posting]), mock.patch.object(boards, 'detail', lambda *_: page):
             go = lambda m: watch.run([A], data=self.data, at=f'2027-01-01T00:{m:02d}:00+00:00', sites=object())
             go(0)
             self.assertEqual(self.programs()[0]['values']['Status'], 'Expected')
+            self.assertNotIn('Opened on', self.programs()[0]['values'])  # Aug 26 is when the form went up
             page['text'] = 'Apply now.'
             self.assertEqual(go(1)['changed'], 1)  # a minute later, and its page was opened again
+        self.assertEqual(self.programs()[0]['values']['Opened on'], '2027-01-01')
         self.assertEqual((self.programs()[0]['values']['Status'], self.store.view()['drops'][0]['what']), ('Opened', 'opened'))
 
     def test_a_new_season_is_one_new_choice(self):
