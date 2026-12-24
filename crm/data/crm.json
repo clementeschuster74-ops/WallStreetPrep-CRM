@@ -2693,7 +2693,7 @@
    "postings": [
     {
      "link": "https://wd1.myworkdaysite.com/recruiting/wf/WellsFargoJobs/job/WASHINGTON-DC/XMLNAME-2028-Investment-Banking-Summer-Internship---Early-Careers--Chicago-DC-_R-588594-1",
-     "place": "Chicago, IL",
+     "place": "Washington, DC; Chicago, IL",
      "opened": "2026-12-01",
      "due": "2027-01-24",
      "src": [
@@ -2741,7 +2741,7 @@
     "Status": "Opened",
     "Application link": "https://wd1.myworkdaysite.com/recruiting/wf/WellsFargoJobs/job/WASHINGTON-DC/XMLNAME-2028-Investment-Banking-Summer-Internship---Early-Careers--Chicago-DC-_R-588594-1",
     "Deadline": "2027-01-24",
-    "Location": "Chicago, IL",
+    "Location": "Washington, DC; Chicago, IL",
     "Opened on": "2026-12-01",
     "Visa sponsorship": "No",
     "Graduating class": "December 2028 or May/June 2029",
@@ -8390,7 +8390,7 @@
     {
      "link": "https://huntington.wd12.myworkdayjobs.com/HNBcareers/job/Boston-MA/Capstone-Partners---Summer-Internship-2028_R0078049",
      "place": "Boston, MA; New York, NY; Atlanta, GA; Chicago, IL; Denver, CO; Philadelphia, PA",
-     "opened": "2026-12-02",
+     "opened": "2026-12-01",
      "due": "2026-12-31",
      "src": [
       "capstone-partners-jobs"
@@ -8640,7 +8640,7 @@
     {
      "link": "https://sculptor.wd12.myworkdayjobs.com/Sculptor_External_Career_Site/job/New-York-NY/Real-Estate-Intern--Acquisitions--NY-based--London-Track----Summer-2028_JR1107",
      "place": "New York, NY",
-     "opened": "2026-12-23",
+     "opened": "2026-12-22",
      "due": "2027-04-16",
      "src": [
       "sculptor-capital-management-jobs"
@@ -8702,7 +8702,7 @@
     {
      "link": "https://sculptor.wd12.myworkdayjobs.com/Sculptor_External_Career_Site/job/New-York-NY/Real-Estate-Intern--Acquisitions--Summer-2028_JR1104",
      "place": "New York, NY",
-     "opened": "2026-12-02",
+     "opened": "2026-12-01",
      "due": "2027-04-16",
      "src": [
       "sculptor-capital-management-jobs"
@@ -8764,7 +8764,7 @@
     {
      "link": "https://sculptor.wd12.myworkdayjobs.com/Sculptor_External_Career_Site/job/New-York-NY/Real-Estate-Intern--Asset-Management--Summer-2028_JR1105",
      "place": "New York, NY",
-     "opened": "2026-12-02",
+     "opened": "2026-12-01",
      "due": "2027-04-16",
      "src": [
       "sculptor-capital-management-jobs"
@@ -13405,7 +13405,60 @@
      "src": [
       "stepstone-group-jobs"
      ],
-     "title": "2027 Private Equity Summer Analyst"
+     "title": "2027 Private Equity Summer Analyst",
+     "dues": {},
+     "read": "2026-12-24",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Review type": [
+       "Rolling",
+       "Application deadline: Rolling basis",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Visa sponsorship": [
+       "No",
+       "Must be able to work legally in the U.S. without requiring visa sponsorship now or in the future",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Graduating class": [
+       "December 2027 to June 2028",
+       "StepStone is looking for highly motivated undergraduate students graduating between December 2027 and June 2028 to join our Private Equity team as Summer Analysts.",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Minimum GPA": [
+       "3.5",
+       "GPA of 3.5 or higher",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Pay": [
+       "$35 an hour",
+       "Salary: $35/hour",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Cover letter": [
+       "Not asked",
+       "The application form does not ask for it.",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Transcript": [
+       "Not asked",
+       "The application form does not ask for it.",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Written questions": [
+       "Required",
+       "On the application form: Please briefly explain your interest in working in our La Jolla office.",
+       "2026-12-24T12:24:24+00:00"
+      ],
+      "Track": [
+       "Private equity",
+       "2027 Private Equity Summer Analyst",
+       "2026-12-24T12:24:24+00:00"
+      ]
+     }
     }
    ],
    "values": {
@@ -13417,7 +13470,16 @@
     "Status": "Opened",
     "Application link": "https://job-boards.greenhouse.io/stepstone/jobs/8097559",
     "Location": "La Jolla, CA",
-    "Opened on": "2026-08-03"
+    "Opened on": "2026-08-03",
+    "Review type": "Rolling",
+    "Visa sponsorship": "No",
+    "Graduating class": "December 2027 to June 2028",
+    "Minimum GPA": "3.5",
+    "Pay": "$35 an hour",
+    "Cover letter": "Not asked",
+    "Transcript": "Not asked",
+    "Written questions": "Required",
+    "Track": "Private equity"
    }
   }
  ],
@@ -16411,6 +16473,18 @@
    "source": "https://job-boards.greenhouse.io/stepstone/jobs/8097559",
    "quote": "",
    "drop": "opened"
+  },
+  {
+   "id": "f1731e5fc4620a7d",
+   "at": "2026-12-24T12:24:24+00:00",
+   "by": "watcher",
+   "record": "PRG-0029",
+   "label": "Wells Fargo, 2028 Investment Banking Summer Internship – Early Careers (Chicago/DC)",
+   "field": "Location",
+   "old": "Chicago, IL",
+   "value": "Washington, DC; Chicago, IL",
+   "source": "https://wd1.myworkdaysite.com/recruiting/wf/WellsFargoJobs/job/WASHINGTON-DC/XMLNAME-2028-Investment-Banking-Summer-Internship---Early-Careers--Chicago-DC-_R-588594-1",
+   "quote": ""
   }
  ],
  "queue": [
