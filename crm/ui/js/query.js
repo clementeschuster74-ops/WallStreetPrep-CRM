@@ -1,15 +1,15 @@
 /* One way to ask for records, shared by lists, saved views and Ask: {type, where: {field: [values]}, sort, dir, q, star}.
-   A value can also be '' (blank), 'any' (filled in) or 'next 14 days'. */
+   A value can also be '' (blank), 'any' (filled in) 'next 14 days' or 'last 14 days'. */
 const Query = (() => {
   const R = Rules
   function fits(value, wanted) {
     return wanted.some((w) => {
       if (w === '') return !value
       if (w === 'any') return !!value
-      const next = /^next (\d+) days$/.exec(w)
-      if (next) {
-        const n = Kit.isDay(value) ? Kit.between(Kit.today(), value) : -1
-        return n >= 0 && n <= +next[1]
+      const near = /^(next|last) (\d+) days$/.exec(w)
+      if (near) {
+        const n = Kit.isDay(value) ? Kit.between(Kit.today(), value) * (near[1] === 'next' ? 1 : -1) : -1
+        return n >= 0 && n <= +near[2]
       }
       return value === w
     })
