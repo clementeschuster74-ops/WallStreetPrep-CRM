@@ -3,5 +3,29 @@
   "singleQuote": true,
   "trailingComma": "all",
   "printWidth": 120,
-  "embeddedLanguageFormatting": "off"
+  "embeddedLanguageFormatting": "off",
+  "overrides": [
+    {
+      "files": ["data/crm.json", "data/sources.json"],
+      "options": {
+        "tabWidth": 1,
+        "parser": "json-stringify"
+      }
+    },
+    {
+      "files": "schema.json",
+      "options": {
+        "printWidth": 9999,
+        "bracketSpacing": false
+      }
+    },
+    {
+      "files": ["engine/boards.json", "data/openings.json"],
+      "options": {
+        "printWidth": 9999,
+        "bracketSpacing": false,
+        "tabWidth": 1
+      }
+    }
+  ]
 }

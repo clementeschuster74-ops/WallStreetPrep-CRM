@@ -348,7 +348,10 @@
       "group": "Type",
       "by": "Date",
       "tags": ["Type"],
-      "views": [{"name": "Next 30 days", "where": {"Date": ["next 30 days"]}}, {"name": "With a firm", "where": {"Firm": ["any"]}}],
+      "views": [
+        {"name": "Next 30 days", "where": {"Date": ["next 30 days"]}},
+        {"name": "With a firm", "where": {"Firm": ["any"]}}
+      ],
       "fields": [
         {"name": "Event", "kind": "text", "need": true, "first": true, "also": ["Name", "Title"]},
         {"name": "School", "kind": "ref", "to": "school", "idColumn": "School ID", "need": true, "first": true, "fixed": true, "also": ["University", "College"]},
@@ -566,7 +569,10 @@
       "sort": "",
       "group": "Topic",
       "tags": ["Topic"],
-      "views": [{"name": "No answer yet", "where": {"Good answer": [""]}}, {"name": "Heard at a firm", "where": {"Firm": ["any"]}}],
+      "views": [
+        {"name": "No answer yet", "where": {"Good answer": [""]}},
+        {"name": "Heard at a firm", "where": {"Firm": ["any"]}}
+      ],
       "fields": [
         {"name": "Question", "kind": "long", "need": true, "first": true, "hint": "As it was asked", "also": ["Q", "Prompt", "Interview question"]},
         {"name": "Good answer", "kind": "long", "first": true, "hint": "What a strong answer covers", "also": ["Answer", "A", "Ideal answer", "Model answer", "Response"], "ask": "What does a strong answer cover?"},
@@ -602,7 +608,10 @@
       "sort": "",
       "group": "Kind",
       "tags": ["Kind"],
-      "views": [{"name": "Guides", "where": {"Kind": ["Guide"]}}, {"name": "Tied to a firm", "where": {"Firm": ["any"]}}],
+      "views": [
+        {"name": "Guides", "where": {"Kind": ["Guide"]}},
+        {"name": "Tied to a firm", "where": {"Firm": ["any"]}}
+      ],
       "fields": [
         {"name": "Title", "kind": "text", "need": true, "first": true, "also": ["Name", "Material"]},
         {"name": "Kind", "kind": "list", "list": "Material kind", "first": true, "also": ["Type", "Format"], "ask": "What kind of material is it?"},

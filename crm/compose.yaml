@@ -7,18 +7,18 @@ services:
       context: ..
       dockerfile: crm/Dockerfile
     env_file: server.env
-    ports: ["127.0.0.1:4310:4310"]  # the web server with the https address passes requests on to this
-    volumes: ["private:/app/crm/private"]
+    ports: ['127.0.0.1:4310:4310'] # the web server with the https address passes requests on to this
+    volumes: ['private:/app/crm/private']
     init: true
     restart: unless-stopped
     read_only: true
-    tmpfs: ["/tmp", "/home/crm:uid=10001"]
+    tmpfs: ['/tmp', '/home/crm:uid=10001']
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
       # Ask shuts each of Codex's commands in a sandbox of its own. Docker's standard profiles forbid making one.
       - seccomp=unconfined
       - apparmor=unconfined
-    logging: {driver: local}
+    logging: { driver: local }
 volumes:
   private:

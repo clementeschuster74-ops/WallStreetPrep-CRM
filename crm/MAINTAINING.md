@@ -16,7 +16,7 @@ an https address that only this app uses.
 3. From the top folder of the repository: `docker compose -f crm/compose.yaml up -d --build`
 4. Have your web server pass that https address to `http://127.0.0.1:4310`, with the `Host` header unchanged and no
    buffering (Ask answers as it goes), and allow 6 minutes for an answer. In nginx: `proxy_set_header Host $host;
-   proxy_buffering off; proxy_read_timeout 360s; client_max_body_size 50m;`
+proxy_buffering off; proxy_read_timeout 360s; client_max_body_size 50m;`
 5. Check Ask: `docker compose -f crm/compose.yaml exec crm python crm/engine/ask.py`. It says whether Ask can work, and
    whether its commands are kept away from everything but the records. On Ubuntu 23.10 or later it may say that Codex
    cannot close off its commands. Then the server has to allow unprivileged user namespaces
@@ -27,16 +27,16 @@ server. There is one container, no database, and one copy at a time.
 
 ## Day to day
 
-| To do | How |
-| --- | --- |
-| Add or remove a person, or change what they may do | People page, by an owner. Keep two owners |
-| See whether it runs | `/healthz` answers `{"ok": true}`. `docker compose -f crm/compose.yaml logs crm` has the rest |
-| See which job boards answer | Updates page |
-| Give a firm its logo | Name the picture after the record's ID, `logos/FRM-001.png` (or svg, jpg, webp), then `tar -cz logos \| docker compose -f crm/compose.yaml exec -T crm tar -C crm/private -xz`. Without one, its first letter is drawn |
-| Back up, every night | `docker compose -f crm/compose.yaml exec -T crm flock crm/private/.lock tar -C crm/private -cz . > crm-$(date +%F).tgz`, kept on another machine. It holds everything, so guard it like the CRM |
-| Bring a backup back | `docker compose -f crm/compose.yaml down`, then `docker compose -f crm/compose.yaml run --rm -T crm tar -C crm/private -xz < FILE`, then `up -d` |
-| Move a CRM from someone's Mac here | Close it there. `tar -C crm/private -czf mac.tgz .` on the Mac, then bring it back here as above, once, before anyone uses this one |
-| Update it | `git pull`, then the start command again. The records are in the volume `recruiting-crm_private` and stay |
+| To do                                              | How                                                                                                                                                                                                                    |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add or remove a person, or change what they may do | People page, by an owner. Keep two owners                                                                                                                                                                              |
+| See whether it runs                                | `/healthz` answers `{"ok": true}`. `docker compose -f crm/compose.yaml logs crm` has the rest                                                                                                                          |
+| See which job boards answer                        | Updates page                                                                                                                                                                                                           |
+| Give a firm its logo                               | Name the picture after the record's ID, `logos/FRM-001.png` (or svg, jpg, webp), then `tar -cz logos \| docker compose -f crm/compose.yaml exec -T crm tar -C crm/private -xz`. Without one, its first letter is drawn |
+| Back up, every night                               | `docker compose -f crm/compose.yaml exec -T crm flock crm/private/.lock tar -C crm/private -cz . > crm-$(date +%F).tgz`, kept on another machine. It holds everything, so guard it like the CRM                        |
+| Bring a backup back                                | `docker compose -f crm/compose.yaml down`, then `docker compose -f crm/compose.yaml run --rm -T crm tar -C crm/private -xz < FILE`, then `up -d`                                                                       |
+| Move a CRM from someone's Mac here                 | Close it there. `tar -C crm/private -czf mac.tgz .` on the Mac, then bring it back here as above, once, before anyone uses this one                                                                                    |
+| Update it                                          | `git pull`, then the start command again. The records are in the volume `recruiting-crm_private` and stay                                                                                                              |
 
 Never run `docker compose down -v`: `-v` deletes the records.
 
@@ -49,14 +49,14 @@ Never run `docker compose down -v`: `-v` deletes the records.
 
 ## When something stops
 
-| What you see | What it is |
-| --- | --- |
-| A board says it turned the reader away | The site shows a bot check. It tries again later by itself. Do not work around it: check that firm by hand |
-| One board has an error for days | The firm changed its careers site. Find its new board and change its entry in `engine/boards.json`, or `resume-builder/tracker_sources.json` for the firms listed there |
-| Ask says it has no working key, or reached its limit | `CODEX_API_KEY` in `server.env`, or the monthly limit at OpenAI |
-| Ask fails after an update of Codex | The version is in `Dockerfile`. Go back to the last one that worked |
-| Nobody can sign in | The secret ran out, or the redirect address at Google or Microsoft is not exactly `CRM_ORIGIN/auth/back` |
-| The only owner left the company | `docker compose -f crm/compose.yaml exec crm python crm/engine/people.py NEW@ADDRESS` makes that account an owner, who then removes the old one |
+| What you see                                         | What it is                                                                                                                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A board says it turned the reader away               | The site shows a bot check. It tries again later by itself. Do not work around it: check that firm by hand                                                              |
+| One board has an error for days                      | The firm changed its careers site. Find its new board and change its entry in `engine/boards.json`, or `resume-builder/tracker_sources.json` for the firms listed there |
+| Ask says it has no working key, or reached its limit | `CODEX_API_KEY` in `server.env`, or the monthly limit at OpenAI                                                                                                         |
+| Ask fails after an update of Codex                   | The version is in `Dockerfile`. Go back to the last one that worked                                                                                                     |
+| Nobody can sign in                                   | The secret ran out, or the redirect address at Google or Microsoft is not exactly `CRM_ORIGIN/auth/back`                                                                |
+| The only owner left the company                      | `docker compose -f crm/compose.yaml exec crm python crm/engine/people.py NEW@ADDRESS` makes that account an owner, who then removes the old one                         |
 
 ## Changing it
 
@@ -68,13 +68,13 @@ Python's own library and plain JavaScript: nothing to install and no build. Run 
 
 What has to belong to the company, and not to a person:
 
-| What | Now | Has to become |
-| --- | --- | --- |
-| The code | A branch of a public repository on one person's GitHub | A private repository of the company. The CRM needs only `crm/`, `resume-builder/tracker_feeds.py`, `resume-builder/tracker_sources.json`, `src/data/firms.ts` and `src/data/usLocations.ts` |
-| Reading the job boards | The server does it by itself. A scheduled task on one person's Claude account also writes `crm/data/`, which only fills a new CRM the first time | Turn that task off once the server runs |
-| Ask | On one computer, that person's Codex sign-in | An OpenAI key of the company, with a monthly limit |
-| Sign-in | None on one computer | An application in the company's Google or Microsoft account |
-| The address, the server and the backups | None | The company's |
+| What                                    | Now                                                                                                                                              | Has to become                                                                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The code                                | A branch of a public repository on one person's GitHub                                                                                           | A private repository of the company. The CRM needs only `crm/`, `resume-builder/tracker_feeds.py`, `resume-builder/tracker_sources.json`, `src/data/firms.ts` and `src/data/usLocations.ts` |
+| Reading the job boards                  | The server does it by itself. A scheduled task on one person's Claude account also writes `crm/data/`, which only fills a new CRM the first time | Turn that task off once the server runs                                                                                                                                                     |
+| Ask                                     | On one computer, that person's Codex sign-in                                                                                                     | An OpenAI key of the company, with a monthly limit                                                                                                                                          |
+| Sign-in                                 | None on one computer                                                                                                                             | An application in the company's Google or Microsoft account                                                                                                                                 |
+| The address, the server and the backups | None                                                                                                                                             | The company's                                                                                                                                                                               |
 
 To take only the CRM to a new repository, from the top folder of this one:
 

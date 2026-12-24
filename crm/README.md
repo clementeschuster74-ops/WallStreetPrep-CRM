@@ -13,21 +13,21 @@ Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in onc
 open it reads the job boards itself, into its own copy of the records in `private/data/`: each board every 5 minutes, a
 firm that is about to open every minute, and a board that turned it away in the last week every 2.5 hours.
 
-| Where | What |
-| --- | --- |
-| `schema.json` | Every kind of record, its fields and its lists. The forms, checks and imports read this one file |
-| `ui/` | The page |
-| `engine/boards.py` | Reads job boards politely, and says which program and country a posting is for |
-| `engine/boards.json` | Boards of firms the Applications tracker does not cover. Same format as `resume-builder/tracker_sources.json` |
-| `engine/watch.py` | The updater: compares, saves, asks when unsure |
-| `engine/store.py` | What people add, approve and undo |
-| `engine/intake.py` | Checks everything a person adds, and the fields they make |
-| `engine/ask.py` | Ask: one Codex run for each question, its memory, and the checks on what it answers |
-| `engine/server.py` | The server and its calls |
-| `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it |
-| `engine/people.py` | Only when shared: who may use it, and signing them in |
-| `data/` | Written by the updater. **Public**: job postings only |
-| `private/` | Written by the app: what people add, uploaded files, conversations and memory. Not in git, only on this computer, so back it up |
+| Where                                              | What                                                                                                                            |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `schema.json`                                      | Every kind of record, its fields and its lists. The forms, checks and imports read this one file                                |
+| `ui/`                                              | The page                                                                                                                        |
+| `engine/boards.py`                                 | Reads job boards politely, and says which program and country a posting is for                                                  |
+| `engine/boards.json`                               | Boards of firms the Applications tracker does not cover. Same format as `resume-builder/tracker_sources.json`                   |
+| `engine/watch.py`                                  | The updater: compares, saves, asks when unsure                                                                                  |
+| `engine/store.py`                                  | What people add, approve and undo                                                                                               |
+| `engine/intake.py`                                 | Checks everything a person adds, and the fields they make                                                                       |
+| `engine/ask.py`                                    | Ask: one Codex run for each question, its memory, and the checks on what it answers                                             |
+| `engine/server.py`                                 | The server and its calls                                                                                                        |
+| `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it                                                        |
+| `engine/people.py`                                 | Only when shared: who may use it, and signing them in                                                                           |
+| `data/`                                            | Written by the updater. **Public**: job postings only                                                                           |
+| `private/`                                         | Written by the app: what people add, uploaded files, conversations and memory. Not in git, only on this computer, so back it up |
 
 It reads three things outside this folder and changes none: `resume-builder/tracker_feeds.py` and
 `tracker_sources.json` (the board adapters and list), `src/data/firms.ts` (the firms) and `src/data/usLocations.ts`.
@@ -52,18 +52,18 @@ It reads three things outside this folder and changes none: `resume-builder/trac
 One copy can serve several people, on a machine that is always on. `MAINTAINING.md` says how to start it there, keep it
 running and hand it over. These settings go in `server.env`:
 
-| Name | What |
-| --- | --- |
-| `CRM_ORIGIN` | `https://...`, the only address it answers to. This turns sign-in on |
-| `CRM_OWNER`, `CRM_OWNER_INITIALS` | The first owner's work email, and the letters that person signs with |
-| `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back` |
-| `CRM_ISSUER` | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0` |
-| `CODEX_API_KEY` | An OpenAI key for Ask. Set a monthly limit for it at OpenAI |
-| `CRM_KEPT_FROM_ASK` | Letters whose additions Ask never reads, so they never go to OpenAI. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
-| `CRM_MODEL`, `CRM_ASKS_A_DAY` | If wanted: the model Codex uses, and questions a day for each person (60) |
+| Name                                 | What                                                                                                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRM_ORIGIN`                         | `https://...`, the only address it answers to. This turns sign-in on                                                                                                 |
+| `CRM_OWNER`, `CRM_OWNER_INITIALS`    | The first owner's work email, and the letters that person signs with                                                                                                 |
+| `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back`                                                                                             |
+| `CRM_ISSUER`                         | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0`                                                                                               |
+| `CODEX_API_KEY`                      | An OpenAI key for Ask. Set a monthly limit for it at OpenAI                                                                                                          |
+| `CRM_KEPT_FROM_ASK`                  | Letters whose additions Ask never reads, so they never go to OpenAI. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
+| `CRM_MODEL`, `CRM_ASKS_A_DAY`        | If wanted: the model Codex uses, and questions a day for each person (60)                                                                                            |
 
-There are no passwords. An owner keeps the list on the People page: *adder* (additions wait in Updates), *editor* (saves,
-approves, undoes) or *owner* (also people and fields). The server checks every call, signs every change with the account's
+There are no passwords. An owner keeps the list on the People page: _adder_ (additions wait in Updates), _editor_ (saves,
+approves, undoes) or _owner_ (also people and fields). The server checks every call, signs every change with the account's
 letters, and when two people change one value it keeps both and asks. Everything is in `private/`: one server at a time,
 on a disk that stays, with a backup. To move a CRM from a Mac to the server, move that folder.
 
