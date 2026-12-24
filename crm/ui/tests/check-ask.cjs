@@ -442,6 +442,38 @@ describe('ask', { concurrency: CPUS }, () => {
       await close(p)
     }
   })
+  test('the bar, its menu and what is around them begin on one edge, and the menu ends on a whole line', async () => {
+    for (const [w, h] of [
+      [1512, 860],
+      [1180, 720],
+      [390, 844],
+    ]) {
+      const p = await open('ask', w, h),
+        edges = (l) =>
+          p.evaluate(
+            (l) => l.flatMap((s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().left)),
+            l,
+          )
+      const at = await edges(['.composer-hint', '[data-do=composermenu][data-kind="/"]', '.asks .tile-icon'])
+      await p.click('[data-do=composermenu][data-kind="/"]')
+      at.push(...(await edges(['.composer-menu .tile-icon'])))
+      A.ok(
+        at.length > 8 && Math.max(...at) - Math.min(...at) < 1,
+        `${w}: left edges at ${[...new Set(at.map(Math.round))]}`,
+      )
+      const cut = await p.evaluate(() => {
+        const menu = document.querySelector('.composer-menu'),
+          more = menu.querySelector('.composer-more').getBoundingClientRect(),
+          end = more.height ? more.top : menu.getBoundingClientRect().bottom
+        return [...menu.querySelectorAll('[role=option]')].some((e) => {
+          const r = e.getBoundingClientRect()
+          return r.top < end - 1 && r.bottom > end + 1
+        })
+      })
+      A.ok(!cut, `${w}: a line of the menu is cut`)
+      await close(p)
+    }
+  })
   test('a long question grows over what is under it and moves nothing', async () => {
     const p = await open(),
       spots = () =>

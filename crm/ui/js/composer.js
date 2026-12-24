@@ -126,7 +126,7 @@
     box(M.id).setAttribute('aria-activedescendant', `${M.id}-line-${n}`)
   }
   const menu = () =>
-    html`<div class="composer-menu" id="${M.id}-lines" role="listbox" aria-label="${M.kind === '/' ? 'Questions and actions' : 'Records'}">${M.items.map((x, i) => html`${x.group !== M.items[i - 1]?.group ? html`<div class="composer-group" role="presentation" data-key="g-${x.group}">${x.group}</div>` : ''}<button type="button" role="option" tabindex="-1" id="${M.id}-line-${i}" data-do="composerpick" data-n="${i}" aria-selected="${i === M.at}">${x.face}<span class="composer-name" title="${x.name}">${x.name}</span>${x.note ? html`<small title="${x.note}">${x.note}</small>` : ''}</button>`)}${M.items.length ? '' : html`<p>Nothing by that name.</p>`}</div>`
+    html`<div class="composer-menu" id="${M.id}-lines" role="listbox" aria-label="${M.kind === '/' ? 'Questions and actions' : 'Records'}">${M.items.map((x, i) => html`${x.group !== M.items[i - 1]?.group ? html`<div class="composer-group" role="presentation" data-key="g-${x.group}">${x.group}</div>` : ''}<button type="button" role="option" tabindex="-1" id="${M.id}-line-${i}" data-do="composerpick" data-n="${i}" aria-selected="${i === M.at}">${x.face}<span class="composer-name" title="${x.name}">${x.name}</span>${x.note ? html`<small title="${x.note}">${x.note}</small>` : ''}</button>`)}${M.items.length ? '' : html`<p>Nothing by that name.</p>`}<div class="composer-more" role="presentation">${icon('down')}</div></div>`
 
   /* ---- The bar ---- */
   const SEND =
@@ -165,13 +165,28 @@
     /* It opens to the side with its room, and keeps the height it opened with, whatever is typed. */
     const c = card(M.id).getBoundingClientRect(),
       pane = e.closest('.talk, .chat').getBoundingClientRect(),
-      room = (e.closest('.begin') ? Math.min(pane.bottom, innerHeight) - c.bottom : c.top - pane.top) - AIR
-    M.tall ||= M.kind === '@' ? TALLEST['@'] : Math.min(TALLEST['/'], e.scrollHeight)
-    e.style.height = Math.min(M.tall, room) + 'px'
-    const more = () => e.classList.toggle('more', e.scrollTop + e.clientHeight < e.scrollHeight - 4)
+      room =
+        (e.closest('.begin')
+          ? Math.min(e.closest('.begin').querySelector('.fine').getBoundingClientRect().top, innerHeight) - c.bottom
+          : c.top - pane.top) - AIR
+    if (!M.tall || M.tall > room) M.tall = fit(e, Math.min(TALLEST[M.kind], room))
+    e.style.height = M.tall + 'px'
+    e.classList.toggle('long', e.scrollHeight > e.clientHeight)
+    const more = () => e.classList.toggle('end', e.scrollTop + e.clientHeight > e.scrollHeight - 4)
     e.onscroll = more
     more()
+    e.querySelector('.composer-more').onclick = () => (e.scrollTop += e.clientHeight / 2)
   })
+  /* The height for a menu in the room there is: all of it, or as many whole lines as fit with the arrow under them. */
+  function fit(e, room) {
+    e.classList.remove('long')
+    e.style.height = 'auto'
+    if (e.scrollHeight <= room) return e.scrollHeight
+    e.classList.add('long')
+    const arrow = e.querySelector('.composer-more').offsetHeight,
+      ends = [...e.querySelectorAll('[role=option]')].map((l) => l.offsetTop + l.offsetHeight + arrow)
+    return ends.findLast((n) => n <= room) || room
+  }
   /* At its own top or end the bar hands the wheel to the conversation. */
   function wheel(e) {
     const b = e.currentTarget,

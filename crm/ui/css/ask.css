@@ -143,7 +143,7 @@
 }
 .you > p {
   max-width: min(560px, 88%);
-  padding: 8px 12px;
+  padding: 8px var(--in);
   border-radius: var(--R);
   background: var(--hover);
   color: var(--strong);
@@ -323,7 +323,7 @@ button.work:hover {
   width: 96px;
 }
 .found.n3 th:nth-child(4) {
-  width: 132px;
+  width: 140px;
 }
 .found.n2 th + th {
   width: 22%;
@@ -349,7 +349,7 @@ button.work:hover {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 12px;
+  padding: 12px var(--in);
   border: 1px solid var(--line-2);
   border-radius: var(--R);
   background: var(--soft);
@@ -379,7 +379,7 @@ button.work:hover {
   gap: 12px;
   width: 100%;
   min-height: 44px;
-  padding: 8px;
+  padding: 8px var(--in);
   border-radius: var(--r);
   color: var(--strong);
 }
@@ -411,7 +411,7 @@ button.work:hover {
   align-items: center;
   justify-content: space-between;
   min-height: 40px;
-  padding: 4px 12px;
+  padding: 4px var(--in);
   background: var(--brand-soft);
 }
 .offer .group {
@@ -419,7 +419,7 @@ button.work:hover {
 }
 .offer .group > :is(a, b) {
   display: block;
-  padding: 8px 12px;
+  padding: 8px var(--in);
   font-weight: 500;
   color: var(--strong);
 }
@@ -441,11 +441,11 @@ button.work:hover {
   box-decoration-break: clone;
 }
 .offer > .hint {
-  padding: 6px 12px;
+  padding: 6px var(--in);
   border-top: 1px solid var(--line);
 }
 .offer > .acts {
-  padding: 8px 12px;
+  padding: 8px var(--in);
   border-top: 1px solid var(--line);
 }
 
@@ -518,10 +518,14 @@ button.work:hover {
 .either > [aria-hidden='true'] {
   visibility: hidden;
 }
+/* It stands off the bar as its other menus do, at the end it opens from. */
+.composer .popwrap {
+  position: static;
+}
 .composer .pop {
-  top: auto;
-  bottom: calc(100% + 4px);
+  inset: auto 0 calc(100% + 8px) auto;
   width: 300px;
+  border-radius: var(--R-menu);
   cursor: default;
 }
 .answerers {
@@ -559,13 +563,13 @@ button.work:hover {
   text-overflow: ellipsis;
 }
 /* A narrow bar keeps what the question is about and leaves out words. The line under it says who answers. */
-@container (max-width: 440px) {
+@container (max-width: 472px) {
   .rest,
   .answerer {
     display: none;
   }
 }
-@container (max-width: 300px) {
+@container (max-width: 340px) {
   .popwrap:has(.either),
   .btn > .down {
     display: none;
@@ -584,8 +588,8 @@ button.work:hover {
   overflow-y: auto;
 }
 .begin .greet {
-  padding-top: clamp(24px, 19vh, 220px);
-  padding-bottom: 16px;
+  margin-top: auto;
+  padding-block: 24px 20px;
   font-size: var(--t-big);
   line-height: 28px;
   text-align: center;
@@ -593,29 +597,37 @@ button.work:hover {
 .begin .composer {
   z-index: 3;
   flex: none;
-  height: calc(92px + var(--h));
+  height: calc(88px + var(--h));
+  padding-top: 0;
 }
 .begin .composer textarea {
-  min-height: 52px;
+  min-height: 48px;
 }
 .begin .composer .pop {
-  top: calc(100% + 4px);
-  bottom: auto;
+  inset-block: calc(100% + 8px) auto;
 }
+/* Each question has 12px of its own above its words, so it stands as far under the box as the greeting stands over it. */
 .begin > .asks {
-  padding-top: 16px;
+  margin-bottom: auto;
+  padding-block: 12px;
+}
+.begin > .fine {
+  margin-top: 0;
 }
 
 /* Beside another screen: the same, in a narrow column */
-.chat .messages,
 .chat .composer {
   padding-inline: 12px;
 }
+.chat .messages,
 .chat .hello {
-  padding: 24px 12px 16px;
+  padding-inline: calc(12px - var(--kept, 0px));
+}
+.chat .hello {
+  padding-block: 24px 16px;
 }
 .chat .hello h3 {
-  margin: 0 8px 12px;
+  margin: 0 var(--in) 8px;
   font-size: var(--t-read);
   line-height: 24px;
 }
@@ -633,6 +645,13 @@ button.work:hover {
 }
 .chat .mini-table :is(td, th) {
   padding-inline: 8px;
+}
+/* The outer cells begin and end where the words in the bar do. */
+.messages .mini-table :is(td, th):first-child {
+  padding-left: var(--in);
+}
+.messages .mini-table :is(td, th):last-child {
+  padding-right: var(--in);
 }
 .chat .about > span {
   max-width: 220px;
@@ -674,7 +693,7 @@ button.work:hover {
     display: flex;
     gap: 8px;
     margin-top: 4px;
-    padding-left: 36px;
+    padding-left: calc(var(--in) + 28px);
   }
   .messages .found td + td::before {
     content: attr(data-name);
@@ -738,14 +757,13 @@ dialog.memory {
   }
 }
 @media (max-width: 759px) {
-  .messages,
+  .messages {
+    padding-inline: calc(12px - var(--kept, 0px));
+  }
   .composer,
   .greet,
   .talk > .asks {
     padding-inline: 12px;
-  }
-  .begin .greet {
-    padding-top: 24px;
   }
   .asks button {
     flex-wrap: wrap;

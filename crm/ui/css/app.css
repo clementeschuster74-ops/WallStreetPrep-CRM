@@ -12,12 +12,14 @@
   --r: 4px;
   --R: 8px;
   --R-bar: 28px; /* the bar to write a question in, and nothing else */
+  --R-menu: 16px; /* the menus of that bar: --R around their lines, and the 8px between */
   /* Heights. --h is every control; --bar is every header bar. */
   --h: 32px;
   --bar: 48px;
   /* Every row of a table: two lines of text. --side is where every screen's bar, tabs and page begin. */
   --row: 40px;
   --side: 16px;
+  --in: 16px; /* in the conversation: from the edge of the bar, a menu or a table to what is in it */
   /* Type: 13px for everything people read in rows, 15px for reading at length, 20px for a page's own headline or a number. */
   --t: 13px;
   --t-read: 15px;

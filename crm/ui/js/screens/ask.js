@@ -489,7 +489,7 @@
       const first = r ? about(r) : starts(),
         more = r ? [] : COMMON.filter((q) => !first.some((x) => x.q === q)).map((q) => ({ q })),
         does = (group, l) =>
-          l.filter(Boolean).map(([name, face, run, note]) => ({ group, name, face: icon(face), run, note }))
+          l.filter(Boolean).map(([name, face, run, note]) => ({ group, name, face: App.tile(face), run, note }))
       return [
         ...(A.now
           ? []
@@ -497,7 +497,7 @@
               group: r ? `Ask about ${R.titleOf(r)}` : 'Ask',
               name: x.q,
               note: x.fact,
-              face: icon('ask'),
+              face: App.tile(x.tile || (r ? r.type : 'clock')),
               /* What was already written stays. */
               run: () => {
                 const text = boxed(id).text
@@ -511,10 +511,10 @@
           : does('Add', [
               ...['program', 'question', 'material'].map((k) => [
                 `Add ${k === 'material' ? '' : 'a '}${T[k].one}`,
-                T[k].icon || 'plus',
+                k,
                 () => App.openAdd({ type: k }),
               ]),
-              ['Add from a text, link or file', 'import', () => App.openAdd()],
+              ['Add from a text, link or file', 'evidence', () => App.openAdd()],
             ])),
         ...does('Conversation', [
           !A.now && ['New conversation', 'plus', () => App.acts[panel ? 'chatnew' : 'asknew']()],
@@ -631,6 +631,9 @@
       b.style.height = 'auto'
       b.style.height = Math.min(TALL, b.scrollHeight) + 'px'
     }
+    /* The room kept for a scroll bar comes off the log's own margin, so the log and the bar have the same edges. */
+    for (const e of document.querySelectorAll('.chatlog'))
+      e.style.setProperty('--kept', (e.offsetWidth - e.clientWidth) / 2 + 'px')
     sight()
     /* Once what was opened is drawn: the log at its place, the box ready to type in. */
     if (A.entered && box() && (A.loaded || !S.at.arg)) {

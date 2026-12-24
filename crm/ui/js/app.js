@@ -699,8 +699,8 @@ const App = (() => {
     document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024)
     dialog()
     drawn.forEach((f) => f())
-    // A menu near the right edge moves left, never up.
-    for (const p of document.querySelectorAll('.popwrap > .pop')) {
+    // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
+    for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop)')) {
       p.style.left = '0'
       const over = p.getBoundingClientRect().right - document.documentElement.clientWidth + 12
       if (over > 0) p.style.left = -over + 'px'

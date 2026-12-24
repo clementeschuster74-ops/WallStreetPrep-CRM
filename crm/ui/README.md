@@ -26,14 +26,14 @@ records. `python3 crm/ui/build.py` makes it; it is not in git.
 Every size, corner and color is a value at the top of `css/app.css`. Nothing else sets its own, and
 `tests/check-design.cjs` fails when a screen does.
 
-| Value                                                        | What it is for                                                                                             |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `--r` 4px, `--R` 8px                                         | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in, and nothing else |
-| `--h` 32px (44px on touch), `--bar` 48px                     | Height of every control, then of the bar at the top of a screen                                            |
-| `--t` 13px, `--t-read` 15px, `--t-big` 20px                  | Type: the app, text to read, one headline                                                                  |
-| `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                                          |
-| `--brand`                                                    | The one main button on a screen, links and what is chosen                                                  |
-| `--c0` to `--c9`, `--b0` to `--b9`                           | Ten tints, for tags and for the icon of each kind of record. Never for a control                           |
+| Value                                                        | What it is for                                                                                                                          |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--r` 4px, `--R` 8px                                         | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in and `--R-menu` for its menus, and nothing else |
+| `--h` 32px (44px on touch), `--bar` 48px                     | Height of every control, then of the bar at the top of a screen                                                                         |
+| `--t` 13px, `--t-read` 15px, `--t-big` 20px                  | Type: the app, text to read, one headline                                                                                               |
+| `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                                                                       |
+| `--brand`                                                    | The one main button on a screen, links and what is chosen                                                                               |
+| `--c0` to `--c9`, `--b0` to `--b9`                           | Ten tints, for tags and for the icon of each kind of record. Never for a control                                                        |
 
 Shared pieces, so that a new screen looks like the others:
 

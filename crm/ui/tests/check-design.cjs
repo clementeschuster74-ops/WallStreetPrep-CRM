@@ -18,7 +18,7 @@ const token = (n) => new RegExp(`--${n}: ([^;]+);`).exec(root)[1].trim()
 test('styles use the shared values and no others', () => {
   const bad = [],
     ok = {
-      'border-radius': /^(0|50%|var\(--r\)|var\(--R(-bar)?\)|\s)+$/,
+      'border-radius': /^(0|50%|var\(--r\)|var\(--R(-bar|-menu)?\)|\s)+$/,
       'font-size': /^(var\(--t(-read|-big)?\)|16px)$/,
     } // 16px: phones zoom into a smaller field
   for (const [, name, value] of rules.matchAll(/(?<![\w-])(border-radius|font-size)\s*:\s*([^;}]+)/g))
