@@ -11,7 +11,7 @@ import datetime as dt
 import re
 from collections import Counter
 
-from intake import SCHEMA, TYPES, field_of, fold, name_of, title_of
+from intake import SCHEMA, TYPES, as_of, field_of, fold, name_of, title_of
 
 KINDS = {
     'program': 'program|internship|role|job|posting|position|application|opportunity|vacancy',
@@ -91,7 +91,7 @@ kind_of = lambda t, n: TYPES[t]['one'] if n == 1 else {'calendar': 'calendar dat
 class Saved:
     """The records, and the names a person may call them by."""
     def __init__(self, seen, today):
-        self.seen, self.today, self.records = seen, today, seen['records']
+        self.seen, self.today, self.records = seen, today, as_of(seen['records'], today.isoformat())
         self.of = {t: [r for r in self.records if r['type'] == t] for t in TYPES}
         self.by_id = {r['id']: r for r in self.records}
         self.names = {}  # words: {'firm': name, 'school': name, 'place': city}
