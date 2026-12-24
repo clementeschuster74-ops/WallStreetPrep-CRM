@@ -80,8 +80,8 @@ const Rules = ((schema) => {
     }
     if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.') || /["<>]/.test(t) || u.username || u.password)
       return { problem: 'That is not a link. It should start with https://' }
-    if (FORUM.test(u.hostname.toLowerCase()))
-      return { problem: 'Social pages and forums do not count as a source. Use the official page.' }
+    if (FORUM.test(u.hostname.toLowerCase()) || CHAT.test(u.hostname + u.pathname))
+      return { problem: 'Social pages, group chats and forums do not count as a source. Use the official page.' }
     for (const k of [...u.searchParams.keys()])
       if (/^(utm_|gh_src|source$|src$|ref$|fbclid|gclid|mc_)/i.test(k)) u.searchParams.delete(k)
     return { value: u.href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') }
@@ -127,12 +127,15 @@ const Rules = ((schema) => {
   }
 
   /* No one's name, address, number or profile may be in the data. */
+  const CHAT =
+    /\b(?:groupme\.com|chat\.whatsapp\.com|wa\.me\/|discord\.(?:gg|com)\/|t\.me\/|telegram\.me\/|signal\.group|slack\.com|teams\.microsoft\.com\/l\/)/i
   function person(text) {
     let t = String(text)
     if (/[\w.+-]+@[\w-]+\.\w+/.test(t)) return 'Take out the email address. Contact details are never saved.'
     if (/(?:\+\d{1,3}[ .-]?)?\(?\b[2-9]\d{2}\)?[ .-][2-9]\d{2}[ .-]\d{4}\b|\+\d{2}[ \d]{9,}/.test(t))
       return 'Take out the phone number. Contact details are never saved.'
     if (/linkedin\.com\/in\//i.test(t)) return 'Take out the profile link. People are never saved.'
+    if (CHAT.test(t)) return 'Take out the group chat link. Chats are private.'
     for (const known of schema.notPeople) t = t.replaceAll(known, 'it') // firms and brands that read like a name
     if (
       /\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+/.test(t) ||

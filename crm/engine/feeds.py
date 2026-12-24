@@ -1,43 +1,21 @@
-"""The Applications tracker's job feed: the official public boards of the listed banks, read in the
-background and served as one list (GET /api/tracker).
-
-tracker_sources.json lists the boards, one entry each (several per bank where the bank has them).
-Every provider has one small adapter below; each reads strictly, so a board that changes format
-fails its refresh instead of showing wrong openings. A failing board keeps its last good postings
-and is retried later, 5 minutes after the first failure, doubling to 2 hours. A posting that
-disappears after a fully successful refresh is kept as closed, with the day it went, for 400 days.
-Nothing about a student is ever sent. Standard library only."""
-from concurrent.futures import ThreadPoolExecutor
+"""How each kind of job board is read: one small adapter for each provider, all strict, so that a board that changes its
+format fails instead of showing wrong openings. feeds.json lists the banks' boards, boards.json the ones added since.
+boards.py does the asking: who it says it is, robots.txt, and the wait between requests. Standard library only.
+"""
 from datetime import date, datetime, timedelta, timezone
-from hashlib import sha256
 from html import unescape
 from pathlib import Path
-from threading import Lock, Thread
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-import gzip
 import json
-import os
 import re
-import sys
-import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
 MAX_BODY = 4_000_000
 TIMEOUT = 10  # Seconds for one request.
-BUDGET = 45  # Seconds for one board, all its requests together.
 MAX_PAGES = 100
-REFRESH = 3 * 3600
-BACKOFF_FIRST, BACKOFF_MAX = 300, 7200
-STALE = 2 * REFRESH
-KEEP_CLOSED_DAYS = 400
-MAX_JOBS = 5000  # About 1.5 MB of JSON.
-WORKERS = 4
-EMPTY_READS = 3  # an empty board is believed (its postings closed) only after this many empty reads in a row
-ERROR = "Could not refresh this firm's openings."
-SOURCES_FILE = Path(__file__).resolve().parent / 'tracker_sources.json'
+SOURCES_FILE = Path(__file__).resolve().parent / 'feeds.json'
 
 
 class FeedError(Exception):
@@ -73,7 +51,7 @@ class Client:
     def raw(self, url, body=None, headers=None):
         if not url.startswith('https://'):
             raise FeedError('Boards are read over https only.')
-        head = {'User-Agent': USER_AGENT, 'Accept': '*/*', 'Accept-Language': 'en-US,en;q=0.9', **(headers or {})}
+        head = {'Accept': '*/*', 'Accept-Language': 'en-US,en;q=0.9', **(headers or {})}
         data = None
         if body is not None:
             data = json.dumps(body).encode()
@@ -640,21 +618,6 @@ def link_hosts(src):
     return own | LINK_HOSTS.get(src['provider'], set()) | set(src.get('hosts', []))
 
 
-def collect(src, client):
-    """One board's campus postings, ready for the history: {id, key, role, location, url, posted, deadline}."""
-    hosts = link_hosts(src)
-    found = {}
-    for r in ADAPTERS[src['provider']](src, client):
-        if not wanted(src, r['role']):
-            continue
-        parts = urlsplit(r['url'])
-        if parts.scheme != 'https' or parts.netloc not in hosts or parts.username or len(r['url']) > 2000:
-            raise FeedError('The board sent an unexpected link.')
-        r['id'] = sha256(f'{src["id"]}:{r["key"]}'.encode()).hexdigest()[:24]
-        found[r['id']] = r
-    return list(found.values())
-
-
 # ---- Registry ---------------------------------------------------------------------------------
 
 def load_sources(path=SOURCES_FILE):
@@ -670,17 +633,6 @@ def load_sources(path=SOURCES_FILE):
             raise ValueError(f'Unknown mirror: {s["id"]}')
     return sources
 
-
-def state_directory(environment=None):
-    environment = os.environ if environment is None else environment
-    if environment.get('WSP_TRACKER_DIR'):
-        return Path(environment['WSP_TRACKER_DIR'])
-    if environment.get('WSP_PUBLIC_ORIGIN'):
-        return Path('/tmp/wsp-tracker')
-    return Path(__file__).resolve().parent.parent / '.private' / 'tracker'
-
-
-# ---- The tracker: history, closing, the background refresh ------------------------------------
 
 def norm(text):
     return re.sub(r'[^a-z0-9]+', ' ', text.lower()).strip()
@@ -740,199 +692,3 @@ def same_place(a, b):
     if only_a or only_b:
         return city_a == city_b or (only_a and city_a in states_b) or (only_b and city_b in states_a)
     return f' {city_a} ' in all_b or f' {city_b} ' in all_a
-
-
-class Tracker:
-    def __init__(self, sources=None, directory=None, client=Client, clock=time.time, autostart=True):
-        self.lock = Lock()
-        self.clock, self.client, self.autostart = clock, client, autostart
-        self._sources, self._directory = sources, directory
-        self.ready = self.thread = None
-        self.body, self.built = None, 0  # The response, kept until something changes (or a minute passes: the flags depend on the time).
-        self.packed = None  # (body, its gzip, its ETag): made once per distinct body, not once per rebuild.
-
-    def day(self):
-        return datetime.fromtimestamp(self.clock(), timezone.utc).date().isoformat()
-
-    # State: {'sources': {id: {ok, tried, fails, next}}, 'jobs': {id: {firm, role, location, url, posted, deadline, first, last, closed, src}}}
-    def setup(self):
-        with self.lock:
-            if self.ready:
-                return
-            self.registry = self._sources if self._sources is not None else load_sources()
-            self.by_id = {s['id']: s for s in self.registry}
-            self.directory = Path(self._directory) if self._directory else state_directory()
-            self.state = {'sources': {}, 'jobs': {}}
-            self.saved = 0
-            try:
-                saved = json.loads((self.directory / 'tracker.json').read_text())
-                if saved.get('v') == 1 and isinstance(saved.get('sources'), dict) and isinstance(saved.get('jobs'), dict):
-                    self.state = {'sources': saved['sources'], 'jobs': saved['jobs']}
-            except FileNotFoundError:
-                pass
-            except (OSError, ValueError, AttributeError):
-                self.log('tracker: the saved history could not be read; starting again')
-            firms = {s['firm'] for s in self.registry}
-            for jid, job in list(self.state['jobs'].items()):
-                if not isinstance(job, dict) or not isinstance(job.get('src', []), list):
-                    del self.state['jobs'][jid]  # A damaged entry must not stop the feed from starting.
-                    continue
-                job['src'] = [s for s in job.get('src', []) if s in self.by_id]
-                if job.get('firm') not in firms or (not job['src'] and not job.get('closed')):
-                    del self.state['jobs'][jid]
-            self.ready = True
-
-    def log(self, message):
-        print(message, file=sys.stderr, flush=True)
-
-    def start(self):
-        """Starts the background refresh on the first request; later calls do nothing."""
-        self.setup()
-        with self.lock:
-            if self.thread or not self.autostart:
-                return
-            self.thread = Thread(target=self.run, name='tracker', daemon=True)
-            self.thread.start()
-
-    def run(self):
-        while True:
-            try:
-                self.refresh()
-            except Exception as error:
-                self.log(f'tracker: refresh failed: {type(error).__name__}')
-            time.sleep(30)
-
-    def source_state(self, sid):
-        return self.state['sources'].setdefault(sid, {'ok': 0, 'tried': 0, 'fails': 0, 'next': 0})
-
-    def refresh(self):
-        """Reads every board that is due, at most WORKERS at a time; returns how many it read."""
-        self.setup()
-        now = self.clock()
-        with self.lock:
-            due = [s for s in self.registry if now >= self.source_state(s['id'])['next'] and now - self.source_state(s['id'])['ok'] >= REFRESH]
-        if due:
-            with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-                list(pool.map(self.read, due))
-            self.save(force=True)
-        return len(due)
-
-    def read(self, src):
-        try:
-            jobs = collect(src, self.client(time.monotonic() + BUDGET))
-            with self.lock:
-                listed = any(src['id'] in job['src'] and not job['closed'] for job in self.state['jobs'].values())
-                st = self.source_state(src['id'])
-                st['empty'] = st.get('empty', 0) + 1 if not jobs and listed else 0
-                doubted = 0 < st['empty'] < EMPTY_READS
-            if doubted:  # One empty reply is more likely an outage than every posting closing at once; repeated, it's real.
-                raise FeedError('The board listed no postings.')
-        except Exception as error:  # A board that fails keeps its last good postings.
-            with self.lock:
-                st = self.source_state(src['id'])
-                st['tried'], st['fails'] = self.clock(), st['fails'] + 1
-                st['next'] = st['tried'] + min(BACKOFF_MAX, BACKOFF_FIRST * 2 ** (st['fails'] - 1))
-                self.body = None
-            self.log(f'tracker: {src["id"]} failed: {type(error).__name__}: {str(error)[:120]}')
-            return
-        with self.lock:
-            self.merge(src, jobs)
-        self.save()
-
-    def merge(self, src, rows):
-        """Puts a fully read board into the history; a posting it no longer lists is closed once no board lists it."""
-        now, day = self.clock(), self.day()
-        st = self.source_state(src['id'])
-        st['ok'], st['tried'], st['fails'], st['next'] = now, now, 0, 0
-        jobs, firm = self.state['jobs'], src['firm']
-        # A board that was read is the word on its own mirrors that are failing now.
-        group = src.get('mirror') or src['id']
-        authority = {src['id']} | {s['id'] for s in self.registry if (s.get('mirror') or s['id']) == group and self.source_state(s['id'])['fails']}
-        by_url, by_title = {}, {}
-        for jid, job in jobs.items():
-            if job['firm'] == firm:
-                by_url[job['url']] = jid
-                by_title.setdefault(norm(job['role']), []).append(jid)
-        seen = set()
-        for r in rows:
-            # The same posting on another board has another link and may word its location differently.
-            jid = by_url.get(r['url']) or next((j for j in by_title.get(norm(r['role']), []) if same_place(jobs[j]['location'], r['location'])), r['id'])
-            job = jobs.get(jid)
-            if job is None:
-                job = jobs[jid] = {'firm': firm, 'role': r['role'], 'location': r['location'], 'url': r['url'], 'posted': r['posted'],
-                                   'deadline': r['deadline'], 'first': day, 'last': day, 'closed': '', 'src': []}
-                by_title.setdefault(norm(r['role']), []).append(jid)
-            elif job['src'] in ([], [src['id']]):
-                # The only board listing it, read again, or a closed posting back on any board: this sighting's
-                # link and details win, but a value it leaves out never wipes the one kept. Listed on two boards,
-                # neither takes over, so its link doesn't flip with each board's refresh.
-                for k in ('role', 'location', 'url', 'posted', 'deadline'):
-                    job[k] = r[k] or job[k]
-            else:  # Another board of the same bank lists it too: fill in what the first one left out.
-                for k in ('location', 'posted', 'deadline'):
-                    job[k] = job[k] or r[k]
-            job.update(last=day, closed='', src=sorted({*job['src'], src['id']}))
-            by_url[job['url']] = jid
-            seen.add(jid)
-        for jid, job in jobs.items():
-            if job['firm'] == firm and jid not in seen and authority & set(job['src']):
-                job['src'] = [s for s in job['src'] if s not in authority]
-                if not job['src'] and not job['closed']:
-                    job['closed'] = day
-        cutoff = (datetime.fromtimestamp(now, timezone.utc).date() - timedelta(days=KEEP_CLOSED_DAYS)).isoformat()
-        for jid in [j for j, job in jobs.items() if job['closed'] and job['closed'] < cutoff]:
-            del jobs[jid]
-        self.body = None
-
-    def save(self, force=False):
-        """The history, written whole and atomically (at most every 15 seconds unless forced)."""
-        with self.lock:
-            if not force and self.clock() - self.saved < 15:
-                return
-            self.saved = self.clock()
-            text = json.dumps({'v': 1, **self.state}, separators=(',', ':'))
-        try:
-            self.directory.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile('w', dir=self.directory, prefix='.tracker-', suffix='.tmp', delete=False) as out:
-                out.write(text)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(out.name, self.directory / 'tracker.json')
-        except OSError:
-            self.log('tracker: the history could not be saved')
-
-    def response(self):
-        """The JSON for GET /api/tracker, from what is cached; it never waits for a refresh."""
-        return self.reply()[0]
-
-    def reply(self):
-        """(the JSON, the same gzipped, its ETag). The list is some 200 KB and changes only when boards
-        are read again (every 3 hours), so until then a browser that has it is told so (304), and one
-        that hasn't gets about a tenth."""
-        self.start()
-        with self.lock:
-            if self.body is None or self.clock() - self.built > 60:
-                self.body, self.built = json.dumps(self.build(), ensure_ascii=False, separators=(',', ':')).encode(), self.clock()
-            if self.packed is None or self.packed[0] != self.body:
-                self.packed = (self.body, gzip.compress(self.body, 6, mtime=0), f'"{sha256(self.body).hexdigest()[:32]}"')
-            return self.packed
-
-    def build(self):
-        now = self.clock()
-        groups = {}
-        for s in self.registry:
-            groups.setdefault(s.get('mirror') or s['id'], []).append(self.source_state(s['id']))
-        sources = []
-        for s in self.registry:
-            members = groups[s.get('mirror') or s['id']]
-            ok = max(m['ok'] for m in members)  # A bank's board counts as read when any copy of it was.
-            failing = any(m['fails'] for m in members) and now - ok >= REFRESH + 1800
-            sources.append({'id': s['id'], 'company': s['firm'], 'firmType': 'ib', 'coverage': 'live', 'url': s['careers'],
-                            'updatedAt': int(ok), 'error': ERROR if failing else '', 'stale': ok == 0 or now - ok >= STALE})
-        jobs = [{'id': jid, 'company': j['firm'], 'firmType': 'ib', 'role': j['role'], 'location': j['location'], 'posted': j['posted'],
-                 'url': j['url'], 'closes': j['closed'] or j['deadline'], 'closed': bool(j['closed'])} for jid, j in self.state['jobs'].items()]
-        jobs.sort(key=lambda j: (j['closed'], j['company'], j['role'], j['id']))
-        return {'sources': sources, 'jobs': jobs[:MAX_JOBS]}
-
-
-TRACKER = Tracker()

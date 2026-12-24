@@ -1,7 +1,7 @@
 """Keeps the firms and programs up to date by itself, from the firms' own job boards. No AI and no key.
 
     python3 -B crm/engine/watch.py                reads the boards that are due and saves what changed
-    python3 -B crm/engine/watch.py --push         the same, then commits crm/data and pushes this branch (never main)
+    python3 -B crm/engine/watch.py --push         the same, then commits data/ and pushes this branch
     python3 -B crm/engine/watch.py --leads FILE   puts programs found by search in the review queue
 
 While the app is open it does this by itself, without a pause (keep): see `pace` for how often each board is read.
@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 import boards
 import facts
 import intake
+import workbooks
 from intake import fold
 from store import DATA, HERE, OPENINGS, PUBLIC, SOURCES, Store, digest, load, locked, next_id, now, save
 
@@ -36,7 +37,6 @@ BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
 RETRY, RETRY_LONGEST = 10 * 60, 3600  # after a fault: no internet, or a broken answer
 NO = (401, 403, 429)  # answers that mean: not now, not you
 WORKERS, STOP = 10, 480  # boards at once; seconds after which no further board is started
-KINDS = {'Bulge Bracket': 'Bulge bracket', 'Elite Boutique': 'Elite boutique', 'Middle Market': 'Middle market bank', 'Regionals': 'Regional bank'}
 VENDORS = re.compile(r'(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|myworkday(jobs|site)\.com|oraclecloud\.com|tal\.net|adp\.com|ultipro\.com|clearcompany\.com|bamboohr\.com|eightfold\.ai|atsondemand\.com|activehosted\.com)$')
 
 
@@ -46,12 +46,9 @@ def seconds(at):
 
 # ---- Firms ----
 def firms(sources):
-    """[{Firm, Firm type, ...}]: the tracker's list (src/data/firms.ts), then the firms in boards.json."""
-    text = (boards.ROOT / 'src/data/firms.ts').read_text(encoding='utf-8')
-    out = {}
-    for label, names in re.findall(r"label: '([^']+)',\s*firms: \[(.*?)\]", text, re.S):
-        for a, b in re.findall(r"'([^']+)'|\"([^\"]+)\"", names):
-            out[a or b] = {'Firm': a or b, 'Firm type': KINDS[label]}
+    """[{Firm, Firm type, ...}]: the banks in firms.json, by standing, then the firms in boards.json."""
+    banks = json.loads((HERE / 'engine/firms.json').read_text(encoding='utf-8'))
+    out = {firm: {'Firm': firm, 'Firm type': kind} for kind, names in banks.items() for firm in names}
     for s in [*sources, *boards.followed()]:
         row = out.setdefault(s['firm'], {'Firm': s['firm'], 'Firm type': s.get('type', '')})
         host = re.sub(r'^www\.', '', urlsplit(s['careers']).hostname or '')
@@ -182,7 +179,9 @@ class Book:
                 continue
             for r in self.programs if row['kind'] == 'Full-time analyst' else ():  # saved as a summer program before its page was read
                 if r['values']['Cycle'] == row['cycle'].replace('Full-time', 'Summer') and any(p['link'] == row['link'] and p.get('title') == row['title'] for p in r['postings']):
-                    r['values'].update({'Cycle': row['cycle'], 'Program type': row['kind']})
+                    for field, value in (('Cycle', row['cycle']), ('Program type', row['kind'])):
+                        self.note(r, field, r['values'].get(field, ''), value, row['link'], 'Its page describes a full-time job that starts that summer.')
+                        r['values'][field] = value
             r, p = self.place(firm, row, sid)
             day, words = row.pop('past', None) or ('', '')
             if day and p and day in p.get('dues', {}).values():  # the last day we saved is over, and the page still gives it
@@ -245,6 +244,7 @@ class Book:
 
     def settle(self, r):
         """A program's own values, worked out from its postings."""
+        began = r['values'].get('Opened on', '')
         for x in (*r['postings'], r['values']):  # a firm that uses one posting again and again: its first day is from another season
             name = 'Opened on' if x is r['values'] else 'opened'
             if x.get(name) and x[name] < boards.first_day(r['values']['Cycle']):
@@ -278,6 +278,8 @@ class Book:
             r['values']['Opened on'] = min(days, default=self.today)
         elif old.get('Opened on'):
             want.pop('Opened on', '')
+        if began and not fresh and up and not r['values'].get('Opened on') and not want.get('Opened on'):
+            self.note(r, 'Opened on', began, '', best['link'], 'That was the day a form to register interest went up.' if form else 'That day is from an earlier season. The firm uses one posting again and again.')
         for field, value in want.items():
             if old.get(field, '') == value or not value and field != 'Deadline':
                 continue
@@ -395,6 +397,7 @@ def _run(sources, reader, data, at, every, clock, sites, most):
 def keep(store):
     """For as long as the app runs. A run takes the ten boards that have waited longest, so an opening shows as soon as those are in."""
     store.settle_in()
+    workbooks.bring_in(store)
     sources, sites, since = boards.sources(), boards.Sites(), time.monotonic()
     while True:
         if time.monotonic() - since > 6 * 3600:  # what robots.txt says is looked up again
@@ -431,15 +434,15 @@ def leads(found, data=DATA, at=None):
 
 
 def push():
-    """Commits crm/data alone and pushes the branch it is on. Refuses main."""
-    git = lambda *a, ok=False: subprocess.run(['git', '-C', str(HERE.parent), *a], capture_output=True, text=True, check=not ok)
-    branch = git('branch', '--show-current').stdout.strip()
-    if branch in ('', 'main', 'master'):
-        raise SystemExit('Not pushed: the CRM never goes to main.')
-    git('add', '--', 'crm/data')
-    if git('diff', '--cached', '--quiet', '--', 'crm/data', ok=True).returncode == 0:
+    """Commits data/ alone and pushes the branch it is on. Never to main of the interview prep app."""
+    git = lambda *a, ok=False: subprocess.run(['git', '-C', str(HERE), *a], capture_output=True, text=True, check=not ok)
+    branch, where = git('branch', '--show-current').stdout.strip(), git('remote', 'get-url', 'origin', ok=True).stdout
+    if not branch or branch == 'main' and 'wsp-career-prep' in where:  # that repository is the interview prep app's
+        raise SystemExit('Not pushed: the CRM never goes to main there.')
+    git('add', '--', 'data')
+    if git('diff', '--cached', '--quiet', '--', 'data', ok=True).returncode == 0:
         return 'nothing new to push'
-    git('commit', '-m', 'CRM: job boards read', '--', 'crm/data')
+    git('commit', '-m', 'CRM: job boards read', '--', 'data')
     for _ in range(3):
         if git('push', '-u', 'origin', f'HEAD:{branch}', ok=True).returncode == 0:
             return f'pushed to {branch}'
@@ -450,7 +453,7 @@ def push():
 if __name__ == '__main__':
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument('--all', action='store_true', help='read every board, not only those that are due')
-    ask.add_argument('--push', action='store_true', help='commit crm/data and push this branch')
+    ask.add_argument('--push', action='store_true', help='commit data/ and push this branch')
     ask.add_argument('--leads', metavar='FILE', help='programs found by search, as JSON')
     args = ask.parse_args()
     where = DATA if args.push else Store().data

@@ -1,12 +1,17 @@
 # WallStreetPrep-CRM
 
-The recruiting CRM: firms, programs, clubs and universities, with job boards it reads by itself.
+Wall Street Prep's recruiting CRM: firms, programs, clubs, universities, interview questions and prep material. It reads
+the firms' own job boards by itself, and Ask answers questions about what is in it.
 
-- `crm/` is the app. [crm/README.md](crm/README.md) explains it, and [crm/MAINTAINING.md](crm/MAINTAINING.md) says how to run it for a team.
-- `resume-builder/` and `src/data/` hold the four files the app reads from outside its folder: the job board readers and list, the firms and the US locations.
+    git clone https://github.com/clementeschuster74-ops/WallStreetPrep-CRM.git
+    cd WallStreetPrep-CRM
+    python3 -B crm/engine/server.py
 
-To open it on a Mac, double-click `crm/Start Recruiting CRM.command`. To run its tests:
+Then open http://127.0.0.1:4310. On a Mac you can double-click `crm/Start Recruiting CRM.command` instead. It needs
+Python 3.12 or later, and nothing else to install. Ask also needs Codex, signed in once with `codex login`.
 
-    python3 -B -m unittest discover -s crm/tests
+- [crm/README.md](crm/README.md): what is where, the rules, and how to add a field, a firm or a job board.
+- [crm/MAINTAINING.md](crm/MAINTAINING.md): how to run it for a team, look after it and hand it over.
 
-What people add stays in `crm/private/` on their own computer. Git leaves that folder out. Workbooks, records loaded from them and logos never go in this repository.
+This repository is public. It holds the code, public job postings, and the records and logos from Wall Street Prep's own
+workbooks. What people add in the app stays in `crm/private/` on their own computer, which git leaves out.

@@ -655,10 +655,23 @@
   },
   "places": {
     "US": {
-      "New York": "New York, NY", "San Francisco": "San Francisco, CA", "Los Angeles": "Los Angeles, CA", "Chicago": "Chicago, IL",
-      "Boston": "Boston, MA", "Houston": "Houston, TX", "Dallas": "Dallas, TX", "Austin": "Austin, TX", "Atlanta": "Atlanta, GA",
-      "Charlotte": "Charlotte, NC", "Richmond": "Richmond, VA", "Minneapolis": "Minneapolis, MN", "Philadelphia": "Philadelphia, PA",
-      "Seattle": "Seattle, WA", "Denver": "Denver, CO", "Greenwich": "Greenwich, CT", "Stamford": "Stamford, CT"
+      "New York": "New York, NY",
+      "San Francisco": "San Francisco, CA",
+      "Los Angeles": "Los Angeles, CA",
+      "Chicago": "Chicago, IL",
+      "Boston": "Boston, MA",
+      "Houston": "Houston, TX",
+      "Dallas": "Dallas, TX",
+      "Austin": "Austin, TX",
+      "Atlanta": "Atlanta, GA",
+      "Charlotte": "Charlotte, NC",
+      "Richmond": "Richmond, VA",
+      "Minneapolis": "Minneapolis, MN",
+      "Philadelphia": "Philadelphia, PA",
+      "Seattle": "Seattle, WA",
+      "Denver": "Denver, CO",
+      "Greenwich": "Greenwich, CT",
+      "Stamford": "Stamford, CT"
     },
     "UK": {"London": "London", "Edinburgh": "Edinburgh", "Manchester": "Manchester"}
   },

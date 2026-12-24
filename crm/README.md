@@ -1,12 +1,13 @@
 # Recruiting CRM
 
 Firms, programs, clubs, universities, interview questions and prep material. Programs keep themselves up to date from
-the firms' own job boards, and Ask answers questions about all of it. It lives in this folder, on its own branch, and never goes to `main`.
+the firms' own job boards, and Ask answers questions about all of it. Everything it needs is in this folder.
 
     python3 -B crm/engine/server.py                      the app, at http://127.0.0.1:4310
                                                          (on a Mac, double-click Start Recruiting CRM.command)
     python3 -B crm/engine/watch.py                       read the job boards that are due (add --push to commit and push)
     python3 -B crm/engine/watch.py --leads FILE          put programs found by search in the review queue
+    python3 -B crm/engine/workbooks.py                   write this copy's workbook records and logos into data/
     python3 -B -m unittest discover -s crm/tests         the engine's tests; no network
 
 Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`. While the app is
@@ -18,7 +19,7 @@ firm that is about to open every minute, and a board that turned it away in the 
 | `schema.json`                                      | Every kind of record, its fields and its lists. The forms, checks and imports read this one file                                |
 | `ui/`                                              | The page                                                                                                                        |
 | `engine/boards.py`                                 | Reads job boards politely, and says which program and country a posting is for                                                  |
-| `engine/boards.json`                               | Boards of firms the Applications tracker does not cover. Same format as `resume-builder/tracker_sources.json`                   |
+| `engine/boards.json`                               | Job boards, one entry for each firm. `engine/feeds.json` has more, in the same format; an entry here wins                       |
 | `engine/watch.py`                                  | The updater: compares, saves, asks when unsure                                                                                  |
 | `engine/store.py`                                  | What people add, approve and undo                                                                                               |
 | `engine/intake.py`                                 | Checks everything a person adds, and the fields they make                                                                       |
@@ -26,15 +27,24 @@ firm that is about to open every minute, and a board that turned it away in the 
 | `engine/server.py`                                 | The server and its calls                                                                                                        |
 | `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it                                                        |
 | `engine/people.py`                                 | Only when shared: who may use it, and signing them in                                                                           |
-| `data/`                                            | Written by the updater. **Public**: job postings only                                                                           |
+| `data/`                                            | Written by the updater. **Public**: job postings, and what came from the original workbooks                                     |
 | `private/`                                         | Written by the app: what people add, uploaded files, conversations and memory. Not in git, only on this computer, so back it up |
 
-It reads three things outside this folder and changes none: `resume-builder/tracker_feeds.py` and
-`tracker_sources.json` (the board adapters and list), `src/data/firms.ts` (the firms) and `src/data/usLocations.ts`.
+`engine/feeds.py` has one reader for each kind of job board, `firms.json` the firms and the names they go by, and
+`places.json` the words that tell a posting's country. `engine/clean.py` decides what Ask may read.
+
+## The original workbooks
+
+`data/workbooks.json` and `data/logos/` hold what came from Wall Street Prep's own workbooks. A copy loads what it lacks when it starts, signs
+it `XLSX`, and never puts it over a person's answer. Records are matched by name, not by number, so the updater can add
+firms and programs meanwhile. To publish a change made on a copy that has the workbooks: close the app there, run
+`workbooks.py`, look through what it wrote, and commit it. It leaves out names and contact details of people, chat invite links,
+what people added, and all history, and says how many it left out.
 
 ## Rules
 
-- This repository is public. Workbooks, internal records and reviews, and anything people add stay out of git.
+- This repository is public. The records and logos from the original workbooks are in it because their owner chose so on
+  December 24, 2026. The workbooks themselves, names and contact details of people, keys, and anything people add stay out.
 - A person's own word is enough: what someone confirms is saved under their letters, with a page behind it or without.
 - Saves by itself: what a firm's own board says. Waits for a person: anything found by search, any posting with no
   country, a deadline the posting gives without a year or in two ways, a title that may not be a program, and any answer
@@ -60,6 +70,7 @@ running and hand it over. These settings go in `server.env`:
 | `CRM_ISSUER`                         | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0`                                                                                               |
 | `CODEX_API_KEY`                      | An OpenAI key for Ask. Set a monthly limit for it at OpenAI                                                                                                          |
 | `CRM_KEPT_FROM_ASK`                  | Letters whose additions Ask never reads, so they never go to OpenAI. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
+| `CRM_ASK`                            | `off` switches Ask off, and says so when someone asks. Nothing goes to OpenAI                                                                                        |
 | `CRM_MODEL`, `CRM_ASKS_A_DAY`        | If wanted: the model Codex uses, and questions a day for each person (60)                                                                                            |
 
 There are no passwords. An owner keeps the list on the People page: _adder_ (additions wait in Updates), _editor_ (saves,
@@ -71,7 +82,7 @@ on a disk that stays, with a backup. To move a CRM from a Mac to the server, mov
 
 - **A field, a list term or a kind of record**: a line in `schema.json`. A column under `worked` is counted from the records
   that point at it (programs, next deadline, a season's opening) and never typed. `groups` is the menu.
-- **A firm's job board**: an entry in `engine/boards.json`. `provider` is one of the adapters in `tracker_feeds.py`.
+- **A firm's job board**: an entry in `engine/boards.json`. `provider` is one of the readers in `feeds.py`.
   Without a `provider` the firm has a record and is followed by search and by people, because there is no board we may read.
 - **A detail read from postings** (visa, GPA, pay, tests, cover letter...): a rule in `engine/facts.py`. Raise `EDITION` there and
   every posting is read again. A detail is saved with the posting's own words, only when all its offices agree, and never over

@@ -20,7 +20,7 @@
       }
     },
     {
-      "files": ["engine/boards.json", "data/openings.json"],
+      "files": ["engine/boards.json", "data/openings.json", "data/workbooks.json"],
       "options": {
         "printWidth": 9999,
         "bracketSpacing": false,

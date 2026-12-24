@@ -10,6 +10,7 @@ Nothing here opens a file other than the schema: store.py is the only writer.
 `records` is [{id, type, values}], the same list the page is built from.
 """
 import base64
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -21,6 +22,7 @@ from urllib.parse import unquote_plus, urlsplit
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = json.loads((HERE.parent / 'schema.json').read_text(encoding='utf-8'))
+SHIPPED = copy.deepcopy(SCHEMA)  # as it came, before anyone here added fields or choices
 TYPES = SCHEMA['types']
 MOST = 2_000_000  # bytes a message may unpack to
 LONG = 10_000  # characters in an answer or a summary
@@ -106,8 +108,8 @@ def read_link(text):
         return '', NOT_A_LINK
     if '@' in u.netloc or not re.fullmatch(r'[a-z0-9_-]+(\.[a-z0-9_-]+)+', host, A) or re.search(r'\.\d+$', host, A):
         return '', NOT_A_LINK
-    if FORUM.search(host):
-        return '', 'Social pages and forums do not count as a source. Use the official page.'
+    if FORUM.search(host) or CHAT.search(f'{host}{u.path}'):
+        return '', 'Social pages, group chats and forums do not count as a source. Use the official page.'
     scheme = u.scheme.lower()
     query = '&'.join(p for p in u.query.split('&') if p and not TRACK.match(unquote_plus(p.split('=')[0])))
     out = f'{scheme}://{host}' + (f':{port}' if port and port != {'http': 80, 'https': 443}[scheme] else '')
@@ -138,6 +140,9 @@ def equal(type_, name, a, b):
     return bool(f and f['kind'] == 'link' and a and b and link_key(a) == link_key(b) and urlsplit(a).query == urlsplit(b).query)
 
 
+CHAT = re.compile(r'\b(?:groupme\.com|chat\.whatsapp\.com|wa\.me/|discord\.(?:gg|com)/|t\.me/|telegram\.me/|signal\.group|slack\.com|teams\.microsoft\.com/l/)', A | re.I)  # a way into a private group
+
+
 def person(text):
     """Why a text may not be saved: it holds a way to reach someone, or names them."""
     if re.search(r'[\w.+-]+@[\w-]+\.\w+', text, A):
@@ -146,6 +151,8 @@ def person(text):
         return 'Take out the phone number. Contact details are never saved.'
     if re.search(r'linkedin\.com/in/', text, re.I):
         return 'Take out the profile link. People are never saved.'
+    if CHAT.search(text):
+        return 'Take out the group chat link. Chats are private.'
     for known in SCHEMA['notPeople']:  # firms and brands that read like a name
         text = text.replace(known, 'it')
     if re.search(r'\b(?:Mr|Ms|Mrs|Mx|Dr|Prof)\.? [A-Z][a-z]+', text, A) or re.search(r'\b(?:[Cc]ontact|[Aa]sk for|[Ss]peak to|[Tt]alk to|[Ee]mail|[Rr]each out to|[Pp]resident|[Cc]aptain|[Rr]ecruiter)(?: is)?:? [A-Z][a-z]+ [A-Z][a-z]+\b', text, A):
@@ -253,20 +260,42 @@ def name_of(x):
     return f'{x["values"].get("Firm", "")}, {title_of(x)}' if x['type'] == 'program' else title_of(x)
 
 
+class Saved:
+    """Finds the saved record that a new one would repeat, without going through them all."""
+    def __init__(self, records):
+        self.at, self.place = {}, {}
+        for r in records:
+            self.put(r)
+
+    @staticmethod
+    def keys(type_, values):
+        """What two records of a kind share when they are one: first the link, then the name or the website."""
+        t = TYPES[type_]
+        link = link_key(values.get(t['link'])) if type_ == 'program' and values.get(t['link']) else ''
+        site = values.get('Website domain') if type_ in ('firm', 'school') else ''
+        return [(type_, 'link', link)] if link else [], [(type_, 'same', *(fold(values.get(n)) for n in t['same'])), *([(type_, 'site', site)] if site else [])]
+
+    def put(self, r):
+        """A new record, or one whose values changed."""
+        self.place.setdefault(id(r), len(self.place))
+        for k in sum(self.keys(r['type'], r['values']), []):
+            if r not in (l := self.at.setdefault(k, [])):
+                l.append(r)
+
+    def drop(self, r):
+        self.place.pop(id(r), None)
+
+    def find(self, type_, values):
+        for n, keys in enumerate(self.keys(type_, values)):
+            found = [r for k in keys for r in self.at.get(k, ()) if id(r) in self.place and k in self.keys(type_, r['values'])[n]]
+            if found:
+                return min(found, key=lambda r: self.place[id(r)])
+        return None
+
+
 def twin(type_, values, records):
     """The saved record that a new one would repeat, or None."""
-    t = TYPES[type_]
-    own = [r for r in records if r['type'] == type_]
-    key = link_key(values.get(t['link'])) if type_ == 'program' and values.get(t['link']) else ''
-    for r in own:
-        if key and r['values'].get(t['link']) and link_key(r['values'][t['link']]) == key:
-            return r
-    for r in own:
-        if all(fold(r['values'].get(n)) == fold(values.get(n)) for n in t['same']):
-            return r
-        if type_ in ('firm', 'school') and values.get('Website domain') and r['values'].get('Website domain') == values['Website domain']:
-            return r
-    return None
+    return Saved(r for r in records if r['type'] == type_).find(type_, values)
 
 
 # ---- A pasted message
@@ -330,7 +359,7 @@ def initials(by):
 
 def receive(items, records, queue, now):
     """Adds to `queue` and says what happened to each item. A bad item is refused with its reason; the rest go in."""
-    today, saved = now[:10], {r['id']: r for r in records}
+    today, saved, twins = now[:10], {r['id']: r for r in records}, Saved(records)
     ids, said = {}, []
     # A firm comes before the program that needs it, whatever order they were sent in.
     for x in sorted(items, key=lambda x: bool(x.get('needs'))):
@@ -371,7 +400,7 @@ def receive(items, records, queue, now):
                 problem = problem or wrong and f'{f["name"]}: {wrong}'
                 if value:
                     row[f['name']] = value
-            same = None if problem else twin(x['type'], row, records)
+            same = None if problem else twins.find(x['type'], row)
             if same:
                 note('saved already', f'{name_of(same)} is {same["id"]}.')
                 ids[x['id']] = ''

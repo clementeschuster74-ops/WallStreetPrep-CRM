@@ -25,6 +25,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import ask
 import intake
 import watch
+import workbooks
 from intake import Refused
 from people import MAY, STAY, TRY, Door
 from store import HERE, PRIVATE, Store
@@ -167,7 +168,9 @@ class Handler(BaseHTTPRequestHandler):
         me = {'me': {'by': self.me['by'], 'role': self.me['role']}} if self.me else {}
         # A picture for a record is a file named after its id, private/logos/FRM-001.png. A new picture gets a new address, so the old one is not kept.
         logos = {f.stem: f'/logos/{f.name}?v={f.stat().st_mtime_ns}' for f in sorted(self.logos.glob('*')) if TYPES.get(f.suffix, '').startswith('image/')}
-        return {**self.store.view(), 'watching': True, 'mine': self.store.mine(), 'logos': logos, **me}
+        page, came = self.store.view(), workbooks.logos(self.store.shipped)
+        logos = {**{r['id']: f'/logos/came/{came[n]}' for r in page['records'] if (n := workbooks.logo_name(r)) in came}, **logos} if came else logos
+        return {**page, 'watching': True, 'mine': self.store.mine(), 'logos': logos, **me}
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -195,13 +198,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, intake.SCHEMA)
         if path == '/api/ask':
             return self.reply(200, {k: v for k, v in ask.load(self.store).items() if k in ('threads', 'memory')})
-        root, name = (self.files, path[7:]) if path.startswith('/files/') else (self.logos, path[7:]) if path.startswith('/logos/') else (UI, path.lstrip('/') or 'index.html')
+        root, name = (self.files, path[7:]) if path.startswith('/files/') else (self.store.shipped / 'logos', path[12:]) if path.startswith('/logos/came/') else (self.logos, path[7:]) if path.startswith('/logos/') else (UI, path.lstrip('/') or 'index.html')
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():
             return self.reply(404, {'error': 'There is nothing at that address.'})
         if root is self.files:  # someone's upload: saved to disk, never run as a page of this app
             return self.reply(200, file.read_bytes(), 'application/octet-stream', **{'Content-Disposition': 'attachment'})
-        self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'), **({'Cache-Control': 'private, max-age=604800'} if root is self.logos else {}))
+        self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'), **({'Cache-Control': 'private, max-age=604800'} if path.startswith('/logos/') else {}))
 
     def do_DELETE(self):
         if not self.let_in():
@@ -266,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/people' and self.door:
                 return self.reply(200, {'people': self.door.change(self.me, given), 'me': self.me['id']})
             elif path == '/api/schema':
-                self.store.alter(given)
+                self.store.alter({**given, 'by': self.me['by'] if self.me else 'you'})  # what nobody signed is kept from Ask with the workbooks
                 return self.reply(200, {'schema': intake.SCHEMA})
             elif path == '/api/mine':
                 self.store.keep_mine(given)

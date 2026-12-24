@@ -1,0 +1,176 @@
+"""The records of the original workbooks (signed XLSX), and the logos, as files that come with the CRM.
+
+    python3 -B crm/engine/workbooks.py      on the copy that has them: writes data/workbooks.json and data/logos/
+
+A copy that starts brings in what it does not have yet (bring_in), still signed XLSX, so Ask stays shut out of it. Two copies
+number their records differently, so nothing here goes by number: a record is named by the fields that tell it from others.
+What people added, their corrections, chats and sign-ins are never written out.
+"""
+import contextlib
+import json
+import shutil
+
+import intake
+from intake import Refused, TYPES, fold
+from store import DATA, FIELDS, OWN, PRIVATE, PUBLIC, Store, digest, load, locked, save, view
+
+FILE, BY, PICTURES = 'workbooks.json', 'XLSX', ('.png', '.jpg', '.webp', '.svg')
+
+
+def name_of(type_, values):
+    """The fields that tell a record from the others of its kind."""
+    t = TYPES[type_]
+    return {n: values[n] for n in dict.fromkeys([*t['same'], *([t['link']] if type_ == 'program' else []), *(['Website domain'] if type_ in ('firm', 'school') else [])]) if values.get(n)}
+
+
+def logo_name(r):
+    return '-'.join([r['type'], *(fold(r['values'].get(n)).replace(' ', '-') for n in TYPES[r['type']]['same'])])[:150]
+
+
+def logos(folder):
+    """{name: file name} of the pictures that came with the CRM."""
+    return {f.stem: f.name for f in sorted((folder / 'logos').glob('*')) if f.suffix in PICTURES}
+
+
+# ---- Out
+def export(store, out=DATA):
+    """Writes each record and field that the workbooks gave, with the value it has now. No history, nothing removed, nothing waiting."""
+    own, public, seen = load(store.private, OWN), {r['id']: r for r in load(store.data, PUBLIC)['records']}, store.view()
+    page, at = {r['id']: r for r in seen['records']}, {x['id']: x['record'] for x in seen['activity']}  # at: where a line's record is by now
+    left, made, sets = dict(names_and_contacts=0, added_by_people=0), {}, {}
+
+    def private(text):
+        left['names_and_contacts'] += (bad := bool(text and intake.person(text)))
+        return bad
+
+    def clean(type_, values):
+        """Without a value that names or reaches someone. A record that is named by its number is written out by name."""
+        out = {}
+        for k, v in values.items():
+            f = intake.field_of(type_, k)
+            if f and v and not private(v):
+                r = page.get(v) if f['kind'] == 'ref' else None
+                out[k] = {'of': name_of(r['type'], r['values'])} if r else v
+        return out
+    for x in own['activity']:
+        r = page.get(at.get(x['id']))
+        if x.get('undone') or x.get('undoes') or not r:
+            continue
+        if BY not in x['by'].split(', '):
+            left['added_by_people'] += 1
+            continue
+        new = x['field'] == '' and bool(x.get('values'))
+        now = {k: r['values'].get(k, '') for k in (x['values'] if new else [x['field']])}
+        same = now == (x['values'] if new else {x['field']: x['value']})
+        base = dict(type=r['type'], at=x['at'], **{k: x[k] for k in ('source', 'quote') if x.get(k) and (same or new and k == 'source') and not private(x[k])})
+        if new:
+            made[r['id']] = dict(base, values=now)
+        elif r['id'] in made:
+            made[r['id']]['values'].update(now)
+        elif r['id'] in public:
+            sets[r['id'], x['field']] = dict(base, of=name_of(r['type'], public[r['id']]['values']), values=now)
+    rows = [y for r in [*made.values(), *sets.values()] if (y := dict(r, values=clean(r['type'], r['values'])))['values']]
+    with locked(store.private):  # this copy has them all, and never brings them in again
+        own = load(store.private, OWN)
+        own['brought'] = sorted({*own.get('brought', ()), *map(mark, rows)})
+        save(store.private, OWN, own)
+    fields = [{k: v for k, v in c.items() if k != 'by'} for c in load(store.private, FIELDS)['changes']]
+    line = lambda x: '  ' + json.dumps(x, ensure_ascii=False)
+    (out / FILE).write_text('{\n "fields": [\n' + ',\n'.join(map(line, fields)) + '\n ],\n "records": [\n' + ',\n'.join(map(line, rows)) + '\n ]\n}\n', encoding='utf-8')
+    (out / 'logos').mkdir(exist_ok=True)
+    pictures = 0
+    for f in sorted((store.private / 'logos').glob('*')):
+        if f.suffix in PICTURES and f.stem in page:
+            shutil.copyfile(f, out / 'logos' / (logo_name(page[f.stem]) + f.suffix))
+            pictures += 1
+    return dict(records=len(made), corrections=len(sets), fields=len(fields), logos=pictures, left_out=left)
+
+
+# ---- In
+def mark(row):
+    return digest(json.dumps(row, sort_keys=True, ensure_ascii=False))
+
+
+def bring_in(store):
+    """Adds what this copy does not have yet. A person's own answer is never replaced. Returns how many lines it wrote."""
+    if not (store.shipped / FILE).exists():
+        return 0
+    given = json.loads((store.shipped / FILE).read_text(encoding='utf-8'))
+    have = set(load(store.private, OWN).get('brought', ()))
+    todo = [r for r in given['records'] if mark(r) not in have]
+    if not todo:
+        return 0
+    for change in given['fields']:
+        with contextlib.suppress(Refused):  # it is here by now
+            store.alter(change)
+    with locked(store.private):
+        own, public = load(store.private, OWN), load(store.data, PUBLIC)
+        page, wrote, done = view(public, own), [], own.setdefault('brought', [])
+        ours = {x['record'] for x in own['activity'] if x['field'] == '' and x.get('values')}
+        here, last = intake.Saved(page['records']), {}
+        theirs = {(x['record'], x['field']) for x in own['activity'] if BY not in x['by'].split(', ') and not x.get('undone')}
+        for r in [*page['records'], *({'id': x['record']} for x in own['activity'])]:
+            head, _, n = r['id'].rpartition('-A')
+            if head and n.isdigit():
+                last[head] = max(last.get(head, 0), int(n))
+
+        def named(type_, values):
+            """The values as they are written here, or None while a record they name is not here yet."""
+            out = {}
+            for k, v in values.items():
+                f = intake.field_of(type_, k)
+                if not f:
+                    continue
+                if isinstance(v, dict):
+                    r = here.find(f['to'], v['of'])
+                    if not r:
+                        return None
+                    v = r['id']
+                out[k] = v
+            return out
+        waiting = todo
+        while waiting:  # a record that names another comes after it
+            later = []
+            for row in waiting:
+                t, values = TYPES.get(row['type']), None
+                if t:
+                    values = named(row['type'], row['values'])
+                if values is None:
+                    later.append(row)
+                    continue
+                found = here.find(row['type'], row.get('of') or values)
+                if 'of' in row and not found:
+                    later.append(row)
+                    continue
+                base = dict(at=row['at'], by=BY, source=row.get('source', ''), quote=row.get('quote', ''))
+                if 'of' in row or found and found['id'] in ours:
+                    for k, v in values.items():
+                        old = found['values'].get(k, '')
+                        if old != v and (found['id'], k) not in theirs:
+                            wrote.append(dict(base, id=digest(BY, found['id'], k, v), record=found['id'], label=intake.name_of(found), field=k, old=old, value=v))
+                            found['values'][k] = v
+                            here.put(found)
+                else:
+                    head = t['prefix'].rstrip('-')
+                    last[head] = last.get(head, 0) + 1
+                    new = dict(id=f'{head}-A{last[head]:0{t["digits"]}d}', type=row['type'], values=values)
+                    wrote.append(dict(base, id=digest(BY, new['id'], row['at']), record=new['id'], type=row['type'], label=intake.name_of(new), field='', old='', value=intake.title_of(new), values=dict(values)))
+                    if not found:  # else the updater has it too, and view() makes them one
+                        ours.add(new['id'])
+                        here.put(new)
+                done.append(mark(row))
+            if len(later) == len(waiting):
+                print(f'{len(later)} workbook rows name a record that is not here. They are tried again at the next start.', flush=True)
+                break
+            waiting = later
+        own['activity'] += wrote
+        save(store.private, OWN, own)
+    return len(wrote)
+
+
+if __name__ == '__main__':
+    from pathlib import Path
+    store = Store()
+    store.fields()
+    print(json.dumps(export(store), indent=1))
+    print(f'Written to {Path(DATA) / FILE} and {Path(DATA) / "logos"}. Look at both before you push them.')

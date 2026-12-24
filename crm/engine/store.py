@@ -20,7 +20,8 @@ import tempfile
 from pathlib import Path
 
 import intake
-from intake import Refused, TYPES, field_of, fold, name_of, title_of
+from clean import Clean
+from intake import Refused, TYPES, field_of, name_of, title_of
 
 HERE = Path(__file__).resolve().parents[1]
 DATA, PRIVATE = HERE / 'data', HERE / 'private'
@@ -89,14 +90,14 @@ def view(public, own, sources=None, openings=()):
                 if r['values'].get(field) == value:
                     stated.setdefault((r['id'], field), dict(value=value, url=p['link'], quote=quote, at=at, by='watcher'))
     undone = {x['undoes'] for x in own['activity'] if x.get('undoes') and not x.get('undone')}
-    mine, clashes, same, learned = {}, [], {}, []
+    mine, clashes, same, learned, saved = {}, [], {}, [], intake.Saved(records)
     for x in own['activity']:  # oldest first
         if x.get('undone'):
             continue
         if x['field'] == '':
             if x.get('values') is not None:
                 r = dict(id=x['record'], type=x['type'], values=dict(x['values']))
-                twin = intake.twin(r['type'], r['values'], records)
+                twin = saved.find(r['type'], r['values'])
                 if twin:  # the updater found it too, later: one record, and what the person wrote fills its blanks
                     # What they wrote stays, too. Only whether it is open follows the board, because that changes by itself.
                     for k, v in r['values'].items():
@@ -108,24 +109,30 @@ def view(public, own, sources=None, openings=()):
                             learned.append(dict(found, id=digest(twin['id'], k, theirs), field=k, value=theirs, quote='') if found else {})
                         twin['values'][k] = v
                         mine[twin['id'], k] = dict(x, value=v)
-                    r, same[r['id']] = twin, twin['id']
+                    same[r['id']] = twin['id']
+                    r = twin
                 else:
                     records.append(r)
                 by[x['record']] = r
+                saved.put(r)
             elif x['record'] in by:  # a record the updater added and a person took out
+                saved.drop(by[x['record']])
                 records.remove(by.pop(x['record']))
         elif x['record'] in by:
             by[x['record']]['values'][x['field']] = x['value']
+            saved.put(by[x['record']])
             mine[x['record'], x['field']] = x
     for (id_, field), s in stated.items():
+        if id_ not in by:  # someone took the record out
+            continue
         if (id_, field) in mine:
             v = by[id_]['values']
             learned.append(dict(id=digest(id_, field, s['value']), at=s['at'], record=id_, label=f'{v["Firm"]}, {v["Program name"]}', field=field, value=s['value'], source=s['url'], quote=s['quote']))
-        elif id_ in by:
+        else:
             by[id_].setdefault('from', {})[field] = {k: v for k, v in s.items() if k != 'value'}
     for x in [*filter(None, learned), *public['activity']]:  # what the updater learned after a person gave their own answer
         his = mine.get((x['record'], x['field']))
-        if his and not his.get('undoes') and x['at'] > his['at']:
+        if his and x['record'] in by and not his.get('undoes') and x['at'] > his['at']:
             clashes = [c for c in clashes if (c['record'], c['column']) != (x['record'], x['field'])]
             if x['value'] in ('', his['value']):  # it agrees, or says nothing any more
                 continue
@@ -213,48 +220,14 @@ class Store:
         return dict(view(load(self.data, PUBLIC), load(self.private, OWN), load(self.data, SOURCES), load(self.data, OPENINGS)), version=version)
 
     def for_ask(self):
-        """What Ask may read, which is what goes to OpenAI: nothing signed with letters in KEPT_FROM_ASK, and no trace of it."""
-        own = load(self.private, OWN)
+        """What Ask may read: nothing signed with letters in KEPT_FROM_ASK, and nothing that may come from it (clean.py)."""
+        public, own, page = load(self.data, PUBLIC), load(self.private, OWN), (load(self.data, SOURCES), load(self.data, OPENINGS))
         kept = lambda x: bool(KEPT_FROM_ASK & set(x.get('by', '').split(', ')))
-        hidden = [x for x in own['activity'] if kept(x)]
-        told = {(x['record'], x['field'], x.get('value')) for x in hidden} | {(x['record'], k, v) for x in hidden for k, v in (x.get('values') or {}).items()}
-        ids = {x['id'] for x in hidden}
-        blank = lambda x, field, *names: {**x, **{n: '' for n in names if (x.get('record'), x.get(field), x.get(n)) in told}}
-        own = {**own, 'activity': [blank(x, 'field', 'old') for x in own['activity'] if not kept(x) and x.get('undoes') not in ids],
-               'queue': [blank(q, 'column', 'old', 'told') for q in own['queue'] if not kept(q)]}
-        seen, whole = view(load(self.data, PUBLIC), own, load(self.data, SOURCES), load(self.data, OPENINGS)), self.view()
-        known = {r['id']: r for r in seen['records']}
-        # What people add may point at a firm, school or program by a name that only the workbooks gave.
-        titles, all_ = {(r['type'], fold(title_of(r))) for r in seen['records']}, {r['id']: r for r in whole['records']}
-        secret = {(r['type'], fold(title_of(r))) for r in whole['records']}
-        for x in hidden:
-            type_ = x.get('type') or all_.get(x['record'], known.get(x['record'], {})).get('type')
-            if type_:
-                secret.add((type_, fold((x.get('values') or {x['field']: x['value']}).get(TYPES[type_]['title'], ''))))
-        secret -= titles
-
-        def open_(type_, name, value):
-            f = field_of(type_, name)
-            return '' if value and f and f['kind'] == 'ref' and ((f['to'], fold(value)) in secret or value in all_ and value not in known) else value
-        clean = lambda type_, values: {k: open_(type_, k, v) for k, v in values.items()}
-        for r in seen['records']:
-            r['values'] = clean(r['type'], r['values'])
-        for part in ('activity', 'queue', 'drops'):  # lines about a record that is kept back would name it
-            seen[part] = [x for x in seen[part] if not x.get('record') or x['record'] in known]
-        for x in [*seen['activity'], *seen['queue']]:  # labels and reasons are written with everything in view, so here they are written again
-            r = known.get(x.get('record')) or dict(type=x['type'], values=clean(x['type'], x['row']))
-            if x.get('row'):
-                x['row'] = r['values']
-            x['label'] = name_of(r)
-            name = x.get('field') or x.get('column')
-            x.update({k: open_(r['type'], name, x[k]) for k in ('old', 'told', 'new', 'value') if name and x.get(k)})
-        for q in seen['queue']:
-            q.pop('firm', None)
-            if q.get('by', 'watcher') != 'watcher':
-                q['why'] = f'Added by {q["by"]}.'
-        for d in seen['drops']:
-            d['firm'] = known[d['record']]['values'].get('Firm', '')
-        return dict(seen, held=len(hidden))
+        held = sum(map(kept, own['activity']))
+        if not held and not any(map(kept, own['queue'])):
+            return dict(view(public, own, *page), schema=intake.SCHEMA, held=0)
+        clean = Clean(public, own, load(self.private, FIELDS)['changes'], kept)
+        return dict(clean.finish(view(public, clean.own, *page)), schema=dict(types=clean.types, lists=clean.lists), held=held)
 
     @contextlib.contextmanager
     def change(self):

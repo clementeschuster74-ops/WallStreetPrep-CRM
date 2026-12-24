@@ -8,8 +8,6 @@ COPY --from=codex /opt/codex /usr/local/lib/codex
 RUN ln -s ../lib/codex/bin/codex /usr/local/bin/codex
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
-COPY resume-builder/tracker_feeds.py resume-builder/tracker_sources.json resume-builder/
-COPY src/data/firms.ts src/data/usLocations.ts src/data/
 COPY crm crm
 RUN install -d -o crm -m 700 crm/private
 USER crm

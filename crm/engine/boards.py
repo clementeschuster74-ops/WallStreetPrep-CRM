@@ -1,7 +1,6 @@
 """Reads the firms' own public job boards, politely, and says which program each posting is for.
 
-The adapters (Workday, Greenhouse, Oracle and 18 more) are the ones the Applications tracker already uses,
-imported from ../../resume-builder/tracker_feeds.py and not changed. What is different here:
+feeds.py has an adapter for each kind of board (Workday, Greenhouse, Oracle and 18 more). This file does the asking:
 - It says what it is. It never pretends to be a browser.
 - It reads robots.txt first and keeps to it, for itself and for ClaudeBot, because Claude may be the one running it.
 - It waits between requests to one site: 1.2 seconds, or longer when the site asks.
@@ -10,17 +9,14 @@ import datetime as dt
 import html
 import json
 import re
-import sys
 import threading
 import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.append(str(ROOT / 'resume-builder'))  # last, because that folder has a store.py too
-import intake  # noqa: E402
-import tracker_feeds as feeds  # noqa: E402
+import feeds
+import intake
 
 AGENT = 'recruiting-watcher/1.0'
 AGENTS = ('recruiting-watcher', 'claudebot')
@@ -177,7 +173,7 @@ def followed():
 
 
 def sources():
-    """Every board to read: the tracker's, and the ones in boards.json for firms it does not cover."""
+    """Every board to read: the banks' in feeds.json, and the ones in boards.json."""
     out = feeds.load_sources()
     more = [s for s in json.loads(MORE.read_text(encoding='utf-8')) if 'provider' in s]
     have = {s['id'] for s in out}
@@ -328,7 +324,7 @@ def deadline(text, today):
     return day, words, sure and len(found) == 1
 
 
-# ---- Which program a title is for. The rules of src/data/jobFeeds.ts, and COVERED for what they missed on 23 Dec 2026. ----
+# ---- Which program a title is for. The rules of Wall Street Prep's interview app, and COVERED for what they missed on 23 Dec 2026. ----
 I = re.I
 INSIGHT = re.compile(r'\binsights? (?:days?|week|program(?:me)?|event|series|session)s?\b|\bearly insights?\b|\bdiscovery (?:days?|program(?:me)?|series)\b|\b(?:sophomore|freshman|first[- ]year)s? (?:program(?:me)?|insight|summit|series|day|leadership)\b|\bspring (?:insight|week|program(?:me)?)\b', I)
 OTHER = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|(?<!rising )senior|experienced|lateral|attorney|legal|counsel|recruit\w*|talent|consultant|operations|compliance|technology(?!,? (?:(?:&|and) )?media| investment banking)|software|engineer\w*|it|data|marketing|hr|hospitality|conference|graphic|facilities|accounting|controller|audit|business development|business transformation|continuous improvement|coordinator|public relations|human (?:capital|resources)|business analytics|design|client services|shadow|mba|phd)\b', I)
@@ -393,12 +389,8 @@ def program(title, bank=True):
     return (f'Full-time {year}', 'Full-time analyst') if year in years('Full-time') else None
 
 
-# ---- Where a posting is. The same rules as src/data/usLocations.ts, which also tells the UK apart. ----
-def _words(name):
-    text = (ROOT / 'src/data/usLocations.ts').read_text(encoding='utf-8')
-    return re.search(rf"const {name} =\s*'([^']+)'", text)[1].replace('\\\\', '\\')
-
-
+# ---- Where a posting is ----
+_words = json.loads(Path(__file__).with_name('places.json').read_text(encoding='utf-8')).__getitem__
 CODES = _words('CODES')
 ABROAD = re.compile(rf'\b(?:{_words("ABROAD")})\b', I)
 CITIES_ABROAD = re.compile(rf'\b(?:{_words("CITIES_ABROAD")})\b', I)

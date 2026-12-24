@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,9 @@ import boards  # noqa: E402
 import intake  # noqa: E402
 import people  # noqa: E402
 import server  # noqa: E402
+import store  # noqa: E402
 import watch  # noqa: E402
+import workbooks  # noqa: E402
 from intake import Refused  # noqa: E402
 from store import PUBLIC, SOURCES, Store, load, save  # noqa: E402
 
@@ -84,7 +87,7 @@ class Watching(Base):
         listed, read = json.loads(boards.MORE.read_text(encoding='utf-8')), boards.sources()
         self.assertEqual(len({s['id'] for s in read}), len(read))
         self.assertEqual({s['provider'] for s in listed if 'provider' in s} - {s['provider'] for s in boards.feeds.load_sources()} - {'greenhouse', 'workday', 'oracle', 'ashby', 'lever'}, set())
-        kinds = json.loads((boards.ROOT / 'crm/schema.json').read_text(encoding='utf-8'))['lists']['Firm type']
+        kinds = json.loads((store.HERE / 'schema.json').read_text(encoding='utf-8'))['lists']['Firm type']
         rows = {r['Firm']: r for r in watch.firms(read)}
         for s in listed:
             self.assertIn(rows[s['firm']]['Firm type'], kinds, s['firm'])
@@ -161,6 +164,8 @@ class Watching(Base):
         save(self.data, PUBLIC, state)
         self.run_(T.format(1, 6), a=[row(1, opened='2024-08-15'), row(2, 'Other 2028 Summer Analyst', opened='2026-09-25')])
         self.assertNotIn('Opened on', self.programs()[0]['values'])
+        self.run_(T.format(1, 12), a=[row(1, opened='2024-08-15'), row(2, 'Other 2028 Summer Analyst', opened='2026-09-25')])
+        self.assertEqual([(x['old'], x['value']) for x in self.store.view()['activity'] if x['field'] == 'Opened on'], [('2024-08-15', '')])
 
     def pages(self, text, title='2028 Investment Banking Summer Analyst'):
         """Reads one board whose only posting has this page."""
@@ -190,6 +195,7 @@ class Watching(Base):
         for at, text in ((T.format(2, 0), 'Bachelor’s degree from a four-year institution, required.'), (T.format(2, 6), 'not read again today')):
             v = go(at, text)
             self.assertEqual((v['Cycle'], v['Program type'], v['Status'], len(self.programs())), ('Full-time 2027', 'Full-time analyst', 'Opened', 1))
+        self.assertEqual([(x['old'], x['value']) for x in self.store.view()['activity'] if x['field'] == 'Cycle'], [('Summer 2027', 'Full-time 2027')])
         self.assertFalse(boards.hires('2027 Summer Analyst', 'Bachelor’s degree required.'))
         self.assertFalse(boards.hires(title, 'Pursuing a bachelor’s degree, required. A 10-week program.'))
 
@@ -439,6 +445,10 @@ class People(Base):
             self.store.undo(next(a['id'] for a in self.store.view()['activity'] if a['record'] == 'PRG-0001' and a['field'] == field and not a['undone']))
         self.run_(T.format(3, 0), a=[said('Case by case')])
         self.assertEqual(self.programs(), [])
+        own = load(self.private, 'own.json')  # and also while the edit itself still stands
+        for x in own['activity']:
+            x.pop('undone', None)
+        self.assertNotIn('PRG-0001', [r['id'] for r in store.view(load(self.store.data, PUBLIC), own)['records']])
 
     def test_what_the_workbooks_brought_is_kept_from_ask(self):
         add = lambda by, *items: self.store.add([dict(x, by=by) for x in items], approve=True)
@@ -449,7 +459,8 @@ class People(Base):
         self.assertEqual(self.store.view()['records'][-1]['values']['HQ'], 'Oslo')
         seen = self.store.for_ask()
         self.assertNotRegex(json.dumps(seen), 'Hidden|hidden|Secret|Oslo|XLSX')
-        self.assertEqual((next(r['values']['Division'] for r in seen['records'] if r['id'] == 'PRG-0001'), seen['held']), ('Mergers', 2))
+        self.assertEqual(seen['held'], 2)
+        self.assertNotIn('Mergers', json.dumps(seen))  # written over a kept value, so part of it may still be there
 
     def test_no_trace_of_the_workbooks_in_what_people_add_around_them(self):
         add = lambda by, item, approve=True: self.store.add([dict(item, by=by)], approve=approve)[0]['result']
@@ -470,9 +481,85 @@ class People(Base):
         seen = self.store.for_ask()
         self.assertNotRegex(json.dumps(seen), 'Hidden|hidden|Secret|XLSX')
         text = json.dumps(seen)
-        for kept in ('Typed', name, 'Boston, MA', 'Why this firm?', 'Typed Program', 'Waiting Program', 'Pell River'):
+        for kept in (name, 'Boston, MA', 'Why this firm?', 'Typed Program', 'Waiting Program', 'Pell River'):
             self.assertIn(kept, text)
         self.assertEqual(next(r['values']['Firm'] for r in seen['records'] if r['values'].get('Question') == 'And at Pell?'), 'Pell River')
+
+    def test_nothing_carried_over_from_the_workbooks_reaches_ask(self):
+        """A workbook program the board lists later, prefilled pages, small corrections, and choices that nobody signed."""
+        before = self.store.for_ask()
+        add = lambda by, item, approve=True: self.store.add([dict(item, by=by)], approve=approve)[0]['result']
+        n = iter(range(99))
+        change = lambda field, old, value, record='PRG-0002', source='': dict(id=f'z{next(n)}', kind='change', type='program', record=record, label='SECRET label', field=field, old=old, value=value, source=source, at=self.at, note='SECRET note', quote='SECRET quote')
+        with mock.patch.dict(intake.SCHEMA['lists'], copy.deepcopy(intake.SCHEMA['lists'])):
+            self.store.alter({'list': 'Track', 'term': 'SECRET track'})
+            self.store.alter({'list': 'Track', 'term': 'Shipping', 'by': 'CS'})
+            self.assertEqual(add('XLSX', self.item('program', {'Program name': '2028 Tech Summer Analyst', 'Firm': 'Pell River', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened', 'Application link': 'https://secret.example/1', 'Division': 'SECRETDIV', 'Location': 'SECRETTOWN', 'Deadline': '2027-03-03', 'Track': 'SECRET track'}, source='https://secret.example/x')), 'saved')
+            self.run_(T.format(3, 0), a=[row(1), row(2, '2028 Tech Summer Analyst')])
+            self.at = T.format(3, 1)
+            self.assertEqual(self.programs()[1]['values']['Division'], 'SECRETDIV')
+            self.assertNotIn('PRG-A0001', [x['record'] for x in self.store.view()['activity']])  # its history goes with it
+            said = [add('ED', change('Division', 'SECRETDIV', 'SECRETDIV and more', source='https://secret.example/x')), add('ED', change('Location', 'SECRETTOWN', 'Boston, MA', source='https://secret.example/1')),
+                    add('ED', change('Deadline', '2027-03-03', '2027-03-09')), add('ED', change('Division', 'SECRETDIV and more', 'SECRETDIV again')), add('ED', change('Track', 'SECRET track', 'Shipping')),
+                    add('ED', change('Visa sponsorship', '', 'Yes', source='https://www.secret.example/x/')), add('ED', change('Location', 'Boston, MA', 'SECRETTOWN too'), False),
+                    add('ED', self.item('question', {'Question': 'What is new?', 'Program': 'Pell River, SECRETPROG'}), False)]
+            self.assertEqual(said, ['saved'] * 6 + ['added'] * 2)
+            seen = self.store.for_ask()
+            text = json.dumps(seen)
+            self.assertNotRegex(text, '(?i)secret|2027-03-03|XLSX')
+            with tempfile.TemporaryDirectory() as folder:
+                ask.snapshot(Path(folder), seen, {'threads': []})
+                self.assertNotRegex(''.join(f.read_text() for f in Path(folder).iterdir()), '(?i)secret|2027-03-03|XLSX')
+        values = next(r['values'] for r in seen['records'] if r['id'] == 'PRG-0002')
+        self.assertEqual([values.get(k) for k in ('Deadline', 'Track', 'Visa sponsorship', 'Location')], ['2027-03-09', 'Shipping', 'Yes', 'New York, NY'])
+        self.assertIn('What is new?', text)
+        first = lambda page: [r for r in page['records'] if r['id'] != 'PRG-0002']
+        self.assertEqual(first(seen), first(before))  # everything else is as it was
+
+    def test_the_workbooks_travel_by_name_to_a_copy_that_numbers_otherwise(self):
+        add = lambda by, item: self.store.add([dict(item, by=by)], approve=True)[0]['result']
+        n = iter(range(99))
+        change = lambda type_, record, field, old, value, **k: dict(dict(id=f'w{next(n)}', kind='change', type=type_, record=record, label='x', field=field, old=old, value=value, source='', at=self.at), **k)
+        pell = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
+        self.addCleanup(intake.SCHEMA['lists'].update, copy.deepcopy({'Track': intake.SCHEMA['lists']['Track']}))
+        self.store.alter({'list': 'Track', 'term': 'Shipping'})
+        said = [add('XLSX', self.item('school', {'School': 'Lake University', 'Country': 'United States', 'Website domain': 'lake.example'}, source='https://lake.example/careers')),
+                add('XLSX', self.item('club', {'Club': 'Lake Capital', 'School': 'Lake University'})), add('XLSX', change('club', 'CLB-A0001', 'What it runs', '', 'Old words')), add('AB', change('club', 'CLB-A0001', 'What it runs', 'Old words', 'Words now')),
+                add('XLSX', change('firm', pell, 'HQ', '', 'Oslo')), add('XLSX', change('program', 'PRG-0001', 'Track', '', 'Shipping')), add('XLSX', change('program', 'PRG-0001', 'Program name', '2028 Investment Banking Summer Analyst', '2028 Shipping Summer Analyst')),
+                add('XLSX', self.item('question', {'Question': 'Why shipping?', 'Program': 'PRG-0001'})), add('XLSX', self.item('firm', {'Firm': 'Gone Partners', 'Website domain': 'gone.example'})), add('AB', self.item('question', {'Question': 'Mine alone?'}))]
+        self.assertEqual(set(said), {'saved'}, said)
+        self.store.undo(next(x['id'] for x in self.store.view()['activity'] if 'Gone' in x['label']))
+        (self.private / 'logos').mkdir()
+        (self.private / f'logos/{pell}.png').write_bytes(b'pell')
+        with tempfile.TemporaryDirectory() as folder:
+            other, there = Path(folder) / 'data', Path(folder) / 'private'
+            shutil.copytree(self.data, other)
+            public = json.loads((other / 'crm.json').read_text().replace(pell, 'FRM-900').replace('PRG-0001', 'PRG-0700'))
+            save(other, 'crm.json', public)
+            told = workbooks.export(self.store, other)
+            text = (other / 'workbooks.json').read_text()
+            self.assertEqual((told['records'], told['corrections'], told['logos'], told['left_out']['names_and_contacts']), (3, 3, 1, 0))
+            self.assertNotRegex(text, f'Old words|Gone|Mine|AB|{pell}|PRG-')
+            copy_ = Store(other, there, lambda: self.at)
+            copy_.settle_in()
+            self.assertGreater(workbooks.bring_in(copy_), 0)
+            self.assertEqual((workbooks.bring_in(copy_), workbooks.bring_in(Store(other, self.private, lambda: self.at))), (0, 0))  # once, and never where they came from
+            page = {(r['type'], store.title_of(r)): r for r in copy_.view()['records']}
+            self.assertEqual((page['firm', 'Pell River']['id'], page['firm', 'Pell River']['values']['HQ']), ('FRM-900', 'Oslo'))
+            self.assertEqual((page['program', '2028 Shipping Summer Analyst']['id'], page['program', '2028 Shipping Summer Analyst']['values']['Track'], page['question', 'Why shipping?']['values']['Program']), ('PRG-0700', 'Shipping', 'PRG-0700'))
+            self.assertEqual(page['club', 'Lake Capital']['values'], {'Club': 'Lake Capital', 'School': 'Lake University', 'What it runs': 'Words now'})
+            self.assertNotRegex(json.dumps(copy_.for_ask()['records'] + copy_.for_ask()['activity']), 'Lake|Oslo|[Ss]hipping|Words')
+            self.assertEqual(workbooks.logos(other), {'firm-pell-river': 'firm-pell-river.png'})
+            # The file changed since: only the difference comes in, and never over a person's own answer.
+            copy_.add([change('firm', 'FRM-900', 'HQ', 'Oslo', 'Rome', by='AB')], approve=True)
+            (other / 'workbooks.json').write_text(text.replace('Oslo', 'Bergen').replace('Words now', 'Words later'))
+            self.assertEqual(workbooks.bring_in(copy_), 1)
+            page = {(r['type'], store.title_of(r)): r['values'] for r in copy_.view()['records']}
+            self.assertEqual((page['firm', 'Pell River']['HQ'], page['club', 'Lake Capital']['What it runs']), ('Rome', 'Words later'))
+
+    def test_ask_can_be_switched_off(self):
+        with mock.patch.dict(os.environ, CRM_ASK='off'), mock.patch.object(ask, 'codex', side_effect=AssertionError):
+            self.assertRaisesRegex(Refused, 'switched off', ask.answer, self.store, {'text': 'What closes next?'}, lambda _: None)
 
     def test_a_firm_and_its_program_together(self):
         firm = self.item('firm', {'Firm': 'Harbor Field', 'Website domain': 'harbor.example'}, id='f1', source='https://harbor.example')

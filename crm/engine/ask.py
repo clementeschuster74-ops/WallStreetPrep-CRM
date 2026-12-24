@@ -126,7 +126,8 @@ def snapshot(folder, seen, kept):
     def put(name, rows, what):
         (folder / name).write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
         lines.append(f'- {name}: {len(rows)} {what}')
-    for key, t in TYPES.items():
+    schema = seen['schema']
+    for key, t in schema['types'].items():
         put(f'{t["many"]}.jsonl', [{'id': r['id'], **{k: v for k, v in r['values'].items() if v}, **({'deadline_not_read_yet': True} if unread(r) else {})} for r in seen['records'] if r['type'] == key], f'(type {key}). Fields: {", ".join(f["name"] for f in t["fields"])}')
     keep = lambda rows, *names: [{k: r[k] for k in names if r.get(k)} for r in rows]
     put('changes.jsonl', keep((x for x in seen['activity'] if not x['undone']), 'at', 'by', 'record', 'label', 'field', 'old', 'value', 'drop', 'why', 'source'), 'saved changes, newest first. No field means the record was added. by "watcher" means the updater saved it from a job board; drop marks what happened to a program')
@@ -134,12 +135,12 @@ def snapshot(folder, seen, kept):
     put('boards.jsonl', keep(seen.get('sources', []), 'firm', 'url', 'read', 'problem', 'listed', 'unread'), 'job boards the updater reads, and why some could not be read; unread counts postings whose own page could not be opened yet')
     put('openings.jsonl', seen.get('openings', []), 'announced opening days of programs that are not open yet')
     put('conversations.jsonl', [{'title': t['title'], 'at': t['at'], 'said': [f'{m["who"]}: {m["text"]}' for m in t['messages'] if m.get('text')]} for t in kept['threads']], 'earlier conversations, newest first. Look here when the person refers to something said before')
-    (folder / 'schema.json').write_text(json.dumps({'types': {k: [{n: f[n] for n in ('name', 'kind', 'list', 'to', 'need') if n in f} for f in t['fields']] for k, t in TYPES.items()}, 'lists': intake.SCHEMA['lists']}, ensure_ascii=False, indent=1), encoding='utf-8')
+    (folder / 'schema.json').write_text(json.dumps({'types': {k: [{n: f[n] for n in ('name', 'kind', 'list', 'to', 'need') if n in f} for f in t['fields']] for k, t in schema['types'].items()}, 'lists': schema['lists']}, ensure_ascii=False, indent=1), encoding='utf-8')
     return '\n'.join(lines)
 
 
-def prompt(files, kept, thread, question, about):
-    out = [RULES.format(today=dt.date.today().strftime('%A, %B %-d, %Y (%Y-%m-%d)'), files=files, types=', '.join(TYPES))]
+def prompt(files, kept, thread, question, about, types):
+    out = [RULES.format(today=dt.date.today().strftime('%A, %B %-d, %Y (%Y-%m-%d)'), files=files, types=', '.join(types))]
     out.append('Memory, true in every conversation:\n' + ('\n'.join(f'[{m["id"]}] {m["text"]}' for m in kept['memory']) or '(nothing yet)'))
     before = [m for m in thread['messages'] if m.get('text')][-12:]
     if before:
@@ -262,6 +263,8 @@ def items_of(given, records, known):
         for v in x['values']:
             f = field_of(x['type'], v['field'])
             value, problem = intake.check(x['type'], v['field'], v['value'], today)
+            if f and f['kind'] == 'list' and problem:
+                problem = 'that is not one of its choices.'  # what it may choose from is in schema.json
             if f and f['kind'] == 'link' and value and not given_link(v['value']):
                 problem = 'that link is not from you or the saved records.'
             if f and f['kind'] == 'file' or r and f and f.get('fixed'):
@@ -289,6 +292,8 @@ def items_of(given, records, known):
 # ---- One question ----
 def answer(store, given, emit):
     """Answers through emit({part}), one part at a time, and keeps the conversation. emit({}) only checks that someone is still there."""
+    if os.environ.get('CRM_ASK', '').lower() == 'off':
+        raise Refused('Ask is switched off in this copy of the CRM. Everything else works. Whoever looks after the CRM can switch it on.')
     question, about = str(given.get('text') or '').strip(), given.get('about')
     if not question or len(question) > 20_000:
         raise Refused('Write a question, up to 20,000 characters.')
@@ -325,7 +330,7 @@ def answer(store, given, emit):
             folder = Path(tmp).resolve()
             (folder / 'records').mkdir()
             files = snapshot(folder / 'records', seen, kept) + ('\n- Not here: records loaded from the original workbooks. They are kept from you, so when something is missing, say that it may be among those' if seen['held'] else '')
-            asked = prompt(files, kept, thread, question, records.get(about))
+            asked = prompt(files, kept, thread, question, records.get(about), seen['schema']['types'])
             final = codex(folder, asked, lambda s: give(step=s), lambda: emit({}), bool(store.who))
         try:
             got = json.loads(final)
