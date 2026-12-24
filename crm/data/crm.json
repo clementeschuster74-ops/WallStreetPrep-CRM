@@ -11844,6 +11844,62 @@
    "by": "watcher",
    "state": "open",
    "found": "2026-12-24T00:23:50+00:00"
+  },
+  {
+   "id": "c31bd242a1768d7e",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "Bain Capital, 2028 Summer Analyst, Path into Private Equity",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "Bain Capital",
+    "Program name": "2028 Summer Analyst, Path into Private Equity",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "Boston, MA",
+    "Status": "Opened",
+    "Application link": "https://baincapital.wd1.myworkdayjobs.com/en-US/External_Public/job/XMLNAME-2028-Summer-Analyst--Path-into-Private-Equity_REQ_108451-1",
+    "Program type": "Summer analyst",
+    "Opened on": "2026-11-23"
+   },
+   "url": "https://baincapital.wd1.myworkdayjobs.com/en-US/External_Public/job/XMLNAME-2028-Summer-Analyst--Path-into-Private-Equity_REQ_108451-1",
+   "quote": "2028 Summer Analyst, Path into Private Equity",
+   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-24T00:27:02+00:00"
+  },
+  {
+   "id": "12216a7a79c3b579",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "Blue Owl Capital, Alternative Credit Intern - Summer 2028",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "Blue Owl Capital",
+    "Program name": "Alternative Credit Intern - Summer 2028",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "New York, NY",
+    "Status": "Opened",
+    "Application link": "https://blueowl.wd1.myworkdayjobs.com/en-US/blue_owl_private/job/Alternative-Credit-Intern---Summer-2028_R-102509",
+    "Program type": "Summer analyst",
+    "Opened on": "2026-12-09"
+   },
+   "url": "https://blueowl.wd1.myworkdayjobs.com/en-US/blue_owl_private/job/Alternative-Credit-Intern---Summer-2028_R-102509",
+   "quote": "Blue Owl is seeking multiple summer analysts for an internship in the summer of 2028",
+   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-24T00:27:02+00:00"
   }
  ]
 }
