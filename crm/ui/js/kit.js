@@ -186,6 +186,7 @@ const Kit = (() => {
     copy: 'M9 9h10v10H9zM5 15V5h10',
     more: 'M6 12h.01M12 12h.01M18 12h.01',
     refresh: 'M19 12a7 7 0 1 1-2-4.900M19 4v4h-4',
+    lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
     fill: 'M5 12a7 7 0 1 1 7 7M5 12h7v7',
     fields: 'M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4',
     cards: 'M4 8h13v11H4zM7 8V5h13v11h-3',
