@@ -125,14 +125,14 @@
     'updates',
     () => {
       const n = groups().length
-      return html`${App.head({ mark: icon('updates'), title: 'Updates' })}<div class="page narrow updates"><div class="tabs" role="group" aria-label="Updates">${[
-        ['wait', 'Needs you', n],
-        ['done', 'Saved', ''],
-        ['boards', 'Job boards', ''],
-      ].map(
-        ([k, name, c]) =>
-          html`<button data-do="utab" data-to="${k}" aria-pressed="${U.tab === k}">${name}${c ? html`<span class="count">${c}</span>` : ''}</button>`,
-      )}</div>${{ wait, done, boards }[U.tab]()}</div>`
+      return html`${App.place('updates')}<div class="viewbar">${App.tabs(
+        'Updates',
+        [
+          ['wait', 'Needs you', n],
+          ['done', 'Saved'],
+          ['boards', 'Job boards'],
+        ].map(([k, name, n]) => ({ name, n, do: 'utab', data: k, on: U.tab === k })),
+      )}</div><div class="page updates">${{ wait, done, boards }[U.tab]()}</div>`
     },
     { peeks: true },
   )
@@ -157,7 +157,7 @@
     )
   on({
     utab: (e) => {
-      U.tab = e.dataset.to
+      U.tab = e.dataset.name
       U.most = 40
       render()
     },
