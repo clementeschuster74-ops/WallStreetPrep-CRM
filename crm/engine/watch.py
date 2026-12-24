@@ -148,10 +148,19 @@ def read(src, seen, sites, at):
 
 
 # ---- Comparing ----
+def plain_places(public):
+    """Places saved before boards.tidy read their wording, or read by a copy that has an older one."""
+    for x in (*(p for r in public['records'] if r['type'] == 'program' for p in r['postings']), *(r['values'] for r in public['records'] if r['type'] == 'program'), *(q['row'] for q in public['queue'])):
+        for k in ('place', 'Location'):
+            if x.get(k):
+                x[k] = boards.tidy(x[k])
+
+
 class Book:
     """The public records, and the only place the updater changes them."""
 
     def __init__(self, public, at):
+        plain_places(public)
         self.public, self.at, self.today = public, at, at[:10]
         self.programs = [r for r in public['records'] if r['type'] == 'program']
         self.firm = {r['values']['Firm']: r['id'] for r in public['records'] if r['type'] == 'firm'}
@@ -453,6 +462,7 @@ def join(there, data=DATA, at=None):
         public, memory, other, seen = load(data, PUBLIC), load(data, SOURCES), load(there, PUBLIC), load(there, SOURCES)['sources']
         when = lambda sources, id_: sources.get(id_, {}).get('read', '')
         book, new, changed = Book(public, at or now()), {}, set()
+        plain_places(other)
 
         def fresher(firm, *postings):
             """Whether that copy read every board that has the posting at least as late as this one, and one of them later."""

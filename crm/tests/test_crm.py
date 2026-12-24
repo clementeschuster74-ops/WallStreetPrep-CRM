@@ -180,6 +180,19 @@ class Watching(Base):
             watch.join(there, here, self.at)
             self.assertEqual([r['values']['Status'] for r in self.programs()], ['Opened', 'Closed'])
 
+    def test_a_place_saved_with_its_street_is_cleaned_though_its_board_stays_away(self):
+        self.run_(T.format(1, 0), a=[row(1, place='New York, NY; TX - Houston - 5847 San Felipe St Ste 3800'), row(2, '2028 Program', place='TN - Nashville - 1033 Demonbreun St', near=True)])
+        saved = load(self.data, PUBLIC)
+        for x in (saved['records'][-1]['postings'][0], saved['records'][-1]['values'], saved['queue'][0]['row']):  # as an older copy saved them
+            k = 'place' if 'place' in x else 'Location'
+            x[k] = 'TN - Nashville - 1033 Demonbreun St' if x is saved['queue'][0]['row'] else 'New York, NY; TX - Houston - 5847 San Felipe St Ste 3800'
+        store.save(self.data, PUBLIC, saved)
+        before = len(saved['activity'])
+        self.run_(T.format(1, 6), a='showed a bot check')
+        after, r = load(self.data, PUBLIC), self.programs()[0]
+        self.assertEqual((r['values']['Location'], r['postings'][0]['place'], after['queue'][0]['row']['Location']), ('New York, NY; Houston, TX', 'New York, NY; Houston, TX', 'Nashville, TN'))
+        self.assertEqual(len(after['activity']), before)  # the same offices, so no news
+
     def test_a_board_that_fails_or_goes_blank_closes_nothing(self):
         self.run_(T.format(1, 0), a=[row(1)])
         for h, answer in ((3, 'showed a bot check'), (6, []), (9, [])):
@@ -455,12 +468,35 @@ class Rules(unittest.TestCase):
 
     def test_one_wording_for_a_place(self):
         for given, want in {
-            'HOUSTON, Texas, United States of America': 'Houston, TX', 'New York': 'New York, NY', 'New York City': 'New York, NY', 'NY-New York': 'New York, NY', 'WASHINGTON DC': 'Washington, DC', 'Charlotte #2, NC': 'Charlotte, NC',
+            'HOUSTON, Texas, United States of America': 'Houston, TX', 'New York': 'New York, NY', 'New York City': 'New York, NY', 'NY-New York': 'New York, NY', 'New York New York': 'New York, NY', 'WASHINGTON DC': 'Washington, DC', 'Charlotte #2, NC': 'Charlotte, NC',
             'Minneapolis, MN - HQ': 'Minneapolis, MN', 'United States of America': 'United States', '2 Locations, United States of America': 'United States', 'Tysons Corner, VA': 'Tysons Corner, VA', 'Seattle, Washington': 'Seattle, WA',
             'New York, New York, United States, Stamford, Connecticut, United States': 'New York, NY; Stamford, CT', 'New York, NY; NEW YORK, New York, USA': 'New York, NY',
         }.items():
             self.assertEqual(boards.where(given, ''), ('US', want), given)
-        self.assertEqual(boards.where('London, United Kingdom', ''), ('UK', 'London, United Kingdom'))
+            self.assertEqual(boards.tidy(want), want)
+        self.assertEqual(boards.where('London, Greater London, England, United Kingdom', ''), ('UK', 'London, UK'))
+        self.assertEqual(boards.where('New York, London, or Hong Kong', ''), ('UK', 'New York, NY; London, UK'))
+        self.assertEqual(boards.where('DE - Frankfurt', '')[0], 'abroad')
+        self.assertEqual(boards.where('2 Locations', '2028 Summer Analyst Program - GCIB | San Francisco & Los Angeles, CA'), ('US', 'San Francisco, CA; Los Angeles, CA'))
+
+    def test_a_place_has_no_street_address(self):
+        for given, want in {
+            'New York, NY; TX - Houston - 5847 San Felipe St Ste 3800; TN - Nashville - 1033 Demonbreun St Ste 500; IL - Chicago - One S Wacker Dr; GA - Atlanta - 3350 Riverwood Pkwy; NC - Charlotte - SouthPark; AL - Birmingham - 800 Shades Creek Pkwy':
+                'New York, NY; Houston, TX; Nashville, TN; Chicago, IL; Atlanta, GA; Charlotte, NC; Birmingham, AL',
+            'TX   Houston   5847 San Felipe St': 'Houston, TX', 'New York, 745 7th Avenue': 'New York, NY', 'Chicago, 190 South LaSalle Street': 'Chicago, IL', 'San Francisco, Four Embarcadero Center': 'San Francisco, CA', 'New York- 3rd Ave': 'New York, NY',
+            'Harris Williams Boston - 1 Int (MA043); MA - Boston (02110)': 'Boston, MA', 'Harris Williams - San Francisco (CA233); CA - San Francisco (94104)': 'San Francisco, CA', 'Chicago Riverside Plaza; Denver Tech Center': 'Chicago, IL; Denver, CO',
+            'Boston, MA; Washington DC, VA': 'Boston, MA; Washington, DC', 'New York City, Ny – U.S.': 'New York, NY',
+            'New York - Park Avenue': 'New York, NY', '1 Bryant Park, New York, NY 10036': 'New York, NY', 'One Vanderbilt, New York, New York': 'New York, NY', 'New York, NY (Hybrid)': 'New York, NY', 'Newtown Square, PA': 'Newtown Square, PA', 'Winston-Salem, NC': 'Winston-Salem, NC',
+        }.items():
+            self.assertEqual(boards.where(given, ''), ('US', want), given)
+
+    def test_several_places_in_one_line(self):
+        for given, want in {
+            'Boston, MA Chicago, IL Denver, CO': 'Boston, MA; Chicago, IL; Denver, CO', 'Chicago, IL, Cleveland, OH and New York, NY': 'Chicago, IL; Cleveland, OH; New York, NY', 'New York, New York - Stamford, Connecticut': 'New York, NY; Stamford, CT',
+            'Chicago, New York, Seattle': 'Chicago, IL; New York, NY; Seattle, WA', 'Stamford/New York': 'Stamford, CT; New York, NY', 'New York / NY': 'New York, NY', 'NYC or Baltimore': 'New York, NY; Baltimore, MD', 'Rochester, New York': 'Rochester, NY',
+            'Whippany, United States': 'Whippany', 'Portland, United States': 'Portland', 'US Remote': 'Remote', 'Baltimore, Maryland; Pennsylvania - Remote': 'Baltimore, MD; PA',  # what the board leaves out is not guessed
+        }.items():
+            self.assertEqual(boards.where(given, ''), ('US', want), given)
 
     def test_the_page_and_the_engine_check_values_alike(self):
         cases = json.loads((Path(__file__).resolve().parents[1] / 'ui/tests/cases.json').read_text(encoding='utf-8'))
