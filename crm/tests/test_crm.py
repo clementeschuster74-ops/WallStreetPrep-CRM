@@ -1022,6 +1022,9 @@ class Serving(Base):
         self.assertEqual(self.store.add([self.item_('firm', {'Firm': 'Hidden Harbor', 'HQ': 'Oslo', 'Website domain': 'hidden.example'})], approve=True)[0]['result'], 'saved')
         runs = self.private.parent / 'runs'
         self.out()
+        self.assertEqual(self.parts(text='What does Hidden Harbor have?')['plain'], dict(why='held', back=''))  # the assistant may not see it, so it is not asked
+        self.assertFalse(runs.exists())
+        self.assertEqual(self.parts(text='What is open?')['plain']['why'], 'limit')
         got = self.parts(text='What does Hidden Harbor have?')
         self.assertIn('Oslo', got['text'])
         self.assertEqual((got['plain']['why'], got['plain']['back'][:16], len(got['records'])), ('limit', '2099-12-26T18:01', 1))

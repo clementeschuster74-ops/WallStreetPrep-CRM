@@ -1,0 +1,177 @@
+"""Ask on DeepSeek, for a CRM that does not use Codex. ask.py chooses it when CRM_ASK is `deepseek`.
+
+DeepSeek runs nothing here. It gets the question and one tool, `look`, which searches the copy of the records that ask.py wrote
+for this question, and it ends with `answer`, in the same shape as Codex. So it sees only that copy, and it can save nothing.
+https://api-docs.deepseek.com
+"""
+import json
+import queue
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from intake import fold
+
+URL, MODEL = 'https://api.deepseek.com/beta', 'deepseek-flash'  # beta is where a tool call is held to its schema
+TURNS, ROWS, LONG = 16, 200, 60_000  # calls for one question; rows, and characters, for one look
+HOW = ('is', 'is not', 'contains', 'blank', 'filled', 'from', 'to')
+READ = """Read them with the tool look, several looks at once when that helps, and take every count from its `total` or `counts`, never by eye. You can only read these files, and there is no internet. When you know enough, call answer once; what you write anywhere else is not shown."""
+
+
+class No(Exception):
+    """why: limit, signin, slow or failed, and what to tell the person."""
+
+
+def matches(row, field, how, value):
+    has = row.get(field, '')
+    has = has if isinstance(has, str) else json.dumps(has, ensure_ascii=False)
+    if how in ('blank', 'filled'):
+        return bool(has) == (how == 'filled')
+    if how in ('from', 'to'):  # days as 2027-01-31, or numbers
+        try:
+            a, b = float(has), float(value)
+        except ValueError:
+            a, b = has, value
+        return bool(has) and (a >= b if how == 'from' else a <= b)
+    parts, want = {fold(has), *map(fold, has.split(';'))}, fold(value)  # 'Boston, MA; New York, NY' is both
+    return want in fold(has) if how == 'contains' else (want in parts) == (how == 'is')
+
+
+def look(folder, file, where=(), words='', fields=(), sort='', count_by='', limit=50):
+    """What `look` answers: a dict, or text for a file that is not rows."""
+    path = next((p for p in folder.iterdir() if p.name == file), None)  # one of these files, never a path
+    if not path:
+        return {'error': f'There is no {file}. There are: {", ".join(sorted(p.name for p in folder.iterdir()))}'}
+    if path.suffix != '.jsonl':
+        return path.read_text(encoding='utf-8')[:LONG]
+    rows = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
+    known = {k for r in rows for k in r}
+    if odd := [n for n in (*(w['field'] for w in where), *fields, sort.lstrip('-'), count_by) if n and n not in known]:
+        return {'error': f'No row here has {", ".join(odd)}. The filled fields are: {", ".join(sorted(known))}'}
+    rows = [r for r in rows if all(matches(r, w['field'], w['how'], w['value']) for w in where) and all(x in fold(json.dumps(r, ensure_ascii=False)) for x in fold(words).split())]
+    out = {'total': len(rows)}
+    if count_by:
+        counts = {}
+        for r in rows:
+            for x in str(r.get(count_by, '')).split('; '):
+                counts[x or '(blank)'] = counts.get(x or '(blank)', 0) + 1
+        out['counts'] = dict(sorted(counts.items(), key=lambda x: -x[1])[:ROWS])
+    if sort:
+        by = sort.lstrip('-')
+        rows = sorted((r for r in rows if r.get(by)), key=lambda r: str(r[by]), reverse=sort[0] == '-') + [r for r in rows if not r.get(by)]
+    out['rows'], size = [], 0
+    for r in rows[:max(0, min(limit, ROWS))]:
+        r = {k: v for k, v in r.items() if k == 'id' or not fields or k in fields}
+        size += len(json.dumps(r, ensure_ascii=False))
+        if size > LONG:
+            break
+        out['rows'].append(r)
+    if len(out['rows']) < len(rows):
+        out['note'] = f'{len(rows) - len(out["rows"])} more rows are not shown.'
+    return out
+
+
+def fits(schema, x):
+    """Whether x has the shape the schema asks for."""
+    if 'anyOf' in schema:
+        return any(fits(s, x) for s in schema['anyOf'])
+    if schema['type'] == 'object':
+        return isinstance(x, dict) and all(k in x and fits(s, x[k]) for k, s in schema['properties'].items())
+    if schema['type'] == 'array':
+        return isinstance(x, list) and all(fits(schema['items'], y) for y in x)
+    return isinstance(x, {'string': str, 'integer': int, 'null': type(None)}[schema['type']])
+
+
+def tools(files, answer):
+    text, words = {'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}}
+    shape = lambda **p: {'type': 'object', 'properties': p, 'required': list(p), 'additionalProperties': False}
+    note = lambda schema, says: dict(schema, description=says)
+    tool = lambda name, says, parameters: {'type': 'function', 'function': dict(name=name, description=says, strict=True, parameters=parameters)}
+    return [tool('look', 'Finds rows in one of the files. total counts every row that fits, also those not shown.', shape(
+        file={'type': 'string', 'enum': files},
+        where={'type': 'array', 'description': 'Each has to be true. from and to compare days (2027-01-31) or numbers and leave blanks out. value is "" for blank and filled.', 'items': shape(field=text, how={'type': 'string', 'enum': list(HOW)}, value=text)},
+        words=note(text, 'Words that all have to appear somewhere in the row, or "".'), fields=note(words, 'The fields to return. Empty for all of them. id always comes.'),
+        sort=note(text, 'A field, or -field for the largest first, or "".'), count_by=note(text, 'A field to count the rows by, or "".'),
+        limit={'type': 'integer', 'description': f'How many rows to return, 0 to {ROWS}.'})),
+        tool('answer', 'Gives the answer to the person and ends.', answer)]
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):  # the key goes to no other address
+        return None
+
+
+def post(url, key, body, seconds):
+    """The message that came back, or No."""
+    ask = urllib.request.Request(url + '/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json', 'Authorization': f'Bearer {key}'})
+    try:
+        with urllib.request.build_opener(Stay).open(ask, timeout=seconds) as r:
+            choice = json.loads(r.read())['choices'][0]
+    except urllib.error.HTTPError as e:
+        e.close()
+        raise No(*{401: ('signin', 'DeepSeek did not accept the key.'), 402: ('limit', 'The DeepSeek account has no money left. Its owner can top it up at platform.deepseek.com.'),
+                   429: ('limit', 'DeepSeek is taking no more questions for the moment. Ask again in a minute.')}.get(e.code, ('failed', f'DeepSeek could not answer (error {e.code}). Try again in a moment.'))) from None
+    except TimeoutError:
+        raise No('slow', 'DeepSeek took too long, so it was stopped. Try again in a moment.') from None
+    except (OSError, ValueError, KeyError, IndexError):
+        raise No('failed', 'DeepSeek could not be reached. Check the internet connection, then ask again.') from None
+    if choice.get('finish_reason') not in ('stop', 'tool_calls'):
+        raise No('failed', 'DeepSeek stopped before its answer was complete. Ask for a smaller part of it.')
+    return choice['message']
+
+
+def run(folder, asked, step, alive, key, schema, model='', url='', seconds=300):
+    """Runs one question on the files in `folder`. Returns the final message, or raises No. `alive` is called about every second."""
+    files, ends, looked, nudged = sorted(p.name for p in folder.iterdir()), time.monotonic() + seconds, set(), False
+    messages = [{'role': 'user', 'content': asked}]
+    for _ in range(TURNS):
+        came, left = queue.Queue(), ends - time.monotonic()
+        body = dict(model=model or MODEL, messages=messages, tools=tools(files, schema), reasoning_effort='low', max_tokens=32_000)
+
+        def call():
+            try:
+                came.put(post(url or URL, key, body, max(1, min(left, 120))))
+            except Exception as e:
+                came.put(e)
+        threading.Thread(target=call, daemon=True).start()
+        while True:
+            alive()
+            if time.monotonic() > ends:
+                raise No('slow', 'That took over five minutes, so it was stopped. Ask for a smaller part of it.')
+            try:
+                said = came.get(timeout=1)
+                break
+            except queue.Empty:
+                continue
+        if isinstance(said, Exception):
+            raise said
+        messages.append({k: said[k] for k in ('role', 'content', 'reasoning_content', 'tool_calls') if said.get(k) is not None})  # its own reasoning has to go back with it
+        calls = said.get('tool_calls') or []
+        if not calls:
+            if nudged:
+                return json.dumps({k: said.get('content') or '' if k == 'text' else None if k == 'view' else '' if s == {'type': 'string'} else [] for k, s in schema['properties'].items()})
+            nudged = True
+            messages.append({'role': 'user', 'content': 'Give that to the person with the tool answer.'})
+        for c in calls:
+            name = c['function']['name']
+            try:
+                given = json.loads(c['function']['arguments'])
+            except ValueError:
+                given = None
+            if name == 'answer' and len(calls) == 1 and fits(schema, given):
+                return json.dumps(given)
+            if name == 'look' and isinstance(given, dict):
+                file = re.sub(r'\.\w+$', '', str(given.get('file')))
+                if file not in looked and file != 'schema':
+                    looked.add(file)
+                    step(file)
+                try:
+                    out = look(folder, **given)
+                except (TypeError, KeyError, AttributeError):
+                    out = {'error': 'That look has the wrong shape.'}
+            else:
+                out = {'error': 'Read what the looks found first, then call answer by itself.' if name == 'answer' and len(calls) > 1 else 'That has the wrong shape. Call it again.'}
+            messages.append({'role': 'tool', 'tool_call_id': c['id'], 'content': out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)})
+    raise No('slow', 'That took too many steps, so it was stopped. Ask for a smaller part of it.')
