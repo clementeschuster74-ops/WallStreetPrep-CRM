@@ -32,6 +32,7 @@ const App = (() => {
     saved: store.get('views', {}),
     seen: store.get('seen', ''),
     fold: store.get('fold', false),
+    shut: store.get('shut', []),
     recent: store.get('recent', []),
   }
   const screens = {},
@@ -77,6 +78,9 @@ const App = (() => {
 
   /* What the person signed in may do. On one's own computer there is nobody to ask. The server checks it again. */
   const may = (what) => !D.me || { save: ['owner', 'editor'], rule: ['owner'] }[what].includes(D.me.role)
+
+  /* The first name of the person signed in, or nothing: on one's own computer nobody is asked, and initials are not a name. */
+  const firstName = () => (/[a-z]/.test(D.me?.by || '') ? D.me.by.split(' ')[0] : '')
 
   /* ---- Loading and saving ---- */
   let mineTimer
@@ -280,12 +284,14 @@ const App = (() => {
     render()
     if (moved) scrollers().forEach((e, i) => e.scrollTo(0, spot?.[i] || 0))
     if (moved) $('#main h1')?.focus({ preventScroll: true })
-    if (S.at.name === 'record') {
-      S.recent = [S.at.arg, ...S.recent.filter((x) => x !== S.at.arg)].slice(0, 8)
-      store.set('recent', S.recent)
-    }
+    if (S.at.name === 'record') looked(S.at.arg)
     S.after?.()
     S.after = null
+  }
+  /* What Home shows as recently viewed. */
+  const looked = (id) => {
+    S.recent = [id, ...S.recent.filter((x) => x !== id)].slice(0, 8)
+    store.set('recent', S.recent)
   }
   const wide = () => innerWidth >= 1180
   /* The page scrolls inside its pane on a computer, and as a page on a phone. */
@@ -297,6 +303,7 @@ const App = (() => {
     S.edit = null
     S.cell = null
     S.peek = id
+    looked(id)
     S.chat = null
     S.tab = 'details'
     S.pop = ''
@@ -485,6 +492,17 @@ const App = (() => {
   /* A button with a menu that always opens downward. */
   const menu = (id, face, body, { cls = '', label = '' } = {}) =>
     html`<span class="popwrap" data-key="pop-${id}"><button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}</span>`
+  /* A heading that folds what is under it, the same everywhere: groups of a table, sections of a page, cards on Home. What a
+     person folds stays folded in this browser. */
+  let folds = []
+  const isShut = (id) => S.shut.includes(id)
+  const foldHead = (id, face) => {
+    folds.push(id)
+    return html`<button class="foldhead" data-do="shut" data-id="${id}" aria-expanded="${!isShut(id)}">${icon(isShut(id) ? 'right' : 'down')}${face}</button>`
+  }
+  /* All of them at once. Call it after what holds the headings is drawn. With nothing to fold it stays, and rests. */
+  const foldAll = () =>
+    html`<button class="btn quiet foldall" data-do="shutall" data-ids="${JSON.stringify(folds)}" aria-disabled="${!folds.length}">${folds.length && folds.every(isShut) ? 'Expand all' : 'Collapse all'}</button>`
   const empty = (title, text, act) => html`<div class="empty"><b>${title}</b><p>${text}</p>${act || ''}</div>`
   const who = (id) =>
     S.me
@@ -566,12 +584,6 @@ const App = (() => {
       ? html`<div class="links" role="group" aria-label="Saved views"><b>Saved views</b>${v.map(([k, n]) => html`<a href="#${T[k].many}" data-do="savedview" data-type="${k}" data-name="${n}" data-key="v-${k}-${n}">${tile(k)}<span>${n}</span></a>`)}</div>`
       : ''
   }
-  const recent = () => {
-    const l = S.recent.map(rec).filter(Boolean).slice(0, 4)
-    return l.length
-      ? html`<div class="links recent" role="group" aria-label="Recent"><b>Recent</b>${l.map((r) => html`<a href="#${r.id}" data-key="rc-${r.id}">${mark(r)}<span>${R.titleOf(r)}</span></a>`)}</div>`
-      : ''
-  }
   const keyName = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
   const logo = () =>
     html`<a class="brand" href="#home" aria-label="Wall Street Prep Recruiting, Home"><img class="on-light" src="logo.svg" alt="Wall Street Prep"><img class="on-dark" src="logo-dark.svg" alt="Wall Street Prep"></a>`
@@ -588,7 +600,7 @@ const App = (() => {
     <div class="links">${link('home')}${link('programs', 'Programs', tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
     ${groups().map((g) => html`<div class="links" role="group" aria-label="${g.name}"><b>${g.name}</b>${g.types.map((k) => link(T[k].many, T[k].menu, tile(k)))}</div>`)}
     <div class="links" role="group" aria-label="Sources"><b>Sources</b>${link('evidence')}${link('blanks')}${link('fields')}<button data-do="hotkeys">${tile('keys')}<span>Shortcuts</span></button></div>
-    ${kept()}${recent()}<div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? `Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.` : ''}</p>`}</div>`
+    ${kept()}<div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? `Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.` : ''}</p>`}</div>`
   const bar = () =>
     html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`
   /* While the records load: the page's own bar and name, and lines where its rows will be. */
@@ -597,6 +609,7 @@ const App = (() => {
       lines = html`<div class="bones">${Array.from({ length: 16 }, (_, i) => html`<p><i style="width:${[34, 26, 41, 30][i % 4]}%"></i></p>`)}</div>`
     if (name === 'list')
       return html`<div class="list" aria-busy="true">${head({ mark: tile(arg), title: T[arg].menu })}<div class="viewbar"></div><div class="filters"></div><div class="strip"></div><div class="body">${lines}</div></div>`
+    if (name === 'home') return screens.home.draw()
     if (name === 'record')
       return html`<div class="list" aria-busy="true">${head({ mark: tile(kindOf(arg)), crumb: [T[kindOf(arg)].many, T[kindOf(arg)].menu], title: arg })}${lines}</div>`
     return html`<div class="list" aria-busy="true">${place(name)}${['updates', 'evidence', 'blanks', 'fields'].includes(name) ? html`<div class="viewbar"></div>` : ''}${lines}</div>`
@@ -611,6 +624,7 @@ const App = (() => {
     else {
       const s = screens[S.at.name]
       if (S.peek && !rec(S.peek)) S.peek = ''
+      folds = []
       K.draw($('#main'), s.draw(S.at.arg))
       K.draw($('#peek'), S.chat ? App.chat() : S.peek ? App.peek(rec(S.peek)) : html``)
       $('#peek').setAttribute('aria-label', S.chat ? 'Assistant' : 'Record')
@@ -710,6 +724,19 @@ const App = (() => {
         p.scrollIntoView({ block: 'nearest' })
         p.querySelector('input,button,a')?.focus({ preventScroll: true })
       }
+    },
+    shut: (e) => {
+      const id = e.dataset.id
+      S.shut = isShut(id) ? S.shut.filter((x) => x !== id) : [...S.shut, id]
+      store.set('shut', S.shut)
+      render()
+    },
+    shutall: (e) => {
+      const l = JSON.parse(e.dataset.ids),
+        rest = S.shut.filter((x) => !l.includes(x))
+      S.shut = l.every(isShut) ? rest : [...rest, ...l]
+      store.set('shut', S.shut)
+      render()
     },
     fold: () => {
       S.fold = !S.fold
@@ -927,6 +954,10 @@ const App = (() => {
     mayClose,
     mayCloseNote,
     decisions,
+    isShut,
+    foldHead,
+    foldAll,
+    firstName,
     refresh,
     save,
     saveItems,
