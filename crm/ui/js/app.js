@@ -506,6 +506,13 @@ const App = (() => {
     r.values['Who may see'] && r.values['Who may see'] !== 'Students'
       ? html` <span class="pill bad">${r.values['Who may see']}</span>`
       : ''
+  /* The same in a row of a table, where it is a lock at the end of the name, so the row stays as high as the others. */
+  const lock = (r) => {
+    const who = r.values['Who may see']
+    return who && who !== 'Students'
+      ? html`<span class="lock" title="${who}">${icon('lock')}<span class="sr">${who}</span></span>`
+      : ''
+  }
   const star = (r) =>
     html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`
   const under = (r) =>
@@ -1026,6 +1033,7 @@ const App = (() => {
     tabs,
     star,
     limit,
+    lock,
     keepMine,
     under,
     row,
