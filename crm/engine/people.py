@@ -133,12 +133,21 @@ class Door:
             if 'sub' not in p:
                 p['sub'] = said['sub']
                 save(self.store.private, PEOPLE, kept)
-        return self.seal('stay', id=p['id'])
+        return self.seal('stay', id=p['id'], turn=p.get('turn', 0))
 
     def who(self, cookie):
         """The person, looked up again on every call, so that someone taken off the list is out at once."""
         got = self.unseal('stay', cookie, STAY)
-        return next((p for p in load(self.store.private, PEOPLE)['people'] if got and p['id'] == got['id']), None)
+        return next((p for p in load(self.store.private, PEOPLE)['people'] if got and (p['id'], p.get('turn', 0)) == (got['id'], got.get('turn', 0))), None)
+
+    def leave(self, me):
+        """Signs someone out everywhere: a copy of their cookie is no use from now on."""
+        with locked(self.store.private):
+            kept = load(self.store.private, PEOPLE)
+            for p in kept['people']:
+                if p['id'] == me['id']:
+                    p['turn'] = p.get('turn', 0) + 1
+            save(self.store.private, PEOPLE, kept)
 
     # ---- The People page
     def list(self):

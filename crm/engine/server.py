@@ -238,6 +238,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.let_in({'/api/decide': 'save', '/api/undo': 'save', '/api/schema': 'rule', '/api/people': 'rule'}.get(path, '')):
             return
         if path == '/auth/out' and self.door:
+            self.door.leave(self.me)
             return self.go('/sign-in', self.bake('stay', '', 0))
         most = FILE_MOST if path == '/api/file' else MOST
         if not size.isdigit() or int(size) > most:
