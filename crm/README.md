@@ -4,7 +4,9 @@ Firms, programs, clubs, universities, interview questions and prep material. Pro
 the firms' own job boards, and Ask answers questions about all of it. Everything it needs is in this folder.
 
     python3 -B crm/engine/server.py                      the app, at http://127.0.0.1:4310
-                                                         (on a Mac, double-click Start Recruiting CRM.command)
+                                                         (on a Mac, double-click Start Recruiting CRM.command; it runs until
+                                                         you double-click Stop Recruiting CRM.command, so after an update
+                                                         stop it and start it again)
     python3 -B crm/engine/watch.py                       read the job boards that are due (add --push to commit and push)
     python3 -B crm/engine/watch.py --share               push what the app on this computer read, job postings only
     python3 -B crm/engine/watch.py --leads FILE          put programs found by search in the review queue
