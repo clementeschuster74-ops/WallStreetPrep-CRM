@@ -161,6 +161,25 @@ class Watching(Base):
             ids = [x['id'] for x in load(here, PUBLIC)['activity']]
             self.assertEqual(len(ids), len(set(ids)))
 
+    def test_a_posting_gone_before_the_other_copy_looked(self):
+        both, no = (A, dict(A, id='b')), 'showed a bot check'
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            self.run_(T.format(1, 0), sources=both, a=[row(1, due='2027-02-20')], b=[row(1, due='2027-03-01'), row(2, '2028 Restructuring Summer Analyst')])
+            self.run_(T.format(4, 0), sources=both, a=no, b=[row(1, due='2027-03-01'), row(2, '2028 Restructuring Summer Analyst')])
+            for n, hour in enumerate((0, 3)):
+                self.data = there
+                self.run_(T.format(3 + 2 * n, hour), sources=both, a=[row(1, due='2027-02-10')], b=no if not n else [row(1, due='2027-03-05')])
+                self.data = here
+                watch.join(there, here, self.at)
+                self.assertEqual(self.programs()[0]['values']['Deadline'], '2027-02-10')  # one board from each copy
+            self.assertEqual([(r['values']['Status'], 'missing' in r['postings'][0]) for r in self.programs()], [('Opened', False), ('Opened', True)])
+            self.data = there
+            self.run_(T.format(5, 6), sources=both, a=[row(1, due='2027-02-10')], b=[row(1, due='2027-03-05')])
+            self.data = here
+            watch.join(there, here, self.at)
+            self.assertEqual([r['values']['Status'] for r in self.programs()], ['Opened', 'Closed'])
+
     def test_a_board_that_fails_or_goes_blank_closes_nothing(self):
         self.run_(T.format(1, 0), a=[row(1)])
         for h, answer in ((3, 'showed a bot check'), (6, []), (9, [])):

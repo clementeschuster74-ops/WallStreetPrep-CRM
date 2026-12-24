@@ -468,6 +468,18 @@ def join(there, data=DATA, at=None):
                 or next((r for r in own if open_(r) and open_(r) <= up), None)  # one of the two has since read which season it is
             moved = bool(r) and r['values']['Cycle'] != v['Cycle']
             here = {p['link']: p for p in r['postings']} if r else {}
+            for p in x['postings']:  # on two boards, and each copy read another of them last: each board's deadline from whoever read it last
+                q, late = here.get(p['link']), [i for i in p['src'] if when(seen, i) > when(memory['sources'], i)]
+                if not q or not late or fresher(v['Firm'], p, q):
+                    continue
+                was = json.dumps(q)
+                q['src'] = sorted({*q['src'], *late})
+                q['dues'] = {i: day for i, day in {**q.get('dues', {}), **{i: p.get('dues', {}).get(i, '') for i in late}}.items() if day}
+                q['due'], before = min(q['dues'].values(), default=''), q['due']
+                if q['due'] != before:
+                    q.update(words=p.get('words', '') if q['due'] == p['due'] else '', ends=q['due'] == p['due'] and p.get('ends', False))
+                if json.dumps(q) != was:
+                    changed.add(r['id'])
             take = [p for p in x['postings'] if (moved or p != here.get(p['link'])) and fresher(v['Firm'], p, *filter(None, [here.get(p['link'])]))]
             if not take:
                 continue
@@ -486,6 +498,20 @@ def join(there, data=DATA, at=None):
                 if left := [p for p in o['postings'] if p.get('closed') or p['link'] not in taken]:
                     o['postings'] = left
             changed.add(r['id'])
+        listed = {(r['values']['Firm'], p['link']) for r in other['records'] if r['type'] == 'program' for p in r['postings']}
+        named = {(r['values']['Firm'], r['values']['Cycle'], fold(r['values']['Program name']), i) for r in other['records'] if r['type'] == 'program' for p in r['postings'] for i in p['src']}
+        for r in book.programs:  # what that copy never saw on a board it read later is missing there, as in take()
+            f = r['values']['Firm']
+            for p in r['postings']:
+                if not p['src'] or (f, p['link']) in listed or not fresher(f, p) or any(seen[i].get('empty') or (f, r['values']['Cycle'], fold(r['values']['Program name']), i) in named for i in p['src']):
+                    continue
+                last = min(when(seen, i) for i in p['src'])
+                if not p.get('missing'):
+                    p['missing'] = last
+                elif seconds(last) - seconds(p['missing']) >= AGAIN:
+                    p.pop('missing')
+                    p.update(src=[], closed=book.today)
+                changed.add(r['id'])
         public['activity'] += [dict(a, record=new[a['record']], id=digest(new[a['record']], a['field'], a['value'], a['at'])) for a in other['activity'] if a['record'] in new]
         public['activity'].sort(key=lambda a: a['at'])
         book.settle_all()
