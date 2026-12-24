@@ -168,8 +168,8 @@ class Handler(BaseHTTPRequestHandler):
         me = {'me': {'by': self.me['by'], 'role': self.me['role']}} if self.me else {}
         # A picture for a record is a file named after its id, private/logos/FRM-001.png. A new picture gets a new address, so the old one is not kept.
         logos = {f.stem: f'/logos/{f.name}?v={f.stat().st_mtime_ns}' for f in sorted(self.logos.glob('*')) if TYPES.get(f.suffix, '').startswith('image/')}
-        page, came = self.store.view(), workbooks.logos(self.store.shipped)
-        logos = {**{r['id']: f'/logos/came/{came[n]}' for r in page['records'] if (n := workbooks.logo_name(r)) in came}, **logos} if came else logos
+        page = self.store.view()
+        logos = {**{i: f'/logos/came/{name}' for i, name in workbooks.pictures(page, self.store.shipped).items()}, **logos}
         return {**page, 'watching': True, 'mine': self.store.mine(), 'logos': logos, **me}
 
     def do_GET(self):

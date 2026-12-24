@@ -34,6 +34,17 @@ def logos(folder):
     return {f.stem: f.name for f in sorted((folder / 'logos').glob('*')) if f.suffix in PICTURES}
 
 
+def pictures(page, folder):
+    """{record: file name}. A record that someone renamed keeps the picture it came with."""
+    came, saved = logos(folder), {r['id']: r for r in page['records']} if (folder / 'logos').exists() else {}
+    out = {i: came[n] for i, r in saved.items() if (n := logo_name(r)) in came}
+    for x in page['activity'] if came else ():
+        r = saved.get(x['record'])
+        if r and r['id'] not in out and x['field'] in TYPES[r['type']]['same'] and (n := logo_name(dict(r, values={**r['values'], x['field']: x['old']}))) in came:
+            out[r['id']] = came[n]
+    return out
+
+
 # ---- Out
 def look_at(rows):
     """What a person should read before it is made public: a handle, a profile, or two words that could be a name."""

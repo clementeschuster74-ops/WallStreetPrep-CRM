@@ -614,6 +614,8 @@ class People(Base):
             add('AB', change('club', there, 'Club', 'Lake Capital', 'Lake Fund'), copy_)
             (data / 'workbooks.json').write_text(text.replace('A fund', 'Another fund').replace('https://lakecap', 'https://new.lakecap'))
             workbooks.bring_in(copy_)
+            (data / 'logos/club-lake-university-lake-capital.png').write_bytes(b'x')
+            self.assertEqual(workbooks.pictures(copy_.view(), data)[there], 'club-lake-university-lake-capital.png')
             self.assertEqual(clubs(), {'Lake Fund': {'Club': 'Lake Fund', 'School': 'Lake University', 'What it runs': 'My words', 'Website': 'https://new.lakecap.example'}})
         with tempfile.TemporaryDirectory() as folder:  # taking out their own does not keep the workbook's out
             copy_ = Store(self.data, Path(folder), lambda: self.at)
