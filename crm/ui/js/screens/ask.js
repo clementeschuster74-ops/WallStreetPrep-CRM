@@ -291,6 +291,13 @@
   }
 
   /* ---- Questions to start from, each worked out from the records and answerable without the assistant ---- */
+  /* The same places, days and counts as `cities` and `span_of` in engine/lookup.py, which answers these. */
+  const cityOf = (p) => {
+    const c = p.split(',')[0].trim()
+    return /^(united (states|kingdom)|us|uk|england|remote)$/i.test(c)
+      ? ''
+      : c.replace(/^New York (New York|City)$/i, 'New York')
+  }
   function starts() {
     const open = D.records.filter((r) => r.type === 'program' && r.values.Status === 'Opened'),
       due = (n) => open.filter((r) => Query.fits(r.values.Deadline, [`next ${n} days`])),
@@ -300,12 +307,12 @@
         (r) =>
           r.type === 'program' &&
           r.values['Opened on'] <= Kit.today() &&
-          r.values['Opened on'] >= Kit.plus(Kit.today(), -6),
+          r.values['Opened on'] >= Kit.plus(Kit.today(), -7),
       ),
       cities = {},
       wait = App.decisions().length
     for (const r of open)
-      for (const c of new Set((r.values.Location || '').split(/;\s*/).map((p) => p.split(',')[0].trim())))
+      for (const c of new Set((r.values.Location || '').split(/;\s*| and /).map(cityOf)))
         if (c) cities[c] = (cities[c] || 0) + 1
     const [city, n] = Object.entries(cities).sort((a, b) => b[1] - a[1])[0] || []
     return [
