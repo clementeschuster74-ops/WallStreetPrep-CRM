@@ -268,14 +268,23 @@ def read(question, saved, about=None, base=None):
             raise NoFit(f'name what you mean, because it cannot be looked up from {TYPES[about["type"]]["one"]} records')
     w = Words(text)
     w.take('(?:tell|show|give|let) us')
-    also = r'^ (?:(?:and|only|just|what about|how about|or) |which (?:one )?(?=of |is |are |do |have |close |closing |open |opened |closed |sponsor |recruit |take ))'
-    before, more = bool(re.search(r' (?:those|them|these|they|their|it) | which one ', w.text)), bool(base and (m := re.search(also, w.text)) and (not m[0].startswith(' which') or not any(w.has(plain(p)) for t in TYPES if t != 'hiring' for p in words_for(t))))
-    if before and not base:
+    # Does it follow from the last answer? Not when 'they' or 'it' points back at something in the same sentence.
+    kinds = '|'.join(re.escape(plain(p)) for t in TYPES if t != 'hiring' for p in words_for(t))
+    names = lambda x: any(f' {n} ' in x for n, may in saved.names.items() if set(may) & {'firm', 'school'})
+    start = r'^ (?:(?:and|only|just(?! open)|what about|how about|or) |which (?:one )?(?=of |is |are |do |have |close |closing |open |opened |closed |sponsor |recruit |take ))'
+    refers = r' (?:those|them|these|they|their|it)(?= )|(?<= which) one(?= )'
+    back = re.search(refers, w.text)
+    if back and (names(w.text[:back.start() + 1]) or re.search(rf' (?:{kinds}|close|closing|open|opening|opened|closed|due|deadline) ', w.text[:back.start() + 1])):
+        back = None
+    m = re.search(start, w.text)
+    more = bool(m and (not m[0].startswith(' which') or not w.has(kinds))) or bool(back)
+    if back and not base:
         raise NoFit('name what you mean, because it does not follow from an answer of the records')
-    more = more or before
-    if more:
-        text = re.sub(r' (?:those|them|these|they|their|it)(?= )|(?<= which) one(?= )', '', re.sub(also, ' ', w.text))
-        w = Words(text)
+    more = more and bool(base)
+    text = re.sub(r'(?<= open) one(?= )|(?<= other) one(?= )|(?<= closed) one(?= )|(?<= new) one(?= )', '', re.sub(refers, '', re.sub(start, ' ', w.text) if more else w.text))
+    w = Words(text)
+    if more and set(w.text.split()) <= {*SMALL, '.'}:
+        raise NoFit('say what you want to know about it')
     q = dict(type='', how='', where={}, span=None, place='', firm='', school='', count=bool(w.has('how many|number of')))
     # Names first, the longest first: "Bank of America" is not a bank, and "Brown Gibbons Lang" is not Brown.
     either = []
@@ -299,7 +308,7 @@ def read(question, saved, about=None, base=None):
         q['how'] = 'closed'
     elif w.take('(?:not|isn t|aren t)(?: yet)? open(?: yet)?|(?:haven t|hasn t|have not|has not|not)(?: yet)? opened|(?:will|about to|going to|expected to)(?: \\w+)? open|when (?:do|does|will) (?:\\. )*open|expected|opening day|opening date'):
         q['how'] = 'opens'
-    elif w.text.split()[0] in ('has', 'have') and w.take('opened'):
+    elif w.text.split()[:1] and w.text.split()[0] in ('has', 'have') and w.take('opened'):
         q['how'] = 'open'
     elif w.take('when did (?:\\. )*(?:program |application )?open|(?:just |newly )?opened|newly open|just open|new(?= program| internship| role| job| posting)'):
         q['how'] = 'opened'
@@ -409,6 +418,8 @@ def read(question, saved, about=None, base=None):
         raise NoFit(unknown(left, saved))
     if more:
         same = q['type'] == base['type']
+        if 'Firm type' in {**q['where'], **q['inner']}:  # other firms are meant
+            base = dict(base, firm='')
         kept = base if same else {k: '' if any(q[n] for n in ('firm', 'school', 'place')) else base[k] for k in ('firm', 'school', 'place')}
         q |= {k: v for k, v in kept.items() if not q[k]} | {k: {**base[k], **q[k]} for k in ('where', 'inner') if same}
     if ahead and not q['how']:

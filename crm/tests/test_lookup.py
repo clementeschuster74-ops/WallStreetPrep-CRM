@@ -114,6 +114,12 @@ class Asked(unittest.TestCase):
             self.shows(q, 'PRG-0002', before=first)
         self.shows('Which programs close this month?', 'PRG-0001', before=['Programs at Harrow Bank'])  # a whole question stands alone
         self.shows('which ones recruit in the fall', 'CLB-0001', before=['Which clubs are at Lakeshore?'])
+        for q, ids in {'Show me open programs at Pell River and their deadlines': ['PRG-0001', 'PRG-0002'], 'Which programs at Pell River are open and when do they close?': ['PRG-0001', 'PRG-0002'], 'Just opened programs': ['PRG-0003'], 'What is closing this month, and which of them are in Chicago?': [], 'just opened': ['PRG-0003'],
+                       'Which firms have open programs and when are they due?': ['FRM-001'], 'Which of the bulge brackets are open?': ['PRG-0003'], 'What about Pell River, and open ones?': ['PRG-0001', 'PRG-0002']}.items():
+            self.shows(q, *ids, before=['Closed programs at Harrow Bank' if 'What about' not in q else 'Programs at Harrow Bank'])
+        for q in ('and?', 'or', 'just', 'only', 'them', 'it?', 'what about', 'how about', 'which', '?', 'which one'):
+            for before in ([], first):
+                self.assertTrue(self.ask(q, before=before)[1], q)
         self.assertIn('does not follow', self.ask('When does it close?')[1])
         self.assertIn('Miami Tech or', self.ask('clubs at Miami')[1])
 
