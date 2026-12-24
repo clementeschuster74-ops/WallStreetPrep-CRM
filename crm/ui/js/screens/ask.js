@@ -167,6 +167,7 @@
       'error',
       'why',
       'back',
+      'unseen',
     ])
       if (p[k] !== undefined) reply[k] = p[k]
   }
@@ -372,6 +373,7 @@
         gone = m.records.length - all.length
       return html`${all.length ? answers(open ? all : all.slice(0, FEW)) : ''}${all.length > FEW || m.view ? html`<div class="acts">${all.length > FEW ? html`<button class="btn" data-do="askopen" data-k="all${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}${m.view && T[m.view.type] ? html`<button class="btn" data-do="aslist" data-i="${i}">${icon('table')}Open as a list</button>` : ''}</div>` : ''}${gone ? html`<p class="hint">${plural(gone, 'record')} in this answer ${gone === 1 ? 'is' : 'are'} no longer saved.</p>` : ''}`
     },
+    unseen: (m) => html`<p class="hint">${m.unseen}</p>`,
     /* Changes: what is there now beside what it becomes. Nothing is saved until a person says so, and it can go back. */
     items(m, i) {
       const left = m.items.filter((x) => !x.saved),

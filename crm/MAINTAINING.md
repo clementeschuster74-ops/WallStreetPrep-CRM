@@ -22,7 +22,7 @@ proxy_buffering off; proxy_read_timeout 360s; client_max_body_size 50m;`
    cannot close off its commands. Then the server has to allow unprivileged user namespaces
    (`kernel.apparmor_restrict_unprivileged_userns=0`), or go without Ask.
 
-The server needs to reach the job boards, Google or Microsoft, and OpenAI. Nothing needs to reach the server but its web
+The server needs to reach the job boards, Google or Microsoft, and OpenAI or DeepSeek. Nothing needs to reach the server but its web
 server. There is one container, no database, and one copy at a time.
 
 ## Day to day
@@ -64,7 +64,7 @@ Never run `docker compose down -v`: `-v` deletes the records.
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | A board says it turned the reader away               | The site shows a bot check. It tries again later by itself. Do not work around it: check that firm by hand                                      |
 | One board has an error for days                      | The firm changed its careers site. Find its new board and change its entry in `engine/boards.json` or `engine/feeds.json`                       |
-| Ask says it has no working key, or reached its limit | `CODEX_API_KEY` in `server.env`, or the monthly limit at OpenAI                                                                                 |
+| Ask says it has no working key, or reached its limit | The key in `server.env`, or the limit or balance at OpenAI or DeepSeek                                                                          |
 | Ask fails after an update of Codex                   | The version is in `Dockerfile`. Go back to the last one that worked                                                                             |
 | Nobody can sign in                                   | The secret ran out, or the redirect address at Google or Microsoft is not exactly `CRM_ORIGIN/auth/back`                                        |
 | The only owner left the company                      | `docker compose -f crm/compose.yaml exec crm python crm/engine/people.py NEW@ADDRESS` makes that account an owner, who then removes the old one |
@@ -89,7 +89,7 @@ What has to belong to the company, and not to a person:
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | The code                                | The public repository WallStreetPrep-CRM on one person's GitHub                                                                                  | A repository of the company. GitHub can transfer this one: Settings, General, Transfer ownership. The name, address and history stay |
 | Reading the job boards                  | The server does it by itself. A scheduled task on one person's Claude account also writes `crm/data/`, which only fills a new CRM the first time | Turn that task off once the server runs                                                                                              |
-| Ask                                     | On one computer, that person's Codex sign-in                                                                                                     | An OpenAI key of the company, with a monthly limit                                                                                   |
+| Ask                                     | On one computer, that person's Codex sign-in                                                                                                     | An OpenAI key of the company, with a monthly limit, or a DeepSeek key if the company agrees to that                                  |
 | Sign-in                                 | None on one computer                                                                                                                             | An application in the company's Google or Microsoft account                                                                          |
 | The address, the server and the backups | None                                                                                                                                             | The company's                                                                                                                        |
 

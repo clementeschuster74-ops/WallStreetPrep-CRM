@@ -13,7 +13,7 @@ the firms' own job boards, and Ask answers questions about all of it. Everything
     python3 -B crm/engine/workbooks.py                   write this copy's workbook records and logos into data/
     python3 -B -m unittest discover -s crm/tests         the engine's tests; no network
 
-Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`. While the app is
+Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`, or a DeepSeek key (see Ask, below). While the app is
 open it reads the job boards itself, into its own copy of the records in `private/data/`: each board every 5 minutes, a
 firm that is about to open every minute, and a board that turned it away in the last week every 2.5 hours. Some boards
 answer one computer and not another. After `git config crm.share true` the app puts what it read into `data/` on GitHub
@@ -29,6 +29,7 @@ every 3 hours, so that new copies start with it. Only job postings go, never wha
 | `engine/store.py`                                  | What people add, approve and undo                                                                                               |
 | `engine/intake.py`                                 | Checks everything a person adds, and the fields they make                                                                       |
 | `engine/ask.py`                                    | Ask: one Codex run for each question, its memory, and the checks on what it answers                                             |
+| `engine/deepseek.py`                               | Ask on DeepSeek instead: what it is sent, and the one search it can use                                                         |
 | `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
 | `engine/server.py`                                 | The server and its calls                                                                                                        |
 | `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it                                                        |
@@ -62,24 +63,37 @@ what people added, and all history. It says how many it left out, and lists word
 - Ask sends the saved records and the conversation to OpenAI through Codex, except what `XLSX` signed and any name only those records gave. Keep Red Book and Blue Book text out of the
   records for that reason. Codex can only read, has no internet, and saves nothing: a person presses Save. Records it
   names must exist, and links it gives must come from the person or from saved records.
-- When Codex is at its limit, signed out or switched off, `lookup.py` answers instead, from all the records, and says so.
-  It answers only when it knows every word of the question. Those answers stay here: Codex never gets them.
+- `lookup.py` answers instead, from all the records, when the assistant is at its limit, signed out or switched off, and when
+  the answer holds records the assistant may not see. It answers only when it knows every word of the question. Those answers
+  stay here: the assistant never gets them. An answer of the assistant says how many records it could not see.
+
+## Ask
+
+Codex answers unless you choose otherwise. To use DeepSeek, put these lines in `crm/private/ask.env`, which git leaves out:
+
+    CRM_ASK=deepseek
+    DEEPSEEK_API_KEY=your key
+
+The next question uses it; nothing has to be started again. Take the lines out to go back to Codex, or write `CRM_ASK=off`
+for no AI at all. DeepSeek gets what Codex gets and nothing more, but it goes to DeepSeek, a company in China, and is paid
+for by use: questions tried in December 2026 cost well under a cent each. `CRM_MODEL` names another model than
+`deepseek-flash`.
 
 ## Shared
 
 One copy can serve several people, on a machine that is always on. `MAINTAINING.md` says how to start it there, keep it
 running and hand it over. These settings go in `server.env`:
 
-| Name                                 | What                                                                                                                                                                 |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CRM_ORIGIN`                         | `https://...`, the only address it answers to. This turns sign-in on                                                                                                 |
-| `CRM_OWNER`, `CRM_OWNER_INITIALS`    | The first owner's work email, and the letters that person signs with                                                                                                 |
-| `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back`                                                                                             |
-| `CRM_ISSUER`                         | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0`                                                                                               |
-| `CODEX_API_KEY`                      | An OpenAI key for Ask. Set a monthly limit for it at OpenAI                                                                                                          |
-| `CRM_KEPT_FROM_ASK`                  | Letters whose additions Ask never reads, so they never go to OpenAI. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
-| `CRM_ASK`                            | `off` keeps Codex out of Ask, so nothing goes to OpenAI. Ask then answers simple questions from the records                                                          |
-| `CRM_MODEL`, `CRM_ASKS_A_DAY`        | If wanted: the model Codex uses, and questions a day for each person (60)                                                                                            |
+| Name                                 | What                                                                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CRM_ORIGIN`                         | `https://...`, the only address it answers to. This turns sign-in on                                                                                                     |
+| `CRM_OWNER`, `CRM_OWNER_INITIALS`    | The first owner's work email, and the letters that person signs with                                                                                                     |
+| `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back`                                                                                                 |
+| `CRM_ISSUER`                         | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0`                                                                                                   |
+| `CODEX_API_KEY`                      | An OpenAI key for Ask. Set a monthly limit for it at OpenAI                                                                                                              |
+| `CRM_KEPT_FROM_ASK`                  | Letters whose additions Ask never reads, so they never leave the server. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
+| `CRM_ASK`, `DEEPSEEK_API_KEY`        | `codex` unless set. `deepseek` needs a key of DeepSeek. With `off` nothing goes to either, and Ask answers simple questions from the records                             |
+| `CRM_MODEL`, `CRM_ASKS_A_DAY`        | If wanted: the model Ask uses, and questions a day for each person (60)                                                                                                  |
 
 There are no passwords. An owner keeps the list on the People page: _adder_ (additions wait in Updates), _editor_ (saves,
 approves, undoes) or _owner_ (also people and fields). The server checks every call, signs every change with the account's

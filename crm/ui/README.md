@@ -121,13 +121,15 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
   | `text: "..."`                                            | The next piece of the answer. Light Markdown: paragraphs, lists, `**bold**`, a table, `[name](#ID)` |
   | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing                       |
   | `view: {type, where, sort}`                              | Offers the same answer as a list                                                                    |
-  | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Codex never writes          |
+  | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Ask never writes            |
   | `remembered: {id, text}`, `forgot: [ids]`, `used: [ids]` | What it now remembers, what it dropped, and which memories it used                                  |
   | `next: ["..."]`                                          | Follow-up questions to offer                                                                        |
-  | `plain: {why, back}`                                     | The answer came from the records on this machine, without Codex. Codex never sees it                |
+  | `plain: {why, back}`                                     | The answer came from the records on this machine, without the assistant, which never sees it        |
+  | `unseen: "..."`                                          | Says how many records were kept from the assistant, so that its answer leaves out                   |
   | `stopped`, `error` with `why` and `back`                 | How it ended, when not well. `next` then holds questions the records can answer                     |
 
-  `why` is `limit`, `signin`, `missing`, `off`, `slow` or `failed`. `back` is when Codex answers again, or `""`.
+  `why` is `limit`, `signin`, `missing`, `off`, `slow` or `failed`, and on `plain` also `held`: the answer holds records the assistant may
+  not see. `back` is when the assistant answers again, or `""`.
 
   `POST /api/ask/thread/{id} {title}` renames a conversation and gives `{id, title}`. `POST /api/ask/memory {text}` gives `{id, text}`. `DELETE /api/ask/memory/{id}` and `DELETE /api/ask/thread/{id}`.
 

@@ -143,6 +143,15 @@ describe('ask', { concurrency: CPUS }, () => {
     A.equal(await p.evaluate(() => window.bad), undefined)
     await close(p)
   })
+  test('an answer that leaves out records the assistant may not see says so', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'Compare them')
+    await say(p, { text: 'Two are open.', unseen: 'The assistant can’t see 3 programs from the original workbooks.' })
+    await end(p)
+    A.match(await p.textContent('.turn'), /Two are open\..*can’t see 3 programs/s)
+    await close(p)
+  })
   test('at the usage limit the question is kept, what still works is offered, and trying again replaces the try', async () => {
     const p = await open()
     await byHand(p)
