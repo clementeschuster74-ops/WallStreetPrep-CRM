@@ -111,7 +111,7 @@ describe('text', { concurrency: CPUS }, () => {
       const p = await browser.newPage({ viewport: { width: w, height: h } }),
         bad = []
       await p.goto('file://' + path.join(__dirname, '../preview.html'))
-      await p.waitForSelector('.home')
+      await p.waitForSelector('.homecard .item')
       await p.evaluate(`(${longest})(${JSON.stringify([PLACES, NAME, WHO, LINK])}); App.render()`)
       if (folded) await p.evaluate(() => App.acts.fold())
       const see = async (name) => {
@@ -126,10 +126,11 @@ describe('text', { concurrency: CPUS }, () => {
         await p.evaluate((s) => App.go(s), s)
         await see(s)
       }
-      for (const t of ['new', 'soon', 'campus']) {
-        await p.evaluate((name) => App.acts.hometab({ dataset: { name } }), t)
-        await see('home, ' + t)
-      }
+      await p.evaluate(() => {
+        App.S.recent = App.S.stars = Object.values(App.T).map((t) => t.prefix + '8000')
+        App.render()
+      })
+      await see('home, with a shortlist')
       for (const l of ['tracker', 'timeline', 'board', 'calendar']) {
         await p.evaluate((l) => App.openList('program', { look: l }), l)
         await see(l)

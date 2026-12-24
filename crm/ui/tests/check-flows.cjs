@@ -567,7 +567,7 @@ describe('flows', { concurrency: 4 }, () => {
   flow('checking the job boards shows what just opened', 'home', async (p, { toast }) => {
     await p.click('[data-do=check]')
     await toast('Just opened: Pell River Capital')
-    await p.waitForSelector('.home td :text("Pell River Capital")')
+    await p.waitForSelector('[data-key=hc-opened] :text("Pell River Capital")')
   })
   flow('fill in blanks: answer one, skip one', 'blanks', async (p, { data }) => {
     await p.click('.tabs button:has-text("Clubs")')
@@ -748,18 +748,43 @@ describe('flows', { concurrency: 4 }, () => {
       },
       { w, h, dark },
     )
-  flow('Home: a table for each question, the soonest first, and the same rows as a list', 'home', async (p) => {
-    const n = async () => +(await p.textContent('.viewbar [aria-pressed=true] .count')),
-      rows = p.locator('.home tbody tr:not(.grouphead)')
-    A.equal(await rows.count(), await n())
-    for (const t of ['new', 'soon', 'campus', 'due']) {
-      await p.click(`.viewbar [data-name=${t}]`)
-      A.equal(await rows.count(), await n(), t)
-    }
-    const due = await n()
-    await p.click('[data-do=homelist]')
+  flow('Home: cards of one size, a firm on one line, and the rest one click away', 'home', async (p) => {
+    const boxes = await p.locator('.homecard').evaluateAll((l) => l.map((e) => [e.offsetWidth, e.offsetHeight].join()))
+    A.equal(boxes.length, 6)
+    A.equal(new Set(boxes).size, 1)
+    for (const n of await p.locator('.homecard ul').evaluateAll((l) => l.map((e) => e.children.length)))
+      A.ok(n > 0 && n <= 5)
+    const names = await p.locator('[data-key=hc-due] .item b').allTextContents()
+    A.equal(new Set(names).size, names.length)
+    const due = await p.textContent('[data-key=hc-due] .count')
+    await p.click('[data-key=hc-due] footer a')
     await p.waitForSelector('.head h1:has-text("Programs")')
     A.match(await p.textContent('.strip'), new RegExp(`^${due} program`))
+    await p.goBack()
+    const many = p.locator('[data-key=hc-due] .item[data-firm]').first(),
+      n = parseInt(await many.locator('.grow small').textContent())
+    await many.click()
+    await p.waitForSelector('.head h1:has-text("Programs")')
+    A.match(await p.textContent('.strip'), new RegExp(`^${n} program`))
+  })
+  flow('groups fold, one or all, and stay folded', 'programs', async (p) => {
+    const rows = p.locator('.grid tbody tr:not(.grouphead)'),
+      all = await rows.count(),
+      first = p.locator('.grouphead button').first()
+    await first.click()
+    A.ok((await rows.count()) < all)
+    await p.reload()
+    await p.waitForSelector('.grouphead')
+    A.equal(await first.getAttribute('aria-expanded'), 'false')
+    await p.click('.foldall')
+    A.equal(await rows.count(), 0)
+    A.equal(await p.textContent('.foldall'), 'Expand all')
+    await p.click('.foldall')
+    A.equal(await rows.count(), all)
+    await p.evaluate(() => App.go('home'))
+    await p.click('[data-key=hc-due] .foldhead')
+    A.equal(await p.locator('[data-key=hc-due] ul').count(), 0)
+    A.equal(await p.locator('.homecard ul').count(), 5)
   })
   flow('the folded menu keeps the logo and says what each icon is', 'home', async (p) => {
     await p.click('[data-do=fold]')
