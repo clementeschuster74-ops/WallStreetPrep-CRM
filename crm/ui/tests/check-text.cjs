@@ -1,5 +1,5 @@
-/* No text runs into other text, and none is cut without a way to read it all. Every field of every kind of record holds the
-   longest thing it can, on every screen, at six widths, with the menu open and folded.
+/* No text, icon or button runs into another, and no text is cut without a way to read it all. Every field of every kind of
+   record holds the longest thing it can, on every screen, at ten widths, with the menu open and folded.
    node --test crm/ui/tests/check-text.cjs   (build preview.html first: python3 crm/ui/build.py) */
 const { chromium } = require('playwright'),
   { describe, test, before, after } = require('node:test'),
@@ -52,6 +52,8 @@ const longest = ([PLACES, NAME, WHO, LINK]) => {
   App.S.stars = records.map((r) => r.id)
   App.take({ ...App.D, records: [...records, ...App.D.records] })
 }
+/* Everything a person can see that is text, an icon, a picture or something to press, each cut to the part that shows. Two of
+   them may not share a spot, unless one is inside the other. */
 const look = () => {
   const out = new Set(),
     LAYER = '#peek, #nav, #top, #bar, #toast, #tip, #preview, dialog, .pop, .head, .viewbar, thead, .bulk, .composer',
@@ -61,53 +63,80 @@ const look = () => {
       top: Math.max(a.top, b.top),
       bottom: Math.min(a.bottom, b.bottom),
     }),
-    some = (b) => b.right - b.left > 2 && b.bottom - b.top > 4,
-    texts = [],
+    some = (b) => b.right - b.left > 1 && b.bottom - b.top > 4,
+    THINGS =
+      'button, a.btn, input:not([type=checkbox], [type=radio]), select, textarea, svg, img, .pill, .mono, .badge',
+    name = (x) =>
+      x.n
+        ? `“${x.n.nodeValue.trim().slice(0, 40)}”`
+        : `the ${x.e.nodeName.toLowerCase()} “${(x.e.innerText || x.e.getAttribute('aria-label') || x.e.closest('button, a, td, li, p')?.innerText || '').trim().slice(0, 30)}”`,
+    seen = [],
     walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  text: for (let n; (n = walk.nextNode());) {
-    const e = n.parentElement
-    if (!n.nodeValue.trim() || e.closest('.sr, script, style, option, svg, [hidden]')) continue
-    if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
-    const r = document.createRange()
-    r.selectNodeContents(n)
-    let clip = { left: 0, top: -1e5, right: innerWidth, bottom: 1e5 },
-      cut = false
-    for (let p = e; p && p !== document.body; p = p.parentElement) {
+  /* The part of the page a thing can show in, or nothing when it is only there for a screen reader. */
+  const window_ = (e, text) => {
+    if (e.closest('.sr, script, style, option, [hidden]')) return
+    if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return
+    let clip = { left: 0, top: -1e5, right: innerWidth, bottom: 1e5 }
+    for (let p = text ? e : e.parentElement; p && p !== document.body; p = p.parentElement) {
       const s = getComputedStyle(p)
       if (s.overflow === 'visible') continue
       const b = p.getBoundingClientRect()
-      if (b.width < 2) continue text // said, not shown
+      if (b.width < 2) return
       clip = box(clip, b)
-      if (/hidden|clip/.test(s.overflow) && (p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1))
-        cut ||= !p.closest('[title]')
+      if (
+        text &&
+        /hidden|clip/.test(s.overflow) &&
+        (p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1) &&
+        !p.closest('[title]')
+      )
+        out.add(`cut with no way to read it: ${text.trim().slice(0, 60)}`)
     }
-    if (cut) out.add(`cut with no way to read it: ${n.nodeValue.trim().slice(0, 60)}`)
-    const layer = e.closest(LAYER)
-    for (const b of r.getClientRects()) {
-      const seen = box(clip, b)
-      if (some(seen)) texts.push({ ...seen, n, layer })
+    return clip
+  }
+  const add = (e, n, rects) => {
+    const clip = window_(e, n?.nodeValue)
+    if (!clip) return
+    for (const b of rects) {
+      const part = box(clip, b)
+      if (some(part)) seen.push({ ...part, e, n, layer: e.closest(LAYER) })
     }
   }
-  texts.sort((a, b) => a.top - b.top)
-  for (let i = 0; i < texts.length; i++)
-    for (let j = i + 1; j < texts.length && texts[j].top < texts[i].bottom; j++) {
-      const [a, b] = [texts[i], texts[j]]
-      if (a.n !== b.n && a.layer === b.layer && some(box(a, b)))
-        out.add(`“${a.n.nodeValue.trim().slice(0, 40)}” over “${b.n.nodeValue.trim().slice(0, 40)}”`)
+  for (let n; (n = walk.nextNode());) {
+    if (!n.nodeValue.trim() || n.parentElement.closest('svg')) continue
+    const r = document.createRange()
+    r.selectNodeContents(n)
+    add(n.parentElement, n, r.getClientRects())
+  }
+  for (const e of document.querySelectorAll(THINGS)) {
+    const { left, right, top, bottom } = e.getBoundingClientRect(),
+      icon = e.matches('.searchbox input') ? parseFloat(getComputedStyle(e).paddingLeft) : 0 // its icon lies in this part
+    add(e, null, [{ left: left + icon, right, top, bottom }])
+  }
+  seen.sort((a, b) => a.top - b.top)
+  for (let i = 0; i < seen.length; i++)
+    for (let j = i + 1; j < seen.length && seen[j].top < seen[i].bottom; j++) {
+      const [a, b] = [seen[i], seen[j]]
+      if (a.layer !== b.layer || !some(box(a, b)) || (a.n && a.n === b.n)) continue
+      if ([a, b].some((x) => x.e.closest('.badge')) && a.e.closest('a') === b.e.closest('a')) continue // it sits on its icon
+      if (!(a.n && b.n) && (a.e.contains(b.e) || b.e.contains(a.e))) continue
+      out.add(`${name(a)} over ${name(b)}`)
     }
-  return [...out].slice(0, 6)
+  return [...out].slice(0, 20)
 }
 describe('text', { concurrency: CPUS }, () => {
   for (const [w, h, folded] of [
     [1512, 860],
     [1512, 860, true],
+    [1360, 768],
     [1280, 720],
+    [1211, 720],
+    [1100, 720],
     [1024, 768, true],
     [768, 1024],
     [390, 844],
     [320, 640],
   ])
-    test(`no text over other text at ${w}${folded ? ', menu folded' : ''}`, async () => {
+    test(`nothing over anything else at ${w}${folded ? ', menu folded' : ''}`, async () => {
       const p = await browser.newPage({ viewport: { width: w, height: h } }),
         bad = []
       await p.goto('file://' + path.join(__dirname, '../preview.html'))

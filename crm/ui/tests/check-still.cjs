@@ -347,7 +347,7 @@ describe('still', { concurrency: CPUS }, () => {
           .filter((r) => r.type === type)
           .forEach((r, i) => {
             for (const f of t.fields)
-              if (f.kind === 'list' && r.values[f.name])
+              if (f.kind === 'list' && (r.values[f.name] || f.name === 'Who may see'))
                 r.values[f.name] = Rules.schema.lists[f.list][i % Rules.schema.lists[f.list].length]
           })
       App.take({ ...App.D })
