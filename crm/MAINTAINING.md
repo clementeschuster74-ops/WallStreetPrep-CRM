@@ -32,6 +32,7 @@ server. There is one container, no database, and one copy at a time.
 | Add or remove a person, or change what they may do | People page, by an owner. Keep two owners |
 | See whether it runs | `/healthz` answers `{"ok": true}`. `docker compose -f crm/compose.yaml logs crm` has the rest |
 | See which job boards answer | Updates page |
+| Give a firm its logo | Name the picture after the record's ID, `logos/FRM-001.png` (or svg, jpg, webp), then `tar -cz logos \| docker compose -f crm/compose.yaml exec -T crm tar -C crm/private -xz`. Without one, its first letter is drawn |
 | Back up, every night | `docker compose -f crm/compose.yaml exec -T crm flock crm/private/.lock tar -C crm/private -cz . > crm-$(date +%F).tgz`, kept on another machine. It holds everything, so guard it like the CRM |
 | Bring a backup back | `docker compose -f crm/compose.yaml down`, then `docker compose -f crm/compose.yaml run --rm -T crm tar -C crm/private -xz < FILE`, then `up -d` |
 | Move a CRM from someone's Mac here | Close it there. `tar -C crm/private -czf mac.tgz .` on the Mac, then bring it back here as above, once, before anyone uses this one |

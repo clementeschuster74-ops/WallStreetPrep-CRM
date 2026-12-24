@@ -4,6 +4,7 @@ import copy
 import http.server
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -559,7 +560,7 @@ class Serving(Base):
     def setUp(self):
         super().setUp()
         self.run_(T.format(1, 0), a=[row(1)])
-        handler = type('H', (server.Handler,), {'store': self.store, 'files': self.private / 'files'})
+        handler = type('H', (server.Handler,), {'store': self.store, 'files': self.private / 'files', 'logos': self.private / 'logos'})
         self.http = ThreadingHTTPServer(('127.0.0.1', 0), handler)
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
@@ -677,6 +678,16 @@ class Serving(Base):
         self.assertEqual((first, second), ('guide.pdf', 'guide (2).pdf'))
         self.assertEqual(self.ask('/files/guide.pdf')[1], b'one')
 
+    def test_logos_come_from_the_private_folder(self):
+        self.assertEqual(self.ask('/api/data')[1]['logos'], {})
+        (self.private / 'logos').mkdir(parents=True)
+        for name in ('FRM-001.png', 'notes.txt'):
+            (self.private / 'logos' / name).write_bytes(b'one')
+        logos = self.ask('/api/data')[1]['logos']
+        self.assertEqual(list(logos), ['FRM-001'])
+        self.assertEqual(self.ask(logos['FRM-001'])[1], b'one')
+        self.assertEqual(self.ask('/logos/../own.json')[0], 404)
+
 
 class Shared(Base):
     """The shared CRM, with a stand-in for the account page."""
@@ -706,7 +717,7 @@ class Shared(Base):
 
         class Handler(server.Handler):
             pass
-        Handler.store, Handler.files = store, self.private / 'files'
+        Handler.store, Handler.files, Handler.logos = store, self.private / 'files', self.private / 'logos'
         self.url, self.handler = self.serve(Handler), Handler
         Handler.door = people.Door(store, dict(CRM_ORIGIN=self.url, CRM_ISSUER=self.issuer, CRM_OWNER='Olive@prep.example', CRM_OWNER_INITIALS='OO', CRM_CLIENT_ID='client', CRM_CLIENT_SECRET='hush'))
         self.owner = self.sign_in('olive@prep.example')
@@ -751,9 +762,10 @@ class Shared(Base):
         return json.loads(body)['results'][0]['result'] if code == 200 else code
 
     def test_nobody_gets_in_without_being_on_the_list(self):
-        for path in ('/api/data', '/api/ask', '/api/changed', '/api/people', '/schema.json', '/js/app.js', '/files/x', '/index.html'):
+        for path in ('/api/data', '/api/ask', '/api/changed', '/api/people', '/schema.json', '/js/app.js', '/files/x', '/logos/FRM-001.png', '/index.html'):
             self.assertEqual(self.call(path)[0], 401, path)
         self.assertEqual((self.call('/')[0], self.call('/')[1]['Location'], self.call('/healthz')[0], self.call('/sign-in')[0]), (303, '/sign-in', 200, 200))
+        self.assertEqual({self.call(p)[0] for p in re.findall(r'(?:src|href)="([^"/]\S*)"', (server.UI / 'sign-in.html').read_text()) for p in ['/' + p]}, {200}, 'what the sign-in page is drawn with')
         self.assertEqual(self.call('/api/add', {'items': []})[0], 401)
         self.assertIn('not on the list', self.sign_in('stranger@prep.example'))
         self.assertIn('not on the list', self.sign_in('olive@prep.example', email_verified=False))

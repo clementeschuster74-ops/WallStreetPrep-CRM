@@ -31,7 +31,7 @@ from store import HERE, PRIVATE, Store
 
 PORT, UI = 4310, HERE / 'ui'
 MOST, FILE_MOST, SPARE = 5_000_000, 50_000_000, 300_000_000  # bytes: a call, a file, and what stays free on the disk for the records
-TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'}
+TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2'}
 POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 
@@ -95,7 +95,7 @@ def keep_file(folder, name, body):
 
 
 class Handler(BaseHTTPRequestHandler):
-    store, files, door, me = Store(), PRIVATE / 'files', None, None  # door: only when shared. me: who is signed in
+    store, files, logos, door, me = Store(), PRIVATE / 'files', PRIVATE / 'logos', None, None  # door: only when shared. me: who is signed in
     server_version, sys_version, timeout = 'CRM', '', 120
 
     def reply(self, code, body, kind='application/json', **headers):
@@ -165,7 +165,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def view(self):
         me = {'me': {'by': self.me['by'], 'role': self.me['role']}} if self.me else {}
-        return {**self.store.view(), 'watching': True, 'mine': self.store.mine(), **me}
+        # A picture for a record is a file named after its id, private/logos/FRM-001.png. A new picture gets a new address, so the old one is not kept.
+        logos = {f.stem: f'/logos/{f.name}?v={f.stat().st_mtime_ns}' for f in sorted(self.logos.glob('*')) if TYPES.get(f.suffix, '').startswith('image/')}
+        return {**self.store.view(), 'watching': True, 'mine': self.store.mine(), 'logos': logos, **me}
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -179,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.page(str(e), 400)
             if path == '/' and not self.door.who(self.cookie('stay')):
                 return self.go('/sign-in')
-            if path in ('/mark.svg', '/favicon.png', '/css/app.css', '/fonts/inter-latin.woff2'):  # what the sign-in page is drawn with
+            if path in ('/logo.svg', '/logo-dark.svg', '/favicon.png', '/css/app.css', '/fonts/inter-latin.woff2'):  # what the sign-in page is drawn with
                 return self.reply(200, (UI / path[1:]).read_bytes(), TYPES[Path(path).suffix])
         if not self.let_in('rule' if path == '/api/people' else ''):
             return
@@ -193,13 +195,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, intake.SCHEMA)
         if path == '/api/ask':
             return self.reply(200, {k: v for k, v in ask.load(self.store).items() if k in ('threads', 'memory')})
-        root, name = (self.files, path[7:]) if path.startswith('/files/') else (UI, path.lstrip('/') or 'index.html')
+        root, name = (self.files, path[7:]) if path.startswith('/files/') else (self.logos, path[7:]) if path.startswith('/logos/') else (UI, path.lstrip('/') or 'index.html')
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():
             return self.reply(404, {'error': 'There is nothing at that address.'})
         if root is self.files:  # someone's upload: saved to disk, never run as a page of this app
             return self.reply(200, file.read_bytes(), 'application/octet-stream', **{'Content-Disposition': 'attachment'})
-        self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'))
+        self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'), **({'Cache-Control': 'private, max-age=604800'} if root is self.logos else {}))
 
     def do_DELETE(self):
         if not self.let_in():
