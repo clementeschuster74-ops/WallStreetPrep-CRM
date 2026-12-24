@@ -35,11 +35,13 @@
       (r) =>
         v(r, 'Deadline')
           ? html`<span class="when ${live(r) && daysLeft(r) <= 7 ? 'hot' : ''}">${Kit.day(v(r, 'Deadline'))}${live(r) && daysLeft(r) >= 0 ? html` <small>${Kit.away(v(r, 'Deadline'))}</small>` : ''}</span>`
-          : live(r) && !App.unread(r) && r.postings?.length
-            ? html`<small>Not stated</small>`
-            : live(r) && App.unread(r)
-              ? html`<small>Not read yet</small>`
-              : '',
+          : live(r) && App.mayClose(r)
+            ? App.mayCloseNote(r)
+            : live(r) && !App.unread(r) && r.postings?.length
+              ? html`<small>Not stated</small>`
+              : live(r) && App.unread(r)
+                ? html`<small>Not read yet</small>`
+                : '',
     ],
     ['Location', (r) => v(r, 'Location')],
     [

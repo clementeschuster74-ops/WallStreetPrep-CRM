@@ -254,6 +254,7 @@
   const shown = (f, r) => Query.text(r, f.name, D.records).split(', closes ')[0] // the closing day has a column of its own
   function cell(type, f, r) {
     const v = f.worked ? Query.text(r, f.name, D.records) : r.values[f.name]
+    if (!v && f.name === 'Deadline' && App.mayClose(r)) return App.mayCloseNote(r)
     if (!v) return html`<span class="none" aria-label="Nothing saved">–</span>`
     if (f.kind === 'ref') {
       const to = R.refRecord(f, v, D.records)
@@ -297,7 +298,7 @@
         (f) =>
           f.name === t.title
             ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}<span>${R.titleOf(r)}</span></a>${App.limit(r)}</td>`
-            : html`<td data-l="${R.label(f)}" class="${f.kind === 'count' ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${cell(type, f, r)}${f.fixed || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
+            : html`<td data-l="${R.label(f)}" class="${f.kind === 'count' ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${cell(type, f, r)}${f.fixed || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
       )}</tr>`
     /* Many postings of one firm, one after the other, fold after the third. */
     function lines(g) {
@@ -333,7 +334,7 @@
       cols = [t.title, ...t.columns.filter((n) => n !== t.title && !skip?.includes(n))]
         .map((n) => Query.column(type, n))
         .filter(Boolean)
-    return html`<div class="boxed-grid"><table class="grid"><thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === t.title ? 'title' : f.kind === 'count' ? 'num' : ''}"><span>${R.label(f)}</span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody>${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}"><b class="pill h${g.tint ?? 6}">${g.label}</b> <small>${plural(g.rows.length, t.one, t.many)}</small></td></tr>` : ''}${g.rows.map((r) => html`<tr data-key="gr-${r.id}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}<span>${R.titleOf(r)}</span></a>${App.limit(r)}</td>` : html`<td data-l="${R.label(f)}" class="${f.kind === 'count' ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
+    return html`<div class="boxed-grid"><table class="grid"><thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === t.title ? 'title' : f.kind === 'count' ? 'num' : ''}"><span>${R.label(f)}</span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody>${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}"><b class="pill h${g.tint ?? 6}">${g.label}</b> <small>${plural(g.rows.length, t.one, t.many)}</small></td></tr>` : ''}${g.rows.map((r) => html`<tr data-key="gr-${r.id}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}<span>${R.titleOf(r)}</span></a>${App.limit(r)}</td>` : html`<td data-l="${R.label(f)}" class="${f.kind === 'count' ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
   }
   function board(type, L, rows) {
     const t = T[type],
