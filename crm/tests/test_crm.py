@@ -327,7 +327,7 @@ class Rules(unittest.TestCase):
     def test_deadlines_in_a_posting(self):
         for text, want in {
             'The application deadline for this role is December 28, 2026 at 9AM EST. More.': ('2026-12-28', True), 'Apply by January 3rd to be considered for this opportunity.': ('2027-01-03', False),
-            'Posting End Date: \n24 Jan 2027': ('2027-01-24', True), 'Application Deadline:\n01/03/2027\nAddress': ('2027-01-03', False), 'Applications will be accepted until 15 January 2027.': ('2027-01-15', True),
+            'Posting End Date: \n24 Jan 2027': ('2027-01-24', True), '## Anticipated Posting Close Date:\nFeb 01, 2027\n---': ('2027-02-01', True), 'Application Deadline:\n01/03/2027\nAddress': ('2027-01-03', False), 'Applications will be accepted until 15 January 2027.': ('2027-01-15', True),
             'Apply by January 5, 2027 for New York. Apply by January 9, 2027 for Chicago.': ('2027-01-05', False), 'Ability to meet deadlines. The program starts June 7, 2027.': ('', False), 'Apply before the program begins June 7, 2027.': ('', False),
             'Applications will be accepted through January 31, 2027.': ('2027-01-31', True), 'Closing Date: 31-Jan-2027': ('2027-01-31', True),
             'Deadline for transcript upload is March 3, 2027.': ('2027-03-03', False), 'Offer deadline December 30, 2026.': ('2026-12-30', False), 'Apply by January 5, 2027.\nDeadline for transcript upload is March 3, 2027.': ('2027-01-05', True),
