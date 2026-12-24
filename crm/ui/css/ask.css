@@ -628,21 +628,41 @@ button.work:hover {
 .chat .mini-table :is(td, th) {
   padding-inline: 8px;
 }
-.chat .found.n3 :is(td, th):nth-child(2) {
-  display: none;
+/* Beside another screen a record takes the whole width, and its values stand under its name. */
+.chat .found thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-.chat .found.n3 th:nth-child(3) {
-  width: 80px;
+.chat .found :is(tbody, tr, td) {
+  display: block;
+  width: auto;
 }
-.chat .found.n3 th:nth-child(4) {
-  width: 92px;
+.chat .found tbody tr {
+  padding-block: 8px;
+}
+.chat .found tr + tr {
+  border-top: 1px solid var(--line);
+}
+.chat .found tbody tr td {
+  padding-block: 0;
+  border: 0;
+}
+.chat .found td + td {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  padding-left: 36px;
+}
+.chat .found td + td::before {
+  content: attr(data-name);
+  flex: 0 0 80px;
+  color: var(--muted);
 }
 .chat .about > span {
   max-width: 220px;
-}
-.chat .found .when,
-.chat .found .when small {
-  white-space: normal;
 }
 .chat .outage {
   flex-wrap: wrap;

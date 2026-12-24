@@ -361,7 +361,7 @@
       (r) => {
         const u = Kit.link(r.values[T[r.type].link]),
           under = App.under(r)
-        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${under}${u ? html`${under ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer" title="${Kit.site(u)}">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td>${r.values[f.name] ? (f.kind === 'text' ? App.several(r.values[f.name]) : App.value(type, f, r.values[f.name], r)) : html`<span class="blank">Blank</span>`}</td>`)}</tr>`
+        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${under}${u ? html`${under ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer" title="${Kit.site(u)}">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td data-name="${R.label(f)}">${r.values[f.name] ? (f.kind === 'text' ? App.several(r.values[f.name]) : App.value(type, f, r.values[f.name], r)) : html`<span class="blank">Blank</span>`}</td>`)}</tr>`
       },
     )}</tbody></table></div>`
   }
@@ -435,7 +435,13 @@
       return html`<form class="you editing" data-form="askedit"><div class="askfield"><label class="sr" for="askedit">Your question</label><textarea id="askedit" rows="1" data-in="askedit">${A.edit.text}</textarea><div class="askrow"><button type="button" class="btn" data-do="askeditoff">Cancel</button><button class="btn main">Ask</button></div></div></form>`
     return html`<div class="you">${m.about && App.rec(m.about) ? html`<small>About ${R.nameOf(App.rec(m.about))}</small>` : ''}<p>${m.text}</p>${tools(html`${tool('askcopy', i, 'copy', 'Copy the question')}${A.now ? '' : tool('askedit', i, 'edit', 'Edit the question')}`)}</div>`
   }
+  /* An answer that ended with nothing in it, or that never came, says so like any other that failed. */
+  const heard = (m) =>
+    m && (m.live || m.text || m.error || m.stopped || Object.keys(PARTS).some((k) => m[k] && m[k].length !== 0))
+      ? m
+      : { ...m, who: 'ask', error: 'Something went wrong on the way. Your question is kept.' }
   function answer(t, m, i, last) {
+    m = heard(m)
     const k = (t.id || 'now') + i,
       next = m.next?.length
         ? m.next.map((q) => ({ q }))
@@ -451,7 +457,7 @@
   function talk(t) {
     const turns = []
     t.messages.forEach((m, i) => (m.who === 'you' ? turns.push([i]) : turns.at(-1)?.push(i)))
-    return html`<ol class="messages" aria-live="polite" aria-busy="${A.now?.thread === t}">${turns.map((l, n) => html`<li class="turn" data-key="${t.id || 'now'}-${l[0]}">${l.map((i) => (t.messages[i].who === 'you' ? question(t, t.messages[i], i) : answer(t, t.messages[i], i, n === turns.length - 1)))}</li>`)}</ol>`
+    return html`<ol class="messages" aria-live="polite" aria-busy="${A.now?.thread === t}">${turns.map((l, n) => html`<li class="turn" data-key="${t.id || 'now'}-${l[0]}">${l.map((i) => (t.messages[i].who === 'you' ? question(t, t.messages[i], i) : answer(t, t.messages[i], i, n === turns.length - 1)))}${l.length === 1 ? answer(t, null, l[0] + 1, n === turns.length - 1) : ''}</li>`)}</ol>`
   }
 
   /* ---- The box ---- */

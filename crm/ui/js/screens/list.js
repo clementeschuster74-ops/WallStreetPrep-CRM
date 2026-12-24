@@ -282,13 +282,13 @@
     const on = L.sort === f.name
     return html`<th scope="col" class="${f.name === T[type].title ? 'title' : f.kind === 'count' ? 'num' : ''}" aria-sort="${on ? (L.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button data-do="sort" data-f="${f.name}">${on ? icon('down', L.dir > 0 ? 'up' : '') : App.fieldIcon(f)}${R.label(f)}</button></th>`
   }
-  /* A column is as wide as its kind of field needs, whatever is in it now, so sorting and filtering never move it. The name
+  /* A column is as wide as its kind of field needs, with room for the pencil, whatever is in it now, so sorting and filtering never move it. The name
      takes what is left. Rows are two lines high: see .grid in css/app.css. */
   const NAME = { firm: 224, school: 224, headhunter: 224 },
-    WIDE = { date: 140, count: 96, year: 96, ref: 184, domain: 176, link: 176 }
+    WIDE = { date: 160, count: 96, year: 96, ref: 184, domain: 176, link: 176 }
   const widthOf = (type, f) => {
     const longest = f.kind === 'list' ? Math.max(...R.schema.lists[f.list].map((v) => v.length)) : 0,
-      body = f.kind === 'list' ? Math.min(164, longest * 7 + 40) : WIDE[f.kind] || 160
+      body = f.kind === 'list' ? Math.min(184, longest * 7 + 64) : WIDE[f.kind] || 160
     return Math.ceil(Math.max(body, R.label(f).length * 6.9 + 44)) // at least its heading, with the icon
   }
   /* Fixed widths for any table. A width of 0 is the one column that takes the rest, and is never less than `least`. */

@@ -55,7 +55,7 @@ column before and after each action, and fails on a shift of a pixel. What keeps
 - A row holds two lines at most. `App.fit(text)` ends a longer text after a whole word and shows the rest on hover;
   `App.several(text)` turns a long list of places into the first one and "and 5 more".
 - The bar, the tabs, the filters and the line under them each have one height and never wrap.
-- An open record and the assistant lie over the page. Messages float. Neither pushes anything.
+- An open record and the assistant lie over the page, on every screen. Messages float. Neither pushes anything.
 - A new question goes to the top of the conversation and stays there while its answer fills in below. The page never follows
   the words down by itself; the arrow beside Send does.
 - What the job boards bring waits behind "Show them" in the menu until the person asks for it or goes to another screen.
@@ -64,6 +64,7 @@ column before and after each action, and fails on a shift of a pixel. What keeps
   `js/screens/list.js`).
 - A changed row stays where it is until the list is sorted, filtered or opened again. `App.was(record)` gives the record as it
   was when the list was laid out; use it for whatever sorts or groups a table.
+- The pencil of a cell has room of its own at the end of it, so it covers no text when it shows.
 - A button that comes and goes keeps its place while it is away, as "Clear filters" does.
 
 Text never lies over other text; `tests/overlap.js` finds it. `tests/check-text.cjs` fills every kind of record with the longest values there are.
