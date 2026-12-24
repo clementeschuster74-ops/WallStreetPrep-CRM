@@ -83,6 +83,42 @@ describe('flows', { concurrency: 4 }, () => {
     { w: 390, h: 844 },
   )
 
+  flow(
+    'pictures: a record’s own, else its firm’s or university’s, else first letters',
+    'home',
+    async (p) => {
+      const of = (type) => p.evaluate((t) => App.D.records.filter((r) => r.type === t).map((r) => r.id), type)
+      const [firm, bad] = await of('firm'),
+        [own, plain] = await of('club')
+      await p.evaluate(
+        ({ firm, bad, own, plain }) => {
+          const svg = (c) =>
+              'data:image/svg+xml,' +
+              encodeURIComponent(
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 20"><path fill="${c}" d="M0 0h90v20H0z"/></svg>`,
+              ),
+            school = App.D.records.find((r) => r.type === 'school')
+          App.rec(plain).values.School = school.values.School
+          App.take({
+            ...App.D,
+            logos: { [firm]: svg('#111'), [bad]: '/logos/gone.png', [own]: svg('#222'), [school.id]: svg('#333') },
+          })
+          App.render()
+        },
+        { firm, bad, own, plain },
+      )
+      const mark = (id) => p.locator(`tr:has(td.title a[data-id="${id}"]) td.title .mono`)
+      await p.evaluate(() => App.openList('firm'))
+      A.match(await mark(firm).getAttribute('src'), /%23111/)
+      await p.waitForSelector(`tr:has(td.title a[data-id="${bad}"]) td.title i.mono`)
+      A.equal(await mark(firm).evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)')
+      await p.evaluate(() => App.openList('club'))
+      A.match(await mark(own).getAttribute('src'), /%23222/)
+      A.match(await mark(plain).getAttribute('src'), /%23333/)
+    },
+    { dark: true },
+  )
+
   flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
     await p.evaluate(() => App.openList('program', { look: 'tracker' }))
     const d = await data(),

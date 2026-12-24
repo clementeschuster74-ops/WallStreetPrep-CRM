@@ -178,7 +178,7 @@
     return html`<div class="answer-table"><table class="mini-table"><thead class="${cols.length ? '' : 'sr'}"><tr><th scope="col">${type ? T[type].one[0].toUpperCase() + T[type].one.slice(1) : 'Record'}</th>${cols.map((f) => html`<th scope="col">${R.label(f)}</th>`)}</tr></thead><tbody>${l.map(
       (r) => {
         const u = Kit.link(r.values[T[r.type].link])
-        return html`<tr data-key="an-${r.id}"><td><a href="#${r.id}" data-do="open" data-id="${r.id}"><b>${R.titleOf(r)}</b></a><small>${App.under(r)}${u ? html`${App.under(r) ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td>${App.value(type, f, r.values[f.name], r) || html`<span class="blank">Blank</span>`}</td>`)}</tr>`
+        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${App.under(r)}${u ? html`${App.under(r) ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td>${App.value(type, f, r.values[f.name], r) || html`<span class="blank">Blank</span>`}</td>`)}</tr>`
       },
     )}</tbody></table></div>`
   }

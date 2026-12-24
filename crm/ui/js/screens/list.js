@@ -275,7 +275,7 @@
     const t = T[type],
       mine = [...(L.cols.includes(t.title) ? [] : [t.title]), ...L.cols]
         .map((n) => Query.column(type, n))
-        .filter(Boolean),
+        .filter((f) => f && !(f.kind === 'ref' && f.name === L.by)), // the heading of its group says it
       side = S.peek || S.chat,
       room = innerWidth - (innerWidth < 1024 ? 0 : S.fold ? 56 : 224) - (side ? 416 : 0) - 330,
       plainCols = String(L.cols) === String(t.columns)
@@ -296,7 +296,7 @@
       html`<tr data-key="tr-${r.id}" class="${S.peek === r.id ? 'here' : ''} ${L.chosen.includes(r.id) ? 'chosen' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${L.chosen.includes(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
         (f) =>
           f.name === t.title
-            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}<span>${R.titleOf(r)}</span></a>${App.limit(r)}</td>`
+            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}<span>${R.titleOf(r)}</span></a>${App.limit(r)}</td>`
             : html`<td data-l="${R.label(f)}" class="${f.kind === 'count' ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${cell(type, f, r)}${f.fixed || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
       )}</tr>`
     /* Many postings of one firm, one after the other, fold after the third. */

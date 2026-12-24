@@ -38,7 +38,7 @@
       const c = stops(q),
         near = c.find((x) => x.record),
         title = R.titleOf({ type: q.type, values: q.row })
-      return html`<li class="decide" data-key="q-${key}"><header><h3>${q.row.Firm || q.row.School ? html`<small>${q.row.Firm || q.row.School}</small>` : ''}${title}</h3><span class="pill soon">New ${T[q.type].one}</span></header><p class="why">${q.why}</p>
+      return html`<li class="decide" data-key="q-${key}"><header><h3>${q.row.Firm || q.row.School ? html`<small class="marked">${App.markOf(q.row.Firm ? 'firm' : 'school', q.row.Firm || q.row.School)}${q.row.Firm || q.row.School}</small>` : ''}${title}</h3><span class="pill soon">New ${T[q.type].one}</span></header><p class="why">${q.why}</p>
       <dl class="mini-facts">${Object.entries(q.row)
         .filter(([k]) => k !== T[q.type].title && k !== 'Firm' && R.fieldOf(q.type, k)?.kind !== 'link')
         .map(
@@ -49,7 +49,7 @@
     }
     if (!r)
       return html`<li class="decide" data-key="q-${key}"><h3>${q.label || 'A record that is gone'}</h3><p class="why">That record is no longer saved.</p><div class="acts"><button class="btn" data-do="no" data-id="${q.id}">Leave it out</button></div></li>`
-    return html`<li class="decide" data-key="q-${key}"><header><h3>${r.type === 'program' || r.type === 'club' ? html`<small>${r.values.Firm || r.values.School}</small>` : ''}<a href="#${r.id}" data-do="open" data-id="${r.id}">${R.titleOf(r)}</a></h3></header><p class="ask">${clash ? `Which ${R.label(f).toLowerCase()} is right?` : `Change ${R.label(f)}${q.old ? '' : ', blank now,'} to this?`}</p>${q.why ? html`<p class="why">${q.why}</p>` : ''}
+    return html`<li class="decide" data-key="q-${key}"><header><h3>${r.type === 'program' || r.type === 'club' ? html`<small class="marked">${App.mark(r)}${r.values.Firm || r.values.School}</small>` : ''}<a href="#${r.id}" data-do="open" data-id="${r.id}">${R.titleOf(r)}</a></h3></header><p class="ask">${clash ? `Which ${R.label(f).toLowerCase()} is right?` : `Change ${R.label(f)}${q.old ? '' : ', blank now,'} to this?`}</p>${q.why ? html`<p class="why">${q.why}</p>` : ''}
       <ul class="choices ${clash ? 'many' : ''}">${g.map(
         (x) =>
           html`<li data-key="c-${x.id}">${q.old && !clash ? html`<s>${App.plain(f, q.old)}</s>` : ''}<strong>${f.kind === 'date' ? Kit.fullDay(x.new) : App.plain(f, x.new)}</strong>${from(x)}${stops(
@@ -117,7 +117,7 @@
       none = D.records.filter((r) => r.type === 'firm' && !have.has(R.titleOf(r))),
       upper = (t) => (/^\S+\.\S/.test(t) ? t[0] : t[0].toUpperCase()) + t.slice(1).replace(/\.$/, '')
     const list = (l) =>
-      html`<ul class="rows boxed">${l.map((s, i) => html`<li data-key="b-${s.id || s.firm + i}"><div class="row"><span class="grow"><b>${s.firm}</b><small>${s.problem ? upper(s.problem) : `${s.name}, ${plural(s.listed || 0, 'posting')} listed${s.unread ? `, ${s.unread} could not be opened yet` : ''}`}</small></span><span class="end">${s.problem ? (Kit.link(s.url) ? html`<a class="btn" href="${s.url}" target="_blank" rel="noopener noreferrer" aria-label="Open the board of ${s.firm}">Open${icon('out')}</a>` : '') : html`<small>${s.read ? Kit.ago(s.read) : 'Not yet'}</small>`}</span></div></li>`)}</ul>`
+      html`<ul class="rows boxed">${l.map((s, i) => html`<li data-key="b-${s.id || s.firm + i}"><div class="row">${App.markOf('firm', s.firm)}<span class="grow"><b>${s.firm}</b><small>${s.problem ? upper(s.problem) : `${s.name}, ${plural(s.listed || 0, 'posting')} listed${s.unread ? `, ${s.unread} could not be opened yet` : ''}`}</small></span><span class="end">${s.problem ? (Kit.link(s.url) ? html`<a class="btn" href="${s.url}" target="_blank" rel="noopener noreferrer" aria-label="Open the board of ${s.firm}">Open${icon('out')}</a>` : '') : html`<small>${s.read ? Kit.ago(s.read) : 'Not yet'}</small>`}</span></div></li>`)}</ul>`
     return html`<div class="notice"><span>${S.checking ? 'Getting the latest' : D.checkedAt ? `Last read ${Kit.ago(D.checkedAt)}. Most are read every few minutes while the CRM is open.` : 'Not read yet.'}</span>${Data.can.check ? html`<button class="btn ${S.checking ? 'turning' : ''}" data-do="check" aria-disabled="${!!S.checking}">${icon('refresh')}Get the latest</button>` : ''}</div>
       ${bad.length ? html`<section class="day"><h2>Not read</h2><p class="hint">These sites do not let a program read them, or did not answer. Open them yourself now and then, and paste what you find into Add.</p>${list(bad)}</section>` : ''}${good.length ? html`<section class="day"><h2>Read by itself</h2>${list(good)}</section>` : ''}${none.length ? html`<section class="day"><h2>No job board connected</h2><p class="hint">${none.map(R.titleOf).join(', ')}</p></section>` : ''}`
   }
