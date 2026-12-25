@@ -229,14 +229,13 @@
   function blank(r, f) {
     if (f.name === 'Deadline' && App.unread(r)) return html`<span class="blank">Not read yet, check the posting</span>`
     if (f.name === 'Visa sponsorship' && r.type === 'program') {
-      const firm = R.refRecord(R.fieldOf('program', 'Firm'), r.values.Firm, D.records),
-        said = firm?.values['Visa sponsorship stated']
-      if (said) return html`<span class="what">${said}</span><small class="from">What ${R.titleOf(firm)} says in general. This posting does not say.</small>`
+      const s = R.sponsors(r, D.records)
+      if (s.firm) return html`<span class="what">${s.value}</span><small class="from">${App.visaFrom(s)}</small>`
     }
     return html`<span class="blank">${(T[r.type].lead || []).includes(f.name) && (r.postings || []).some((p) => p.read) ? 'Not stated' : 'Not known yet'}</span>`
   }
   function line(r, f, usual) {
-    const v = r.values[f.name],
+    const v = f.name === 'Visa sponsorship' && r.type === 'program' && R.sponsors(r, D.records).firm ? '' : r.values[f.name],
       from = r.from?.[f.name],
       wait = App.waiting().filter((q) => q.record === r.id && q.column === f.name),
       can = !f.fixed && !D.readOnly

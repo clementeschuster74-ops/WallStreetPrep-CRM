@@ -79,7 +79,7 @@
                   : '',
       [152, 98],
     ],
-    ['Sponsors', (r) => v(r, 'Visa sponsorship') || (live(r) && r.postings?.some((p) => p.read) ? html`<small title="The posting says nothing about visas">Not stated</small>` : ''), [132, 110]],
+    ['Sponsors', (r) => (R.sponsors(r, D.records).value ? App.visa(r) : ''), [132, 110]],
     ['Location', (r) => (v(r, 'Location') ? App.several(v(r, 'Location')) : ['', 'US'].includes(v(r, 'Region')) ? '' : v(r, 'Region')), [160, 102]],
     ['Class year', years, [150, 118]],
   ]

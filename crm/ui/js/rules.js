@@ -588,6 +588,20 @@ const Rules = ((schema) => {
     return on && on <= today ? say('Opened ' + brief(on), 'Not known', '4' + on) : none
   }
 
+  /* Whether a program sponsors visas, and who says so: its own posting, or else its firm in general, or else the firm's other postings in the
+     US, when at least two of them speak of it and all say the same. A posting that was read and says nothing
+     is an answer too: "Not stated". Blank means that nobody has read one. */
+  function sponsors(r, records) {
+    const own = r.values['Visa sponsorship'] || '',
+      SILENT = 'Not stated'
+    if (own && own !== SILENT) return { value: own, by: 'program' }
+    const firm = refRecord({ to: 'firm' }, r.values.Firm, records),
+      said = firm?.values['Visa sponsorship stated']
+    if (said && said !== SILENT) return { value: said, by: 'firm', firm }
+    const others = firm && r.values.Region === 'US' ? kin(firm, 'program', records).filter((x) => x.values.Region === 'US' && ![undefined, '', SILENT].includes(x.values['Visa sponsorship'])) : []
+    if (others.length > 1 && new Set(others.map((x) => x.values['Visa sponsorship'])).size === 1) return { value: others[0].values['Visa sponsorship'], by: 'others', firm, n: others.length }
+    return own || (r.postings || []).some((p) => p.read) ? { value: SILENT, by: 'silence' } : { value: '', by: '' }
+  }
   /* The day last season's program opened: {day, from}. The record says it, or the same firm's program of the season before does
      (from), when its name differs by the year alone or it is the only one on the same track. Else {day: ''}. */
   function lastOpened(r, records) {
@@ -1552,6 +1566,7 @@ const Rules = ((schema) => {
     worked,
     many,
     lastOpened,
+    sponsors,
     seasons,
     linkKind,
     openPostings,

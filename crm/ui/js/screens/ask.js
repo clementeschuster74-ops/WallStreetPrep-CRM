@@ -7,7 +7,6 @@
     { html, icon, plural } = Kit
   const A = (S.ask = {
     threads: [],
-    memory: [],
     loaded: false,
     trouble: '',
     text: '',
@@ -19,7 +18,6 @@
     edit: null, // the question being changed: {thread, i, text}
     open: {}, // what is unfolded in an answer
     spots: new Map(), // where each conversation was scrolled to
-    note: '',
     entered: false, // the page was just opened and is not drawn yet
     on: Kit.store.get('asking', ''), // the conversation being held, on whatever page
   })
@@ -37,7 +35,6 @@
     try {
       const r = await Data.ask.load()
       A.threads = r.threads || []
-      A.memory = r.memory || []
       A.by = r.by || 'codex'
       A.loaded = true
       A.trouble = ''
@@ -172,16 +169,12 @@
   function take(reply, p) {
     if (p.text) reply.text += p.text
     if (p.step) reply.steps.push(p.step)
-    if (p.remembered) A.memory = [...A.memory.filter((m) => m.id !== p.remembered.id), p.remembered]
-    if (p.forgot) A.memory = A.memory.filter((m) => !p.forgot.includes(m.id) || !(reply.forgotten ||= []).push(m.text))
     for (const k of [
       'records',
       'items',
       'view',
       'next',
-      'used',
       'stopped',
-      'remembered',
       'plain',
       'error',
       'why',
@@ -416,14 +409,6 @@
         ${[...new Set(m.items.map((x) => x.source).filter((u) => Kit.link(u)))].map((u) => html`<p class="hint">From <a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a></p>`)}
         ${left.length ? html`<div class="acts"><button class="btn main" data-do="takeoffer" data-i="${i}">Save ${left.length > 1 ? `all ${left.length}` : 'the change'}</button><button class="btn" data-do="dropoffer" data-i="${i}">Leave as is</button></div>` : done.length && !m.undone ? html`<div class="acts"><button class="btn" data-do="undooffer" data-i="${i}">${icon('undo')}Undo</button></div>` : ''}</section>`
     },
-    forgotten: (m) => html`<p class="mem">${icon('memory')}<span>Forgot: ${m.forgotten.join('. ')}</span></p>`,
-    remembered: (m) => html`<p class="mem">${icon('memory')}<span>Remembered: ${m.remembered.text}</span></p>`,
-    used: (m) => {
-      const l = m.used.map((id) => A.memory.find((x) => x.id === id)).filter(Boolean)
-      return l.length
-        ? html`<p class="mem">${icon('memory')}<span>Used what you told me: ${l.map((x) => x.text).join('. ')}</span><button class="btn quiet" data-do="memories">Change</button></p>`
-        : ''
-    },
   }
 
   /* The one line over an answer: what it is doing now, then how it got there. It keeps its place and its height. */
@@ -562,7 +547,6 @@
             ])),
         ...does('Conversation', [
           !A.now && ['New conversation', 'plus', () => App.acts[panel ? 'chatnew' : 'asknew']()],
-          ['Memory', 'memory', () => App.show('memory')],
         ]),
       ]
       if (kind === '/') return rest
@@ -628,7 +612,7 @@
   const line = (t) =>
     A.named?.id === t.id
       ? html`<li data-key="th-${t.id}"><form data-form="askname"><label class="sr" for="askname">Name of the conversation</label><input id="askname" type="text" data-in="askname" value="${A.named.text}" maxlength="120" autocomplete="off"></form></li>`
-      : html`<li data-key="th-${t.id}"><a href="#ask-${t.id}" title="${t.title}" aria-current="${S.at.arg === t.id ? 'page' : 'false'}">${t.title}</a><span class="asktools">${Data.can.rename === false ? '' : html`<button class="iconbtn" data-do="askname" data-id="${t.id}" data-tip="Rename" aria-label="Rename ${t.title}">${icon('edit')}</button>`}<button class="iconbtn" data-do="dropthread" data-id="${t.id}" data-tip="Delete" aria-label="Delete ${t.title}">${icon('trash')}</button></span></li>`
+      : html`<li data-key="th-${t.id}"><a href="#ask-${t.id}" title="${t.title}" aria-current="${S.at.arg === t.id ? 'page' : 'false'}"><span>${t.title}</span>${A.now?.thread === t ? html`<i class="live" title="Answering now"></i>` : html`<time>${Kit.between(Kit.dayOf(t.at), Kit.today()) < 2 ? Kit.clock(t.at) : Kit.day(Kit.dayOf(t.at))}</time>`}</a><span class="asktools">${Data.can.rename === false ? '' : html`<button class="iconbtn" data-do="askname" data-id="${t.id}" data-tip="Rename" aria-label="Rename ${t.title}">${icon('edit')}</button>`}<button class="iconbtn" data-do="dropthread" data-id="${t.id}" data-tip="Delete" aria-label="Delete ${t.title}">${icon('trash')}</button></span></li>`
   function past() {
     const words = R.fold(A.find).split(' ').filter(Boolean),
       hit = (t) => {
@@ -636,7 +620,7 @@
         return words.every((w) => all.includes(w))
       },
       groups = Map.groupBy(byDay().filter(hit), (t) => since(t.at))
-    return html`<div class="chats-top"><label class="searchbox">${icon('search')}<span class="sr">Search chats</span><input type="search" id="askpast" data-in="askpast" value="${A.find}" placeholder="Search chats" autocomplete="off"></label></div>
+    return html`<div class="chats-top"><label class="searchbox">${icon('search')}<span class="sr">Search chats</span><input type="search" id="askpast" data-in="askpast" value="${A.find}" placeholder="${A.threads.length > 1 ? `Search ${A.threads.length} chats` : 'Search chats'}" autocomplete="off"></label></div>
       <div class="chats-list">${A.trouble ? html`<p class="hint">${A.trouble}</p><button class="btn" data-do="askload">${icon('refresh')}Try again</button>` : groups.size ? [...groups].map(([name, l]) => html`<section data-key="tg-${name}"><h2>${name}</h2><ul>${l.map(line)}</ul></section>`) : A.loaded ? html`<p class="hint">${words.length ? 'No chat has those words.' : 'Your chats are kept here, so you can pick one up again.'}</p>` : ''}</div>`
   }
   function draw(arg) {
@@ -647,7 +631,7 @@
       name = App.firstName()
     const bar = App.place('ask', {
       ...(t && { crumb: ['ask', 'Ask'], title: html`<span title="${t.title}">${t.title}</span>` }),
-      acts: html`<button class="iconbtn" data-do="memories" aria-label="Memory" data-tip="What it remembers">${icon('memory')}</button><button class="btn quiet" data-do="asknew" aria-label="New chat">${icon('write')}<span>New chat</span></button><button class="btn quiet talkbar ${A.side ? 'on' : ''}" data-do="side" aria-label="Past chats" aria-haspopup="dialog" aria-expanded="${A.side}">${icon('history')}<span>Past chats</span></button>`,
+      acts: html`<button class="btn quiet talkbar" data-do="side" aria-label="Past chats" aria-haspopup="dialog" aria-expanded="${A.side}">${icon('history')}<span>Past chats</span>${icon('down', 'flip')}</button><button class="btn newchat" data-do="asknew" aria-label="New chat">${icon('write')}<span>New chat</span></button>`,
     })
     if (!Data.can.ask)
       return html`${bar}<div class="page">${App.empty('Ask is not connected yet', 'It needs the CRM’s own server. Everything else here works without it.')}</div>`
@@ -665,15 +649,6 @@
       Object.assign(A, { side: false, named: null, edit: null, open: {}, entered: true })
     },
   })
-  App.dialogs.memory = {
-    label: 'Memory',
-    close: () => {
-      A.memory = A.memory.filter((m) => !m.gone)
-    },
-    draw: () =>
-      html`<div class="sheet"><header class="bar"><h2 tabindex="-1">Memory</h2><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></header><div class="under"><p class="sub">What the assistant keeps in mind in every conversation.</p>${A.memory.length ? html`<ul class="memories">${A.memory.map((m) => html`<li data-key="mem-${m.key || m.id}">${m.gone ? html`<s>${m.text}</s><button class="btn quiet" data-do="unforget" data-id="${m.id}">${icon('undo')}Undo</button>` : html`<span>${m.text}</span><button class="btn quiet" data-do="forget" data-id="${m.id}" aria-label="Forget: ${m.text}">${icon('close')}Forget</button>`}</li>`)}</ul>` : html`<p class="blank">Nothing yet. Say “remember that I only want US programs” in any conversation, or write it here.</p>`}
-      <form class="mini inline" data-form="remember"><label class="sr" for="memnew">Something to remember</label><input id="memnew" type="text" data-in="memnew" value="${A.note}" maxlength="300" autocomplete="off" placeholder="I am focused on Summer 2028"><button class="btn">Remember</button></form></div></div>`,
-  }
 
   /* ---- Typing, keys and clicks ---- */
   const TALL = 200
@@ -719,10 +694,6 @@
     askpast: (e) => {
       A.find = e.value
     },
-    memnew: (e) => {
-      A.note = e.value
-      return false
-    },
   })
   const editOff = () => {
       A.edit = null
@@ -755,20 +726,6 @@
     chat: () => send(S.chat.text, { panel: true }),
     askedit: (e) => send(A.edit.text, { panel: inPanel(e), from: A.edit.i }),
     askname: nameIt,
-    remember: async () => {
-      const t = A.note.trim()
-      if (!t) return
-      const bad = R.person(t)
-      if (bad) return App.toast(bad)
-      try {
-        const m = await Data.ask.remember(t)
-        A.memory = [...A.memory.filter((x) => x.id !== m.id), m]
-        A.note = ''
-        render()
-      } catch (e) {
-        App.toast(e.message)
-      }
-    },
   })
   /* Before the frame's own keys, which would close the panel. */
   addEventListener(
@@ -878,7 +835,6 @@
       settle()
       box(true).focus()
     },
-    memories: () => App.show('memory'),
     askcopy: async (e) => {
       const m = said(e)
       App.acts.copy({
@@ -930,28 +886,6 @@
       A.named = { id: t.id, text: t.title }
       render()
       document.getElementById('askname').select()
-    },
-    /* Forgotten at once, and still there to take back until the list is closed. */
-    forget: async (e) => {
-      const m = A.memory.find((x) => x.id === e.dataset.id)
-      try {
-        await Data.ask.forget(m.id)
-        m.gone = true
-        render()
-      } catch (x) {
-        App.toast(x.message)
-      }
-    },
-    unforget: async (e) => {
-      const m = A.memory.find((x) => x.id === e.dataset.id)
-      try {
-        const n = await Data.ask.remember(m.text)
-        m.key ||= m.id
-        Object.assign(m, n, { gone: false })
-        render()
-      } catch (x) {
-        App.toast(x.message)
-      }
     },
     dropthread: (e) => {
       const t = A.threads.find((x) => x.id === e.dataset.id)

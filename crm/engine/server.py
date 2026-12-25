@@ -192,7 +192,12 @@ class Handler(BaseHTTPRequestHandler):
         firm = {r['id']: r['values']['Search firm'].strip().lower() for r in page['records'] if r['values'].get('Search firm')}
         theirs = {name: logos[i] for i, name in firm.items() if i in logos}
         logos = {**{i: theirs[name] for i, name in firm.items() if name in theirs}, **logos}
-        return {**page, 'watching': True, 'campusAt': load(self.store.private, CAMPUS)['at'], 'gaps': gaps.now_of(self.store, page), 'mine': self.store.mine(), 'logos': logos, 'page': edition(), **me}
+        same, mine = page.pop('same'), self.store.mine()  # records that became part of another, as when a job board brings a firm that was saved by hand: the picture and the star go along
+        for i, to in same.items():
+            if i in logos:
+                logos.setdefault(to, logos[i])
+        mine = {**mine, 'stars': list(dict.fromkeys(same.get(i, i) for i in mine['stars']))}
+        return {**page, 'watching': True, 'campusAt': load(self.store.private, CAMPUS)['at'], 'gaps': gaps.now_of(self.store, page), 'mine': mine, 'logos': logos, 'page': edition(), **me}
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -219,7 +224,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/schema.json':
             return self.reply(200, intake.SCHEMA)
         if path == '/api/ask':
-            return self.reply(200, {'by': ask.who(self.store.private), **{k: v for k, v in ask.load(self.store).items() if k in ('threads', 'memory')}})
+            return self.reply(200, {'by': ask.who(self.store.private), **{k: v for k, v in ask.load(self.store).items() if k == 'threads'}})
         root, name = (self.files, path[7:]) if path.startswith('/files/') else (self.store.shipped / 'logos', path[12:]) if path.startswith('/logos/came/') else (self.logos, path[7:]) if path.startswith('/logos/') else (UI, path.lstrip('/') or 'index.html')
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():
@@ -232,9 +237,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.let_in():
             return
         what, _, id_ = urlsplit(self.path).path.removeprefix('/api/ask/').partition('/')
-        if what == 'memory':
-            ask.forget(self.store, [unquote(id_)])
-        elif what == 'thread':
+        if what == 'thread':
             ask.drop_thread(self.store, unquote(id_))
         else:
             return self.reply(404, {'error': 'There is nothing at that address.'})
@@ -300,8 +303,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(given)
             elif path.startswith('/api/ask/thread/'):
                 return self.reply(200, ask.rename(self.store, unquote(path[16:]), given.get('title')))
-            elif path == '/api/ask/memory':
-                return self.reply(200, ask.remember(self.store, given.get('text')))
             else:
                 return self.reply(404, {'error': 'There is nothing at that address.'})
             self.reply(200, {'results': results, 'data': self.view()})

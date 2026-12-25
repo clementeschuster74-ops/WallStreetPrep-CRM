@@ -20,7 +20,7 @@ const Query = (() => {
   }
   /* What a column holds: a saved value, or one worked out from the other records. */
   const held = (r, name, records) =>
-    name === 'Opened last year' ? R.lastOpened(r, records).day : R.worksOut(r.type, name) ? R.worked(r, name, records, Kit.today()).value : r.values[name] || ''
+    name === 'Opened last year' ? R.lastOpened(r, records).day : name === 'Visa sponsorship' && r.type === 'program' ? R.sponsors(r, records).value : R.worksOut(r.type, name) ? R.worked(r, name, records, Kit.today()).value : r.values[name] || ''
   /* What a filter compares. A place is each of its cities, written one way: "New York", "New York, NY" and "New York City, NY" are
      one, and "Boston, MA; Chicago, IL" is two. A firm or university is its name, however it was typed. */
   const PLACES = ['Location', 'HQ'],
@@ -76,7 +76,7 @@ const Query = (() => {
     const f = R.fieldOf(type, sort),
       list = f?.kind === 'list' && R.schema.lists[f.list]
     return (r) => {
-      const v = (several(r, sort, records)?.say) || r.values[sort] || ''
+      const v = (several(r, sort, records)?.say) || held(r, sort, records)
       return list && v ? R.rank(list, v) : /^\d+$/.test(v) ? v.padStart(9, '0') : v.toLowerCase() // 9 before 10
     }
   }

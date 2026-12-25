@@ -38,7 +38,7 @@ day it also reads the universities' calendars (see Campus events, below).
 | `engine/gaps.py`                                   | What is still missing, from fixed rules. Updates shows it                                                                       |
 | `engine/store.py`                                  | What people add, approve and undo                                                                                               |
 | `engine/intake.py`                                 | Checks everything a person adds, and the fields they make                                                                       |
-| `engine/ask.py`                                    | Ask: one Codex run for each question, its memory, and the checks on what it answers                                             |
+| `engine/ask.py`                                    | Ask: one Codex run for each question, and the checks on what it answers                                                         |
 | `engine/claude.py`                                 | Ask on Claude instead, through the Claude Code on this computer, with the same one search as DeepSeek                           |
 | `engine/deepseek.py`                               | Ask on DeepSeek instead: what it is sent, and the one search it can use                                                         |
 | `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
@@ -46,7 +46,7 @@ day it also reads the universities' calendars (see Campus events, below).
 | `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it                                                        |
 | `engine/people.py`                                 | Only when shared: who may use it, and signing them in                                                                           |
 | `data/`                                            | Written by the updater. **Public**: job postings, and what came from the original workbooks                                     |
-| `private/`                                         | Written by the app: what people add, uploaded files, conversations and memory. Not in git, only on this computer, so back it up |
+| `private/`                                         | Written by the app: what people add, uploaded files, conversations. Not in git, only on this computer, so back it up            |
 
 `engine/feeds.py` has one reader for each kind of job board, `firms.json` the firms and the names they go by, and
 `places.json` the words that tell a posting's country. `engine/clean.py` decides what Ask may read.
@@ -98,8 +98,14 @@ calendars, headhunter visits and hiring can be narrowed by all of these under Ty
 
 `engine/pages.py` opens the page behind each open or expected program that no job board lists, once a day, and looks for the
 saved quote, letter for letter. A program whose page is gone, or lost its words, is listed under Records to fix. An open
-program whose link to apply is gone on two days in a row is saved as closed, signed `WEB`, with an undo. Nothing else is
-changed by it. `CRM_CAMPUS=off` switches it off too.
+program whose link to apply is gone on two days in a row is saved as closed, signed `WEB`, with an undo. When the
+link is the posting itself, what it says about sponsoring visas is saved with its words, or "Not stated" when it says nothing.
+An answer that is saved already stays. Nothing else is changed by it. `CRM_CAMPUS=off` switches it off too.
+
+Whether a program sponsors visas comes from its own posting. Where that says nothing, the firm's own rule stands in, and where
+there is none, what two or more of its other postings in the US say when all agree. The list marks those with "firm". Lists,
+filters and Ask all go by `sponsors` in `ui/js/rules.js` and `held` in `engine/lookup.py`, so change both together. "Not
+stated" means the posting was read and is silent; a dash means nobody has read one.
 
     python3 -B crm/engine/gaps.py            how far each firm and school is
     python3 -B crm/engine/pages.py           open the pages that were not opened today

@@ -101,7 +101,7 @@ it came from only when that is not where most of the record came from; that is s
 The bar to write in is always at the bottom, and answers fill the room above it. A new chat starts with a greeting and
 four question cards (`.opening`), each worked out from the records, so they can be answered without the assistant too.
 
-At the top right are Memory, New chat and the clock (`.talkbar`), which opens past chats (`.chats`): a menu over the
+At the top right are New chat (`.newchat`), where every page has its main action, and Past chats (`.talkbar`), which opens the earlier ones (`.chats`): a menu over the
 page with a search box, where a chat can also be renamed or deleted. Escape or a click beside it closes it.
 
 Ask is in the menu, not in the bar of other pages. The key A opens the assistant beside the page, and so does
@@ -172,8 +172,9 @@ years: when each opened and closed, and how many days the newest moved against t
 investment banking program speaks for it, and what opens after the June before a summer is a late extra and is left out.
 
 Firms stand by how much they matter to students: banks first (bulge bracket, elite boutique, middle market, merchant), then private equity, credit and
-VC, hedge funds, asset and wealth management, and trading and quant firms last. `firmGroups` in `schema.json` says which types of firm are in which, and
-the list `Firm group` in which order.
+VC, hedge funds, asset and wealth management, consulting, tax and audit, and trading and quant firms last. `firmGroups` in `schema.json` says which types of firm are in which, and
+the list `Firm group` in which order. Under the programs of each group one line opens its firms that have none, with what a search for
+them found (`Student programs` in `engine/looked.json`). It stays away under a filter that is about the programs.
 
 In `schema.json`, beside fields and views: `groups` is the menu on the left (`"menu": false` keeps a group out of it),
 `by` is how a kind's table is grouped at first (`under` when that is a worked column), `now` is the season it starts on, `tags` are fields drawn as colored tags, `filters` are the filters in
@@ -204,7 +205,7 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 - `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
 - `/api/people`: `GET` gives `{people: [{id, email, by, name, role, been}], me}`. `POST` takes `{email, role}`, `{id, role?}` or `{id, gone: true}`.
 - `/api/schema` takes one of `{type, field: {name, kind, ...}}`, `{list, term}`, `{list, terms: [...]}` or `{type, make: {...}}`, and gives `{schema}`.
-- `/api/ask`: `GET` gives `{by, threads: [{id, title, at, messages}], memory: [{id, text}]}`; `by` is who answers:
+- `/api/ask`: `GET` gives `{by, threads: [{id, title, at, messages}]}`; `by` is who answers:
   `codex`, `claude`, `deepseek` or `off`. `POST {thread?, text, about?, from?}` answers with one JSON object on each
   line, as it goes. `from: n` asks again: message n of the conversation and what follows make way for this question once
   its answer is saved.
@@ -217,7 +218,6 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
   | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing                       |
   | `view: {type, where, sort}`                              | Offers the same answer as a list                                                                    |
   | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Ask never writes            |
-  | `remembered: {id, text}`, `forgot: [ids]`, `used: [ids]` | What it now remembers, what it dropped, and which memories it used                                  |
   | `next: ["..."]`                                          | Follow-up questions to offer                                                                        |
   | `plain: {why, back}`                                     | The answer came from the records on this machine, without the assistant, which never sees it        |
   | `unseen: "..."`                                          | Says how many records were kept from the assistant, so that its answer leaves out                   |
@@ -226,7 +226,7 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
   `why` is `limit`, `signin`, `missing`, `off`, `slow` or `failed`, and on `plain` also `held`: the answer holds records the assistant may
   not see. `back` is when the assistant answers again, or `""`.
 
-  `POST /api/ask/thread/{id} {title}` renames a conversation and gives `{id, title}`. `POST /api/ask/memory {text}` gives `{id, text}`. `DELETE /api/ask/memory/{id}` and `DELETE /api/ask/thread/{id}`.
+  `POST /api/ask/thread/{id} {title}` renames a conversation and gives `{id, title}`. `DELETE /api/ask/thread/{id}` deletes it.
 
 Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: [{link, place, opened, due, closed, read}]`; `read` is the day the posting itself was read, which is what lets Home say that a firm gave no deadline. Without `from`,
 `data.js` works it out from the activity list.

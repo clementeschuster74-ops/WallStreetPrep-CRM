@@ -603,7 +603,8 @@ EARLY = re.compile(r'\b' + INSIGHT + r'\b|\bearly (?:careers?|id|identification|
 
 
 def wanted(src, role):
-    if not (CAMPUS.search(role) or YEAR_ANALYST.search(role)) or OTHER_TEAMS.search(role):
+    others = OTHER_TEAMS.search(re.sub(r'\baudit\b', '', role, flags=re.I) if src.get('audit') else role)  # at an audit firm that is the job itself
+    if not (CAMPUS.search(role) or YEAR_ANALYST.search(role)) or others:
         return False
     scope = src.get('scope')
     if (scope == 'early' and not EARLY.search(role)) or (scope == 'ib' and not (INVESTMENT_BANKING.search(role) or EARLY.search(role))):

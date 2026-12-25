@@ -12,7 +12,7 @@ import gaps  # noqa: E402
 import pages  # noqa: E402
 from store import PAGES, PUBLIC, Store, load, save  # noqa: E402
 
-PAGE, LINK = 'https://pell.example/dates', 'https://pell.example/apply'
+PAGE, LINK = 'https://pell.example/dates', 'https://pell.example/jobs/48213'
 QUOTE = 'Applications for the 2028 program close on January 30, 2027'
 
 
@@ -89,6 +89,20 @@ class Pages(unittest.TestCase):
         save(self.store.data, PUBLIC, public)
         r, = (r for r in self.store.view()['records'] if r['type'] == 'program')
         self.assertEqual((r['values']['Status'], r['values']['Application link'], r['from']['Status']['url']), ('Opened', there, there))
+
+    def test_what_a_posting_says_about_visas_is_saved_and_silence_is_told_apart(self):
+        said = lambda: next(r['values'].get('Visa sponsorship', '') for r in self.store.view()['records'] if r['id'] == self.id)
+        posting = lambda more: '<h1>2028 Summer Analyst</h1><p>What you will do</p>' + '<p>Requirements: a degree and an eye for detail in all that you write.</p>' * 20 + more
+        self.look(503, link='<p>Apply</p>')  # not the posting
+        self.look(503, link=posting('<p>Our counsel helps interns with visas in ways that vary.</p>'), day=3)  # words that no rule reads are not silence
+        self.assertEqual(said(), '')
+        self.look(503, link=posting(''), day=4, same=False)
+        self.assertEqual(said(), 'Not stated')
+        words = 'Our 2028 private credit analyst internship. ' + 'You will apply what you learn. Responsibilities and qualifications follow. ' * 30
+        self.assertEqual([pages.on_visas('2028 Private Credit Analyst', words, 'https://pell.example/' + x) for x in ('careers/', 'private-credit-analyst')], [None, ('Not stated', '')])
+        self.look(503, link=posting('<p>We will not sponsor applicants for work visas.</p>'), day=5, same=False)
+        self.assertEqual((said(), self.store.view()['activity'][0]['quote']), ('No', 'We will not sponsor applicants for work visas.'))
+        self.look(503, link=posting('<p>We offer visa sponsorship to interns.</p>'), day=6)  # an answer that is saved is not changed from here
 
     def test_words_are_compared_letter_for_letter(self):
         self.assertTrue(pages.says('We open “Early Insight” –\n in May 2027', '"Early Insight" - in May 2027'))

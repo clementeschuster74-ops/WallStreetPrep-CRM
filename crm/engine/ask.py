@@ -1,8 +1,8 @@
-"""Ask: Codex answers questions about what is saved here, and remembers what people tell it.
+"""Ask: Codex answers questions about what is saved here, from the saved records alone.
 
 Each question gets its own run of the Codex on this computer, with its own sign-in (`codex login`); no key is kept here.
 Codex sees a copy of the records in an empty folder it can only read. It cannot save: what it proposes is checked like
-anything a person types, and a person presses Save. Conversations and memory are in private/ask.json, never in git.
+anything a person types, and a person presses Save. Conversations are in private/ask.json, never in git.
 DeepSeek or Claude can take the place of Codex (CRM_ASK, see `setting`); each gets the same copy, and deepseek.py and claude.py say how it reads it.
 In the shared CRM each person has their own, Codex uses the key in CODEX_API_KEY, and its commands see nothing but that
 folder, so nobody can ask it for another person's conversations or for the key.
@@ -33,7 +33,7 @@ import lookup
 from intake import Refused, TYPES, field_of
 from store import load as read_file, locked, now, save
 
-LONGEST, QUIET, THREADS, MEMORIES = 300, 120, 200, 200  # seconds for one answer, and without a word from Codex; what is kept
+LONGEST, QUIET, THREADS = 300, 120, 200  # seconds for one answer, and without a word from Codex; what is kept
 HISTORY = 300_000  # characters of a conversation sent along with a question, about 75,000 tokens: all of any real one
 A_DAY, ROOM = int(os.environ.get('CRM_ASKS_A_DAY', 60)), threading.Semaphore(3)  # shared: questions for each person, and answers at once
 ALONE = ('-c', 'default_permissions="ask"', '-c', 'permissions.ask.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="read"}}', '-c', 'permissions.ask.network.enabled=false')
@@ -45,7 +45,7 @@ TEXT = {'type': 'string'}
 WORDS = {'type': 'array', 'items': TEXT}
 shape = lambda **p: {'type': 'object', 'properties': p, 'required': list(p), 'additionalProperties': False}
 ANSWER = shape(
-    text=TEXT, records=WORDS, used=WORDS, remember=TEXT, forget=WORDS, next=WORDS,
+    text=TEXT, records=WORDS, next=WORDS,
     view={'anyOf': [{'type': 'null'}, shape(type=TEXT, sort=TEXT, where={'type': 'array', 'items': shape(field=TEXT, values=WORDS)})]},
     items={'type': 'array', 'items': shape(type=TEXT, record=TEXT, source=TEXT, values={'type': 'array', 'items': shape(field=TEXT, value=TEXT)})})
 
@@ -61,9 +61,6 @@ Answer with these:
 - records: IDs of the records that are the answer, most useful first. Empty if the answer is not about particular records.
 - view: when the answer is a filtered list of one type, the same filter: type is one of {types}; each `where` names a field and the values it may have. A value can also be "" (blank), "any" (filled in), or for a date "next 14 days" with any number. sort is a field name or "". Otherwise null.
 - items: only when the person asks to add, change or draft something. A new record has record "" and its fields in values; a change has the record's ID and only the fields that change. A field that names a firm or a university holds its name, not its ID. Interview questions you draft need a complete Good answer. source is the public page that says so, and only one the person gave or that is saved already; otherwise "". The person sees them under your answer, old value beside new, and saves them there with a button; you save nothing, so never say something is saved.
-- remember: one short sentence to keep for every later conversation, when the person asks for it or states a lasting preference or fact about their work. Otherwise "". Never a person's name or contact details, and never something already in memory.
-- forget: IDs of memories the person asks to drop, or that the new one replaces.
-- used: IDs of the memories that shaped this answer.
 - next: up to three short follow-up questions the saved records can answer, worded as the person would ask them."""
 
 
@@ -98,7 +95,7 @@ def new_id():
     return uuid.uuid4().hex[:12]
 
 
-# ---- Conversations and memory ----
+# ---- Conversations ----
 def load(store):
     return read_file(store.private, store.ask)
 
@@ -109,32 +106,6 @@ def change(store, how):
         out = how(kept)
         save(store.private, store.ask, kept)
     return out
-
-
-def remember(store, said):
-    said = re.sub(r'\s+', ' ', str(said or '')).strip()
-    if not said or len(said) > 300:
-        raise Refused('Write one thing to remember, up to 300 characters.')
-    if intake.person(said):
-        raise Refused(intake.person(said))
-
-    def add(kept):
-        same = next((m for m in kept['memory'] if intake.fold(m['text']) == intake.fold(said)), None)
-        if same:
-            return same
-        if len(kept['memory']) >= MEMORIES:
-            raise Refused('Memory is full. Take something out first.')
-        kept['memory'].append(dict(id=new_id(), text=said, at=now()))
-        return kept['memory'][-1]
-    return change(store, add)
-
-
-def forget(store, ids):
-    def drop(kept):
-        gone = [m['id'] for m in kept['memory'] if m['id'] in ids]
-        kept['memory'] = [m for m in kept['memory'] if m['id'] not in gone]
-        return gone
-    return change(store, drop)
 
 
 def drop_thread(store, id_):
@@ -193,7 +164,6 @@ def snapshot(folder, seen, kept):
 
 def prompt(files, kept, thread, question, about, types, read=READ):
     out = [RULES.format(read=read, today=dt.date.today().strftime('%A, %B %-d, %Y (%Y-%m-%d)'), files=files, types=', '.join(types))]
-    out.append('Memory, true in every conversation:\n' + ('\n'.join(f'[{m["id"]}] {m["text"]}' for m in kept['memory']) or '(nothing yet)'))
     before, room = [], HISTORY
     for m in reversed([m for m in thread['messages'] if m.get('text') and not m.get('plain')]):
         room -= len(m['text'])
@@ -385,11 +355,6 @@ def items_of(given, records, known):
 # ---- One question ----
 def from_records(store, seen, question, about, thread, fuller=False):
     """(the parts of an answer that needs no assistant, or None, and why not). fuller: only when it holds records kept from the assistant."""
-    if m := not fuller and re.match(r'(?:please )?remember (?:that )?(.+)', question, re.I | re.S):
-        try:
-            return dict(text='I will keep that in mind.', remembered={k: v for k, v in remember(store, m[1][0].upper() + m[1][1:]).items() if k != 'at'}), ''
-        except Refused as e:
-            return None, str(e)[0].lower() + str(e)[1:].rstrip('.')
     before = []
     for q, a in zip(thread['messages'][::2], thread['messages'][1::2]):
         before = [*before, q['text']] if a.get('plain') else []
@@ -492,15 +457,7 @@ def answer(store, given, emit):
         give(text=said)
         shown = list(dict.fromkeys(i for i in got['records'] if i in records))[:500]
         view = view_of(got['view'], seen['records'])
-        gone = forget(store, got['forget']) if got['forget'] else []
-        new = None
-        if got['remember'].strip():
-            try:
-                new = {k: v for k, v in remember(store, got['remember']).items() if k != 'at'}
-            except Refused as e:
-                give(text=f'\n\nNot remembered: {e}')
-        used = [i for i in got['used'] if i in {m['id'] for m in kept['memory']} - set(gone)]
-        for k, v in dict(records=shown, view=view, items=items, forgot=gone, remembered=new, used=used, next=[n for n in got['next'] if 0 < len(n) <= 160][:3], unseen='' if items or not view and len(shown) < 2 else unseen(store, seen, {records[i]['type'] for i in shown} | ({view['type']} if view else set()))).items():
+        for k, v in dict(records=shown, view=view, items=items, next=[n for n in got['next'] if 0 < len(n) <= 160][:3], unseen='' if items or not view and len(shown) < 2 else unseen(store, seen, {records[i]['type'] for i in shown} | ({view['type']} if view else set()))).items():
             if v:
                 give(**{k: v})
     except OSError as e:

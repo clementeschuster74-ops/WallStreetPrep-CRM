@@ -30,6 +30,9 @@ class Facts(unittest.TestCase):
             ('We will not sponsor applicants for work visas; candidates that do not hold U.S. work authorization at graduation from their degree program are not eligible.', 'No'),
             ('The firm will not sponsor work visas or take part in STEM OPT for this position.', 'No'),
             ('Will you now or in the future require sponsorship for employment visa status?', ''),
+            ('Will you require immigration sponsorship to begin working here? Examples include, but are not limited to, F-1 OPT and H-1B visas.', ''),
+            ('If you have ongoing authorization to work in the United States without employer sponsorship, answer “No.”', ''),
+            ('Note, Pell River has the ability to sponsor work authorization.', 'Yes'),
             ('We do not only advise financial sponsors; we hire applicants who like deals.', ''),
             ('We offer visa sponsorship to interns.\nWe cannot offer visa sponsorship to applicants for this role.', ''),
         ])

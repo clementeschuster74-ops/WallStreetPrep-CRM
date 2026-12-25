@@ -993,6 +993,71 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('#by-pop [data-do=by][data-f=""]')
     A.ok((await heads()).includes('Standing'))
   })
+  flow('a group shows its firms with nothing posted, and a search finds them too', 'programs', async (p) => {
+    const none = await p.evaluate(() => {
+        const has = new Set(Query.run(App.D.records, { type: 'program', where: App.S.lists.program.where }).map((r) => r.values.Firm))
+        return App.D.records.filter((r) => r.type === 'firm' && !has.has(r.values.Firm)).map((r) => r.values.Firm)
+      }),
+      shown = () => p.locator('.restrow > a:first-child').allInnerTexts()
+    A.ok(none.length > 0)
+    A.deepEqual(await shown(), [])
+    for (const b of await p.locator('.rest button').all()) await b.click()
+    A.deepEqual((await shown()).sort(), [...none].sort())
+    A.equal(await p.locator('.restrow small').evaluateAll((l) => l.filter((e) => !/^Has |No student program found/.test(e.innerText)).length), 0) // each says why it is empty
+    await p.fill('#q', none[0])
+    await p.waitForFunction((n) => document.querySelectorAll('.restrow').length === n, 1)
+    A.deepEqual(await shown(), [none[0]])
+    await p.fill('#q', '')
+    await p.evaluate(() => App.acts.view({ dataset: { name: 'Open now' } })) // about the programs, so it says nothing of the other firms
+    A.equal(await p.locator('.rest').count(), 0)
+  })
+  flow('sponsorship falls back on what the firm says, and silence is told apart from what nobody read', 'programs', async (p) => {
+    const say = (own, firm, read) =>
+      p.evaluate(
+        ([own, firm, read]) => {
+          const f = { id: 'f', type: 'firm', values: { Firm: 'Pell River', ...(firm && { 'Visa sponsorship stated': firm }) } },
+            r = { id: 'r', type: 'program', values: { Firm: 'Pell River', ...(own && { 'Visa sponsorship': own }) }, postings: read ? [{ read: true }] : [] }
+          return Query.held(r, 'Visa sponsorship', [f, r])
+        },
+        [own, firm, read],
+      )
+    A.deepEqual(
+      [await say('No', 'Yes'), await say('', 'Yes', true), await say('Not stated', 'No'), await say('', '', true), await say('Not stated', ''), await say('', '')],
+      ['No', 'Yes', 'No', 'Not stated', 'Not stated', ''],
+    )
+    A.deepEqual(
+      await p.evaluate(() => {
+        const role = (id, v, Region = 'US') => ({ id, type: 'program', values: { Firm: 'Pell River', Region, ...(v && { 'Visa sponsorship': v }) } }),
+          of = (...l) => Query.held(l[0], 'Visa sponsorship', [{ id: 'f', type: 'firm', values: { Firm: 'Pell River' } }, ...l])
+        return [of(role('a'), role('b', 'No'), role('c', 'No')), of(role('a'), role('b', 'No')), of(role('a'), role('b', 'No'), role('c', 'Yes')), of(role('a', '', 'UK'), role('b', 'No'), role('c', 'No'))]
+      }),
+      ['No', '', '', ''], // two that agree, one alone, two that do not, and another country
+    )
+    await p.click('#ff-visa-sponsorship')
+    A.match(await p.textContent('#ff-visa-sponsorship-pop'), /Not stated|No/)
+  })
+  flow('a box on each group picks all of it, folded or not, and shows when only some of it is picked', 'programs', async (p) => {
+    const group = p.locator('tbody:has(.grouphead [data-in=choosegroup])').first(),
+      box = group.locator('[data-in=choosegroup]'),
+      n = await p.evaluate(() => Number(document.querySelector('.grouphead [data-in=choosegroup]').closest('label').textContent.match(/\d+|one/)[0].replace('one', 1))),
+      chosen = async () => parseInt((await p.locator('.bulk b').count()) ? await p.textContent('.bulk b') : '0')
+    await box.check()
+    A.equal(await chosen(), n)
+    A.ok(await group.locator('.tick input').evaluateAll((l) => l.every((e) => e.checked)))
+    await group.locator('.tick input').first().click()
+    A.equal(await box.isChecked(), false)
+    A.ok((await chosen()) < n)
+    if (n > 1) A.match(await box.getAttribute('class'), /some/)
+    await group.locator('.foldhead').click()
+    await box.check()
+    A.equal(await chosen(), n)
+    await box.uncheck()
+    A.equal(await chosen(), 0)
+    await p.click('.viewbar .foldall')
+    await p.check('[data-in=chooseall]') // with every group folded, too
+    A.ok((await chosen()) >= n)
+    A.ok(await p.locator('[data-in=choosegroup]:not([data-key=foot])').evaluateAll((l) => l.every((e) => e.checked)))
+  })
   flow('groups fold, one or all, and stay folded', 'programs', async (p) => {
     const rows = p.locator('.grid tbody:not(.footpart) tr:not(.grouphead, .more)'),
       all = await rows.count(),

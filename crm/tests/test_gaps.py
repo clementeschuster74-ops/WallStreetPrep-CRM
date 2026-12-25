@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import intake  # noqa: E402
-from gaps import gaps  # noqa: E402
+from gaps import PROGRAMS, gaps  # noqa: E402
 
 DAY = '2027-01-10'
 
@@ -69,6 +69,11 @@ class Gaps(unittest.TestCase):
         self.assertEqual(later, was)
         self.records[0]['values']['Visa sponsorship stated'] = 'Yes'  # once it is known, that is what counts
         self.assertEqual(self.of(looked=[x])[0]['private'], [])
+
+    def test_a_firm_whose_programs_were_looked_for_says_so_until_somebody_should_look_again(self):
+        x = dict(name='Pell River', what=PROGRAMS, why='No student roles found.', day='2027-01-02', pages=[])
+        self.assertEqual(self.of('looked', looked=[x]), {'Pell River': dict(why='No student roles found.', day='2027-01-02', pages=[])})
+        self.assertEqual(self.of('looked', looked=[{**x, 'day': '2026-10-01'}]), {})
 
     def test_a_club_saved_twice_is_named(self):
         self.records += [rec('CLB-1', 'club', School='Hollis', Club='Women in Finance Club'), rec('CLB-2', 'club', School='Hollis', Club='Hollis Women in Finance (WIF)'), rec('CLB-3', 'club', School='Carrow', Club='Women in Finance')]

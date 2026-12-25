@@ -8,7 +8,7 @@ import re
 
 import boards
 
-EDITION = 5  # one higher when the rules change: every posting is then read again at its board's next turn
+EDITION = 6  # one higher when the rules change: every posting is then read again at its board's next turn
 FIELDS = ('Review type', 'Visa sponsorship', 'Graduating class', 'Year of study', 'Minimum GPA', 'Pay', 'Deadline time', 'Announced last day', 'Cover letter', 'Transcript', 'Written questions', 'Online test', 'Test provider', 'Track', 'Eligibility focus')
 I = re.I
 MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?'
@@ -31,20 +31,26 @@ def one(found):
 
 
 # ---- One function for each kind of fact ----
-SPONSOR = r'(?:sponsorship|sponsor (?:\w+ ){0,3}?(?:applicants?|candidates?|visas?|individuals|employees|interns|you)|visa sponsor\w*)'
+SPONSOR = r'(?:sponsorship|sponsor work authori[sz]ation|sponsor (?:\w+ ){0,3}?(?:applicants?|candidates?|visas?|individuals|employees|interns|you)|visa sponsor\w*)'
 AT_WORK = re.compile(r'visa|immigration|work authori[sz]|authori[sz]ed to work|work permi|employ|require|hiring|applicants?|candidates?', I)
 CASE = re.compile(r'case[- ]by[- ]case', I)
 NO_VISA = re.compile(rf"\b(?:not|unable|cannot|without|no|never)\b|n['’]t\b", I)
 SOME_VISA = re.compile(r'\b(?:who|that) (?:are|do|is|does) not (?:\w+ ){0,3}?(?:enrolled|graduat\w+|pursuing|hold\w*|have)\b(?:(?!\b(?:authori[sz]\w*|visas?|status|permits?|citizen\w*|residen\w*)\b)[^;]){0,200}\b(?:degree|stem|field of study)\b', I)  # refused only to those without a certain degree
+ABLE = re.compile(r'\b(?:has|have) the ability to sponsor (?:work authori[sz]ation|(?:work )?visas?)', I)
 YES_VISA = re.compile(rf'\b(?:we|will|can|do|does|is able to|are able to|offers?|provides?)\b (?:\w+ ){{0,4}}?{SPONSOR}', I)
+
+
+FORM = re.compile(r'\?|\b(?:answer|select|choose|tick|check)\b[^.]{0,30}["“‘\'](?:yes|no)\b', I)  # a question of the application form, and how to answer it
 
 
 def visa(text):
     found = []
     for s in sentences(text):
-        if not re.search(SPONSOR, s, I) or not AT_WORK.search(s) or s.endswith('?'):
+        if not re.search(SPONSOR, s, I) or not AT_WORK.search(s) or FORM.search(s):
             continue
-        if CASE.search(s):
+        if ABLE.search(s):
+            found.append(('Yes', said(s)))
+        elif CASE.search(s):
             found.append(('Case by case', said(s)))
         elif NO_VISA.search(s) and SOME_VISA.search(s):
             found.append(('Case by case', said(s)))
@@ -53,6 +59,15 @@ def visa(text):
         elif YES_VISA.search(s) and not re.search(r'\b(?:require|need|if|whether)\w*\b', s, I):
             found.append(('Yes', said(s)))
     return one(found)
+
+
+ON_VISAS = re.compile(r'\b(?i:sponsorship|visas?|H-?1B|work authori[sz]ation)\b|\bOPT\b(?!-)|\bCPT\b')
+
+
+def silent_on_visas(text):
+    """Whether a posting says nothing on the subject. A question of its form and a heading are no answer. Any other words on it, which the rules
+    could not read, are not silence."""
+    return not any(ON_VISAS.search(s) and not FORM.search(s) and len(s.split()) > 3 for s in sentences(text))
 
 
 def review(text):
