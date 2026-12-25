@@ -20161,6 +20161,33 @@
    "by": "watcher",
    "state": "open",
    "found": "2026-12-24T12:28:04+00:00"
+  },
+  {
+   "id": "06198bdd71c77098",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "Rothschild & Co, US 2028 Global Advisory Summer Analyst Program - Healthcare",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "Rothschild & Co",
+    "Program name": "US 2028 Global Advisory Summer Analyst Program - Healthcare",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "New York, NY",
+    "Status": "Opened",
+    "Application link": "https://www.rothschildandco.com/en/careers/students-and-graduates/opportunities/us-2028-global-advisory-summer-analyst-program---healthcare/",
+    "Program type": "Summer analyst"
+   },
+   "url": "https://www.rothschildandco.com/en/careers/students-and-graduates/opportunities/us-2028-global-advisory-summer-analyst-program---healthcare/",
+   "quote": "Current enrollment in an undergraduate degree program with an anticipated graduation date no later than May 2029. Applications are reviewed on a rolling basis.",
+   "why": "Found by a web search, because the firm’s board could not be read.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-25T12:29:11+00:00"
   }
  ]
 }
