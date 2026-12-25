@@ -21,7 +21,16 @@
     spots: new Map(), // where each conversation was scrolled to
     note: '',
     entered: false, // the page was just opened and is not drawn yet
+    on: Kit.store.get('asking', ''), // the conversation being held, on whatever page
   })
+  /* It goes on wherever a person goes, on its own page and beside the others, and after a reload. Another one starts only when they ask for
+     a new one, close the assistant or open an earlier one. */
+  const hold = (id) => {
+    if (A.on === id) return
+    A.on = id
+    Kit.store.set('asking', id)
+  }
+  const current = () => (A.on && A.threads.find((t) => t.id === A.on)) || null
   let stopper = null
   const box = (panel) => document.getElementById(panel ? 'chatbox' : 'askbox')
   async function load() {
@@ -32,6 +41,11 @@
       A.by = r.by || 'codex'
       A.loaded = true
       A.trouble = ''
+      if (A.on && !current()) {
+        const here = S.at.name === 'ask' && S.at.arg === A.on
+        hold('') // it was deleted somewhere else
+        if (here) App.go('ask')
+      }
     } catch (e) {
       A.trouble = e.message
     }
@@ -43,18 +57,20 @@
   const byDay = () => A.threads.filter((t) => t.id).sort((a, b) => (a.at < b.at ? 1 : -1))
   const thread = () =>
     A.threads.find((t) => t.id === S.at.arg) || (A.now?.fresh && !A.now.panel && !S.at.arg ? A.now.thread : null)
-  /* In the panel: the one being held, or the last one about this record. */
+  /* In the panel. */
   const beside = () => {
     const C = S.chat
     if (!C || C.fresh) return null
     if (A.now?.panel) return A.now.thread
-    return A.threads.find((t) => (C.thread ? t.id === C.thread : C.about && t.messages[0]?.about === C.about)) || null
+    return (C.thread && A.threads.find((t) => t.id === C.thread)) || null
   }
-  /* From anywhere: opens a new conversation and asks. */
-  App.ask = (q) => {
+  /* From anywhere: opens the conversation being held, or a new one, and asks there. */
+  App.ask = async (q) => {
     A.about = ''
-    App.go('ask')
-    setTimeout(() => send(q, { fresh: true }), 0)
+    if (A.on && !A.loaded) await load()
+    const into = current()
+    App.go(into ? 'ask-' + into.id : 'ask')
+    setTimeout(() => send(q, { into }), 0)
   }
   /* The same beside the page when there is room, so what is open stays in view. */
   App.askNow = (q) => {
@@ -72,7 +88,7 @@
     }
     if (!A.loaded) load()
     S.pop = ''
-    S.chat = { about: r?.id || '', text: '', thread: '' }
+    S.chat = { about: r?.id || '', text: '', thread: A.on }
     render()
     settle()
     box(true)?.focus()
@@ -80,10 +96,10 @@
 
   /* ---- Asking ----
      `from` puts the question in the place of an earlier one: what came after it goes. Try again and Edit use it. */
-  async function send(q, { panel = false, fresh = false, from } = {}) {
+  async function send(q, { panel = false, into, from } = {}) {
     q = q.trim()
     if (!q || A.now) return
-    let t = !fresh && (panel ? beside() : thread()),
+    let t = into === undefined ? (panel ? beside() : thread()) : into,
       about = panel ? S.chat.about : A.about
     if (!t) t = { id: '', title: q, at: new Date().toISOString(), messages: [] }
     if (from !== undefined) {
@@ -99,6 +115,7 @@
     t.messages = [...kept, mine, reply]
     A.now = { thread: t, reply, fresh: !t.id, panel, since: Date.now() }
     if (panel) S.chat.thread = t.id
+    if (t.id) hold(t.id)
     stopper = new AbortController()
     render()
     settle(true)
@@ -142,6 +159,7 @@
   function begun(t, given, panel) {
     Object.assign(t, given)
     if (!A.threads.includes(t)) A.threads.unshift(t)
+    hold(t.id)
     if (panel) {
       if (S.chat) S.chat.thread = t.id
     } else if (S.at.name === 'ask' && S.at.arg !== t.id && A.now.fresh) {
@@ -637,7 +655,12 @@
       <section class="talk ${begin ? 'begin' : ''}" aria-label="Conversation">${begin ? html`<div class="opening"><h2 class="greet">${name ? `Hello, ${name}. What do you want to know?` : 'What do you want to know?'}</h2>${asks(starts(), 'Questions to start with')}</div>` : framed(gone ? App.empty('That conversation is gone', 'It was deleted, or it belongs to another person.', html`<button class="btn" data-do="asknew">Start a new one</button>`) : t ? talk(t) : '', t)}${composer(false, !!t)}${fine()}</section></div>`
   }
   screen('ask', draw, {
-    enter: () => {
+    enter: (arg) => {
+      if (arg) hold(arg)
+      else if (A.on && !A.now?.fresh) {
+        history.replaceState(history.state, '', '#ask-' + A.on)
+        S.at = { name: 'ask', arg: A.on }
+      }
       if (!A.loaded) load()
       Object.assign(A, { side: false, named: null, edit: null, open: {}, entered: true })
     },
@@ -826,25 +849,29 @@
     asknew: () => {
       A.threads = A.threads.filter((t) => t.id)
       A.about = A.text = ''
+      hold('')
       App.go('ask')
       setTimeout(() => box()?.focus(), 0)
     },
     chat: () => {
       if (S.at.name === 'ask') return box()?.focus()
-      if (S.chat) return App.acts.chatoff()
+      if (S.chat) return App.acts.unpeek() // out of the way, and kept
       App.askAbout(App.rec(S.peek || (S.at.name === 'record' ? S.at.arg : '')))
     },
     chatoff: () => {
+      hold('')
       S.chat = null
       render()
       document.querySelector('[data-do=askabout], #main h1')?.focus({ preventScroll: true })
     },
     chatnew: () => {
+      hold('')
       Object.assign(S.chat, { fresh: true, thread: '' })
       render()
       box(true).focus()
     },
     chatopen: (e) => {
+      hold(e.dataset.id)
       Object.assign(S.chat, { fresh: false, thread: e.dataset.id, about: '' })
       S.pop = ''
       render()
@@ -929,6 +956,7 @@
     dropthread: (e) => {
       const t = A.threads.find((x) => x.id === e.dataset.id)
       A.threads = A.threads.filter((x) => x !== t)
+      if (A.on === t.id) hold('')
       if (S.at.arg === t.id) App.go('ask')
       render()
       if (document.activeElement === document.body) document.getElementById('askpast')?.focus()

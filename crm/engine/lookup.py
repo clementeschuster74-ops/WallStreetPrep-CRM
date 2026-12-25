@@ -19,7 +19,10 @@ KINDS = {
     'school': 'university|school|college',
     'club': 'club|society',
     'event': 'campus event|event',
-    'headhunter': 'headhunter|search firm',
+    'search': 'headhunter|search firm|recruiting firm',
+    'headhunter': 'headhunter event|headhunter visit|headhunter session',
+    'client': 'headhunter client',
+    'timing': 'timing note',
     'calendar': 'school calendar|term date|academic calendar',
     'interview': 'interview process|interview step|interview round|interview stage|interview',
     'insight': 'insight|intel',
@@ -89,7 +92,7 @@ is_day = lambda x: bool(re.fullmatch(r'\d{4}-\d\d-\d\d', x or ''))
 listed = lambda l, end='and': l[0] if len(l) == 1 else f'{", ".join(l[:-1])} {end} {l[-1]}' if l else ''
 link = lambda r, text='': f'[{re.sub(r"[][|]", "", text or name_of(r))}](#{r["id"]})'
 words_for = lambda t: (KINDS.get(t) or f'{fold(TYPES[t]["one"])}|{fold(TYPES[t]["many"])}').split('|')  # a kind that was added later goes by its own name
-kind_of = lambda t, n: TYPES[t]['one'] if n == 1 else {'calendar': 'calendar dates', 'hiring': 'hiring links', 'interview': 'interview steps', 'headhunter': 'headhunter records'}.get(t, TYPES[t]['many'])
+kind_of = lambda t, n: TYPES[t]['one'] if n == 1 else {'calendar': 'calendar dates', 'hiring': 'hiring links', 'interview': 'interview steps', 'timing': 'timing notes'}.get(t, TYPES[t]['many'].replace('-', ' '))
 
 
 class Saved:
@@ -329,7 +332,7 @@ def read(question, saved, about=None, base=None):
     if q['how'] == 'open' and f' {plain(question)} '.startswith((' when ', ' and when ')) or q['how'] == 'open' and ' opens ' in f' {fold(question)} ':
         q['how'] = 'opens'
     kind = q['type']
-    if kind in ('club', 'event', 'calendar', 'headhunter') and q['how'] in ('open', 'due', 'hires'):  # 'open to all', 'when does the term end' and 'clubs that recruit' are about something else
+    if kind in ('club', 'event', 'calendar', 'search', 'headhunter', 'client', 'timing') and q['how'] in ('open', 'due', 'hires'):  # 'open to all', 'when does the term end' and 'clubs that recruit' are about something else
         w, ahead = Words(text), None
         for words, _ in either:
             w.take(re.escape(words))
@@ -374,7 +377,7 @@ def read(question, saved, about=None, base=None):
         w.take('(?:take|recruit|accept|admit)(?: new)? (?:member|student)|recruit|new member')
         if w.take('open to (?:all|everyone|anyone)'):
             q['where']['How it selects'] = ['Open to all']
-    if kind == 'headhunter':
+    if kind in ('search', 'headhunter', 'client'):
         w.take('recruit|hire')
     if kind == 'calendar' and (m := w.take(r'(?:when (?:do|does|is) (?:the )?)?(?:\. )*(fall|winter|spring|summer) (?:term|semester|quarter|class)(?: (start|begin|end|finish))?')):
         ends = {'start': ['start'], 'begin': ['start'], 'end': ['end'], 'finish': ['end']}.get(m[2], ['start', 'end'])
@@ -397,7 +400,7 @@ def read(question, saved, about=None, base=None):
     # Which of its meanings a name has here
     here = 'hiring' if q['how'] == 'hires' else kind
     for words, may in either:
-        order = ('firm', 'place', 'school') if here in ('program', 'firm') else ('school', 'firm', 'place') if here or 'school' in may else ('firm', 'school', 'place')
+        order = ('firm', 'place', 'school') if here in ('program', 'firm') else ('firm', 'school', 'place') if here in ('search', 'client') else ('school', 'firm', 'place') if here or 'school' in may else ('firm', 'school', 'place')
         what = next(k for k in order if k in may)
         if what == 'place' and here not in ('program', 'firm') and f' at {words} ' in f' {plain(text)} ' and any(words in x.split() for x in saved.near['school']):
             raise NoFit(unknown([words], saved))  # 'at Miami' is a university, 'in Miami' a city
@@ -407,6 +410,9 @@ def read(question, saved, about=None, base=None):
             q[what] = [*(q[what] if isinstance(q[what], list) else [q[what]]), may[what]]
         else:
             q[what] = may[what]
+    if kind == 'search':  # which of them recruit for a firm, or came to a university, is in the clients and the events
+        kind = q['type'] = 'client' if q['firm'] else 'headhunter' if q['school'] or q['span'] else kind
+        w.take('work|client|use|visit|came|event') if kind != 'search' else None
     # The other words for other kinds of record it may name in passing
     for p in ('interview', 'campus', 'bank', 'firm', 'program', 'university', 'school', 'club', 'finance', 'recruiting', 'update'):
         if kind and p in {'question': ('interview',), 'event': ('campus',), 'calendar': ('university', 'school'), 'club': ('finance', 'campus'), 'firm': ('program',) if q['how'] else (), 'hiring': ()}.get(kind, ()):
@@ -470,6 +476,8 @@ def narrow(q, saved, type_='', could=lambda r: r['values'].get('Status') not in 
         tests.append((field, lambda r, f=field, v=wanted: fits(r, f, v, saved, saved.today), lambda r, f=field: held(r, f, saved)))
         where[field] = wanted
     for what, field in (('firm', 'Firm'), ('school', 'School')):
+        if kind == 'client' and what == 'firm':
+            field = 'Client'
         if q[what] and what != kind:
             if not field_of(kind, field):
                 raise NoFit(f'{kind_of(kind, 2)} are not saved by {TYPES[what]["one"]}')

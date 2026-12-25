@@ -107,6 +107,21 @@ page with a search box, where a chat can also be renamed or deleted. Escape or a
 Ask is in the menu, not in the bar of other pages. The key A opens the assistant beside the page, and so does
 "Ask about this" under a record in the panel. With no room beside the page, it opens on its own page.
 
+A chat stays the same from page to page and after a reload (`A.on` in `js/screens/ask.js`). Only New chat, the panel's X or
+opening a past chat changes it, and the whole chat goes along with each question, up to `HISTORY` in `engine/ask.py`.
+
+## Lists
+
+A few keys in `schema.json` shape a kind's list:
+
+- `each`: one row for each firm, which opens to its programs, and `listed`, the columns such a list begins with.
+- `bunch`: several filters in one menu, such as Type of school.
+- `shared` and `latest`: what makes several records one row, and which related records come first.
+- `family` and `tab`: kinds that share one place in the menu, and the name of each one's tab. `mark`: whose logo a row shows.
+- `open` on a field: it may name a firm that has no record here. `roomy`: long facts take the whole width of the panel.
+
+The field a list is grouped by has no column of its own: the heading says it.
+
 ## Nothing moves
 
 A thing on the screen moves only when the person moved it. `tests/check-still.cjs` measures every heading, tab, button and

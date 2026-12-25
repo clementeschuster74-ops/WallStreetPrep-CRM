@@ -649,6 +649,9 @@ label.btn:has(:focus-visible) {
   color: var(--c3);
 }
 .h4,
+.t-search,
+.t-client,
+.t-timing,
 .t-headhunter {
   background: var(--b4);
   color: var(--c4);
@@ -1702,8 +1705,8 @@ button.row:hover {
   flex: none;
 }
 @container main (max-width: 1000px) {
-  .head .acts .btn:not(.main) .word,
-  .tools .btn .word {
+  .head .acts .btn:not(.main, .foldall) .word,
+  .tools .btn:not(.foldall) .word {
     display: none;
   }
   /* All filters holds these too. */
@@ -1714,6 +1717,17 @@ button.row:hover {
 /* The way to add one is the last to lose its words. */
 @container main (max-width: 900px) {
   .head .acts .word {
+    display: none;
+  }
+  .head .foldall {
+    min-width: 0;
+  }
+}
+@container main (max-width: 700px) {
+  .tools .foldall {
+    min-width: 0;
+  }
+  .tools .foldall .word {
     display: none;
   }
 }
@@ -1739,11 +1753,6 @@ button.row:hover {
 /* Three dots, heavy enough to see. */
 .icon.dots {
   stroke-width: 3;
-}
-.pop .foldall {
-  justify-content: flex-start;
-  width: 100%;
-  padding-inline: 8px;
 }
 /* As wide with any layout's name in it. */
 #look {
@@ -1808,6 +1817,32 @@ button.row:hover {
   max-height: min(336px, 48vh);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+/* Several short lists in one menu, in two columns where there is room. */
+.filterbar #ff-bunch-pop {
+  width: 520px;
+}
+.bunch {
+  max-height: min(480px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bunch > div {
+  columns: 2 220px;
+  column-gap: 8px;
+}
+.bunch fieldset {
+  break-inside: avoid;
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+.bunch .poptitle {
+  width: 100%;
+}
+.filterbar .pop .bunch .checks {
+  max-height: none;
 }
 .filterbar .pop .hint {
   padding: 8px;
@@ -2033,6 +2068,74 @@ button.row:hover {
 .grid .more td {
   padding: 0 8px 0 36px;
   background: var(--page) !important;
+}
+/* A firm with several programs: its row is one button, in two cells, and its programs stand under it. */
+.firmrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  color: var(--strong);
+  font-weight: 500;
+  text-align: start;
+}
+.firmrow > .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.firmrow > .count {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--r);
+  background: var(--hover);
+  color: var(--muted);
+  line-height: 18px;
+}
+.firmrow > .icon {
+  flex: none;
+}
+.child td {
+  background: var(--soft) !important;
+}
+.grid .pill.stamp {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pill.shut {
+  background: color-mix(in srgb, var(--bad) 13%, transparent);
+  color: var(--bad);
+}
+.pill.late {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.firmline:hover .firmrow {
+  color: var(--brand);
+}
+.share {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.share small {
+  flex: none;
+}
+.share .pill {
+  flex: none;
+  white-space: nowrap;
+}
+.sole .refchip {
+  font-weight: 500;
+}
+/* A web address keeps to one line. */
+.grid td > a[target='_blank'][title] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* An event of several schools: the word, how many, and the arrow that opens which ones. */
 .reach > button {
@@ -2397,8 +2500,10 @@ td:hover .incell,
 .foldhead > .icon:first-child {
   color: var(--muted);
 }
+/* As wide with either name in it. */
 .foldall {
-  min-width: 104px;
+  min-width: 118px;
+  justify-content: flex-start;
   flex: none;
 }
 .sect {
@@ -2793,6 +2898,13 @@ td:hover .incell,
   padding: 0 8px;
   border-radius: var(--r);
 }
+/* A whole sentence has the full width, and none of it is cut. */
+.what-it-is .fact.wide {
+  grid-column: 1 / -1;
+}
+.what-it-is .wide .what {
+  display: block;
+}
 .fact dt {
   padding: 6px 0;
   color: var(--muted);
@@ -3046,6 +3158,39 @@ a.origin:hover {
   font-weight: 500;
   color: var(--strong);
 }
+.gaps summary > .grow {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.gaps summary > .grow > b {
+  font-weight: 500;
+  color: var(--strong);
+}
+.gaps summary > .grow > small {
+  color: var(--muted);
+}
+.complete {
+  margin-top: 16px;
+}
+.complete > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--muted);
+  list-style: none;
+  cursor: pointer;
+}
+.complete > summary::-webkit-details-marker {
+  display: none;
+}
+.complete[open] > summary > .icon {
+  transform: rotate(180deg);
+}
+.gap .notpublic li {
+  max-width: 72ch;
+}
 .gaps summary > small {
   min-width: 56px;
   text-align: right;
@@ -3077,9 +3222,6 @@ a.origin:hover {
   column-gap: 32px;
   width: 100%;
 }
-.gap details .lacks {
-  padding-left: 15px;
-}
 .gap .lacks li {
   break-inside: avoid;
 }
@@ -3107,6 +3249,10 @@ dialog.add {
 }
 dialog.add .sheet {
   max-height: 92vh;
+}
+/* Room for the list of a first field to open, however few fields a kind has. */
+dialog.add .under {
+  min-height: min(340px, 50dvh);
 }
 dialog::backdrop {
   background: #0b0d1059;
@@ -4026,6 +4172,31 @@ dialog.find {
   .grid.compare td:not([data-l='Firm'])::before {
     content: attr(data-l);
     color: var(--muted);
+  }
+  /* The firm first, on a line of its own, then how many programs it has. */
+  .firmline td[data-l='Firm'] {
+    order: -1;
+    flex: 1 1 100%;
+  }
+  .firmline .title {
+    order: 0;
+  }
+  .firmline .firmrow {
+    min-height: 40px;
+  }
+  .firmline .firmrow {
+    max-width: 100%;
+  }
+  .firmline td[data-l='Opened last year']::before,
+  :is(.child, .sole) td[data-l='Opened last year']::before {
+    content: 'Last year ';
+    color: var(--muted);
+  }
+  .grid tbody tr.firmline {
+    align-items: center;
+  }
+  .grid tbody tr.child {
+    padding-left: 32px;
   }
   .tick label {
     display: none;

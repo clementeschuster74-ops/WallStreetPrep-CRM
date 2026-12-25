@@ -124,7 +124,33 @@ def livewhale(src, client, first):
                 yield str(e['id']), words(e['title']), a.date().isoformat(), b.date().isoformat() if b else '', '' if e.get('is_all_day') else clock_of(a, b or None), e['url'], words(e.get('description') or e.get('summary')), ''
 
 
-KIND = {'uconnect': uconnect, 'localist': localist, 'livewhale': livewhale}
+STORE = 'static-prod-us-east-1.campusgroups.com'  # where CampusGroups keeps the calendar files that its schools' own addresses lead to
+
+
+def campusgroups(src, client, first):
+    """One file with everything the school's groups have put up for anyone to see. Its hours are in UTC."""
+    client.sites.turn(f'https://{src["host"]}/ical/{src["file"]}')  # the school's own site has to allow it as well
+    zone, client.most = ZoneInfo(ZONES[src.get('zone', 'ET')]), 12_000_000  # Yale's file is 6 MB
+    page = client.raw(f'https://{STORE}/ical/{src["file"]}').decode('utf-8', 'replace')
+    clean = lambda t: words(re.sub(r'\\([,;\\])', r'\1', t.replace('\\n', ' ')))
+    for x in re.findall(r'(?s)BEGIN:VEVENT(.*?)END:VEVENT', re.sub(r'\r?\n[ \t]', '', page)):
+        with contextlib.suppress(*ODD):
+            got = lambda k: (m := re.search(rf'(?m)^{k}(?:;[^:\r\n]*)?:(.*?)\r?$', x)) and m[1].strip() or ''
+            if got('STATUS') == 'CANCELLED':
+                continue
+
+            def when(t):
+                return dt.datetime.strptime(t, '%Y%m%dT%H%M%SZ').replace(tzinfo=dt.timezone.utc).astimezone(zone) if 'T' in t else dt.datetime.strptime(t, '%Y%m%d')
+            a, whole = when(got('DTSTART')), 'T' not in got('DTSTART')
+            b = when(got('DTEND')) if got('DTEND') else None
+            if whole and b:
+                b -= dt.timedelta(1)  # a file of this kind gives the day after the last one
+            if m := re.search(r'[?&]id=(\d+)', got('URL')):
+                yield m[1], clean(got('SUMMARY')), a.date().isoformat(), b.date().isoformat() if b else '', '' if whole else clock_of(a, b), got('URL'), clean(got('DESCRIPTION')), \
+                    (o := re.search(r'(?m)^ORGANIZER;CN="([^"]+)"', x)) and clean(o[1]) or ''
+
+
+KIND = {'uconnect': uconnect, 'localist': localist, 'livewhale': livewhale, 'campusgroups': campusgroups}
 
 
 # ---- Which events belong here ----

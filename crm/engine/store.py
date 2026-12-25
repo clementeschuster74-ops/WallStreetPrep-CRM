@@ -371,7 +371,7 @@ class Store:
             if wrong or good != value:
                 raise Refused(f'{name}: {wrong or "it is not written the way it is saved here."}')
             f = field_of(q['type'], name)
-            if f['kind'] == 'ref' and value and not any(r['type'] == f['to'] and value in (r['id'], title_of(r)) for r in records):
+            if f['kind'] == 'ref' and value and not f.get('open') and not any(r['type'] == f['to'] and value in (r['id'], title_of(r)) for r in records):
                 raise Refused(f'{value} is not saved yet. Save that {TYPES[f["to"]]["one"]} first.')
             if f['kind'] == 'file' and value and not (self.private / 'files' / value).is_file():
                 raise Refused(f'The file {value} did not arrive. Choose it again.')

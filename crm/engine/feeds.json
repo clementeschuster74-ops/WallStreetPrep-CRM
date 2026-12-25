@@ -177,7 +177,7 @@
       "henderson"
     ],
     "mirror": "barclays-early-careers",
-    "query": "ActiveFacetID=0&CurrentPage={page}&RecordsPerPage=50&Keywords={kw}&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=1&SearchType=5"
+    "query": "ActiveFacetID=0&CurrentPage={page}&RecordsPerPage=100&Keywords={kw}&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=1&SearchType=5"
   },
   {
     "id": "deutsche-bank-graduates",

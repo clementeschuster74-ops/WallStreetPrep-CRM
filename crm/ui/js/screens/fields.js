@@ -43,7 +43,7 @@
       }</li>`
   }
   const newField =
-    () => html`<form class="draft newfield" data-form="field"><h2>New field for ${T[F.type].many}</h2><div class="field"><label class="name" for="nf-name">Name</label><input id="nf-name" type="text" data-in="nf" data-k="name" value="${F.d.name || ''}" maxlength="50" autocomplete="off"></div>
+    () => html`<form class="draft newfield" data-form="field"><h2>New field for ${R.many(T[F.type])}</h2><div class="field"><label class="name" for="nf-name">Name</label><input id="nf-name" type="text" data-in="nf" data-k="name" value="${F.d.name || ''}" maxlength="50" autocomplete="off"></div>
       <div class="field"><span class="name" id="nf-kind">What goes in it</span><div class="pick" role="radiogroup" aria-labelledby="nf-kind">${Object.entries(KINDS).map(([k, n]) => html`<label><input type="radio" name="nfkind" data-in="nf" data-k="kind" value="${k}" ${F.d.kind === k ? html`checked` : ''}>${n}</label>`)}</div></div>
       ${F.d.kind === 'list' ? html`<div class="field"><label class="name" for="nf-choices">Choices<small>One on each line</small></label><textarea id="nf-choices" rows="4" data-in="nf" data-k="choices">${F.d.choices || ''}</textarea></div>` : ''}${F.d.kind === 'ref' ? html`<div class="field"><label class="name" for="nf-to">Which kind</label><select id="nf-to" data-in="nf" data-k="to">${Object.entries(T).map(([k, t]) => html`<option value="${k}" ${F.d.to === k ? html`selected` : ''}>${t.menu}</option>`)}</select></div>` : ''}
       <div class="field"><label class="name" for="nf-ask">Question for Fill in blanks<small>Leave empty to never ask</small></label><input id="nf-ask" type="text" data-in="nf" data-k="ask" value="${F.d.ask || ''}" maxlength="120" autocomplete="off" placeholder="Does it…?"></div>

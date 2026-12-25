@@ -83,7 +83,7 @@ const ask = async (p) => {
   await p.keyboard.press('a')
   await p.waitForSelector('#peek .chat')
 }
-/* The groups of a table, as the Group menu lists them, and its line that folds them all. With one group there is nothing to list. */
+/* The groups of a table, as the Group menu lists them, and the button that folds them all. */
 const groupsOf = async (p) => {
   await p.click('#by')
   const l = await p.locator('#by-pop [data-do=jump]').allInnerTexts()
@@ -91,9 +91,7 @@ const groupsOf = async (p) => {
   return l
 }
 const foldAll = async (p) => {
-  await p.click('#by')
-  if (await p.locator('#by-pop [data-do=jump]').count()) await p.click('#by-pop .foldall')
-  await p.keyboard.press('Escape')
+  await p.click('.viewbar .foldall')
 }
 /* What was there before must still be there, in the same place. Things may be added after it. */
 const same = (was, now, what) => {
@@ -125,7 +123,7 @@ describe('still', { concurrency: CPUS }, () => {
       await p.click(`#${id}-pop .checks label >> nth=0`)
       await p.keyboard.press('Escape')
     }
-    for (const f of ['Firm', 'Firm', 'Status', 'Program name', 'Program name', 'Location', 'Deadline'])
+    for (const f of ['Firm', 'Firm', 'Opened on', 'Program name', 'Program name', 'Location', 'Deadline'])
       await step(`sort by ${f}`, () => p.click(`.grid th button[data-f="${f}"]`))
     for (const n of await p.locator('.viewbar .tabs button').evaluateAll((l) => l.map((e) => e.dataset.name)))
       await step(
@@ -163,11 +161,13 @@ describe('still', { concurrency: CPUS }, () => {
     await step('groups', () => act('by', { f: 'Firm group' }))
     await step('a folded group', () => p.click('.grouphead button >> nth=0'))
     await step('the group again', () => p.click('.grouphead button >> nth=0'))
+    await step('the programs of a bank', () => p.click('.firmrow >> nth=0'))
+    await step('the bank again', () => p.click('.firmrow >> nth=0'))
     await step('more rows', () => act('moreof', {}))
     await step('a message from the job boards', () =>
       p.evaluate(() => App.toast('1 change saved from the job boards', 'See them', () => {})),
     )
-    await step('an open record', () => p.click('td.title a >> nth=2'))
+    await step('an open record', () => p.click('td.title a >> nth=0'))
     await step('the assistant', () => ask(p))
     await step('nothing beside it', () => p.keyboard.press('Escape'))
     await step('a star', () => p.click('td.tick .star >> nth=0'))
@@ -176,7 +176,7 @@ describe('still', { concurrency: CPUS }, () => {
       await step(
         `the look ${l}`,
         () => act('look', { to: l }),
-        (k) => l === 'table' || !/^column|pop-(by|display)$/.test(k), // only a table has these
+        (k) => l === 'table' || !/^column|pop-(by|display)$|fold all/.test(k), // only a table has these
       )
     await p.close()
     A.deepEqual(bad.slice(0, 40), [], `${bad.length} things moved`)
@@ -285,7 +285,14 @@ describe('still', { concurrency: CPUS }, () => {
         await p.waitForTimeout(30)
         /* Discovery programs have seasons of their own, in the same place. */
         const from = /the tab Discovery/.test(what) ? Object.fromEntries(Object.entries(was).filter(([k]) => !k.startsWith('season'))) : was
-        bad.push(...same(from, await places(p), `${where}, ${what}`))
+        /* Headhunters, their events, their clients and the timing are tabs of one page. Each has its own columns and filters. */
+        const own = await p.evaluate((t) => App.T[t]?.many, where),
+          kin = !!own && (await p.evaluate(() => location.hash.slice(1))) !== own && /^the tab [a-z-]+$/.test(what)
+        bad.push(...same(kin ? Object.fromEntries(Object.entries(from).filter(([k]) => /^(title|bar|tab) /.test(k))) : from, await places(p), `${where}, ${what}`))
+        if (kin) {
+          await p.evaluate((h) => App.go(h), own)
+          await p.waitForTimeout(30)
+        }
       }
     }
     await walk('home', [
@@ -319,6 +326,7 @@ describe('still', { concurrency: CPUS }, () => {
     ])
     for (const t of await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))) {
       await p.evaluate((t) => App.openList(t), t)
+      const many = await p.evaluate((t) => App.T[t].many, t)
       const heads = await p.locator('.grid th button[data-f]').evaluateAll((l) => l.map((e) => e.dataset.f))
       const tabs = await p.locator('.viewbar .tabs button').evaluateAll((l) => l.map((e) => e.dataset.name))
       await walk(t, [
@@ -328,7 +336,7 @@ describe('still', { concurrency: CPUS }, () => {
         ['every group again', () => foldAll(p)],
         ...heads.map((f) => [`sort by ${f}`, () => click(`.grid th button[data-f="${f}"]`)]),
         ...tabs.slice(1).map((n) => [`the tab ${n}`, () => click(`.viewbar .tabs button[data-name="${n}"]`)]),
-        ['all of them', () => click('.viewbar .tabs button')],
+        ['all of them', () => p.evaluate((n) => (document.querySelector(`.viewbar .tabs button[data-name="${n}"]`) || document.querySelector('.viewbar .tabs button')).click(), many)],
         ['more rows', () => act('moreof', {})],
         ['a search', () => p.fill('#q', 'a')],
         ['no search', () => p.fill('#q', '')],
@@ -366,15 +374,29 @@ describe('still', { concurrency: CPUS }, () => {
       sum = was.reduce((n, x) => n + +/([\d,]+)$/.exec(x)[1].replace(',', ''), 0)
     A.ok(was.length > 3)
     A.equal(sum, await p.evaluate(() => App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship').length)) // it opens on the season being recruited for
-    for (const f of ['Firm', 'Program name', 'Status']) {
+    for (const f of ['Firm', 'Program name', 'Opened on']) {
       await p.click(`.grid th button[data-f="${f}"]`)
       A.deepEqual(await groupsOf(p), was, `sorted by ${f}`)
     }
     // Full-time jobs come after all of them.
     A.deepEqual(
       await p.evaluate(() => [App.order.length, App.order.slice(-1).map((id) => App.rec(id).values.Cycle.slice(0, 9))[0]]),
-      [sum + (await p.locator('.footpart tr[data-key^="tr-"]').count()), 'Full-time'],
+      [sum + +/([\d,]+) program/.exec(await p.textContent('.footpart .grouphead small'))[1].replace(',', ''), 'Full-time'],
     )
+    /* One row for each bank, however many programs it has. They drop down under it, and nothing above moves. */
+    const banks = await p.evaluate(() => new Set(App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship').map((r) => r.values.Firm)).size),
+      lines = p.locator('.grid tbody:not(.footpart) tr[data-key]')
+    A.equal(await lines.count(), banks)
+    const n = +(await p.locator('.firmline .count').first().textContent()).match(/\d+/)[0]
+    A.ok(n > 1)
+    await p.click('.firmline .firmrow >> nth=0')
+    A.equal(await lines.count(), banks + n)
+    A.equal(await p.locator('tr.child').count(), n)
+    await p.click('.firmline .firmrow >> nth=0')
+    A.equal(await lines.count(), banks)
+    /* Under each firm's own heading every program has its row. */
+    await p.evaluate(() => App.acts.by({ dataset: { f: 'Firm' } }))
+    const firms = (await groupsOf(p)).length
     A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 200)
     await p.evaluate(() => document.querySelector('[data-do=moreof]').scrollIntoView({ block: 'center' }))
     const above = await p.locator('.grid tbody:not(.footpart) tr[data-key]').evaluateAll((l) => l.map((e) => e.dataset.key)),
@@ -388,7 +410,7 @@ describe('still', { concurrency: CPUS }, () => {
     A.ok(await p.evaluate(() => document.querySelector('.grid tbody:last-of-type tr[data-key]')))
     await foldAll(p)
     A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 0)
-    A.equal(await p.locator('tbody:not(.footpart) .grouphead').count(), was.length)
+    A.equal(await p.locator('tbody:not(.footpart) .grouphead').count(), firms)
     await p.close()
   })
 
@@ -396,6 +418,8 @@ describe('still', { concurrency: CPUS }, () => {
     const p = await open()
     await p.evaluate(() => App.openList('program', { where: { Status: ['Opened'] } }))
     await p.waitForSelector('td.title')
+    await p.evaluate(() => App.acts.by({ dataset: { f: 'Firm' } })) // each program in a row of its own
+    await p.waitForSelector('tr[data-key^="tr-"]')
     const was = await onScreen(p),
       id = Object.keys(was)[1].slice(3)
     const change = (values) =>
@@ -414,7 +438,7 @@ describe('still', { concurrency: CPUS }, () => {
     A.match(await p.innerText(`[data-key="tr-${id}"]`), /Mar 1, 2031/)
     await change({ Status: 'Closed' })
     A.deepEqual(await onScreen(p), was)
-    await p.click('.grid th button[data-f="Firm"]')
+    await p.click('.grid th button[data-f="Program name"]')
     A.equal(await p.locator(`[data-key="tr-${id}"]`).count(), 0)
     await p.close()
   })
@@ -430,7 +454,8 @@ describe('still', { concurrency: CPUS }, () => {
     await p.click('td.tick label >> nth=1')
     A.deepEqual(await at(), was)
     await p.click('th.tick label')
-    A.match(await p.innerText('.bulk b'), /^200 chosen/)
+    A.equal(parseInt(await p.innerText('.bulk b')), await p.evaluate(() => App.S.lists.program.chosen.length))
+    A.ok((await p.evaluate(() => App.S.lists.program.chosen.length)) > 200) // every program of every bank shown
     A.deepEqual(await at(), was)
     await p.close()
   })

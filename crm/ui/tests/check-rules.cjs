@@ -245,9 +245,9 @@ test("last season's opening, and the order inside a firm type", () => {
 test('schema: groups and worked columns name things that exist', () => {
   for (const g of R.schema.groups) for (const t of g.types) A.ok(R.T[t], t)
   for (const [k, t] of Object.entries(R.T)) {
-    for (const w of (t.worked || []).filter((w) => !['kind', 'group', 'each'].includes(w.show))) {
+    for (const w of (t.worked || []).filter((w) => !['kind', 'group', 'each', 'part'].includes(w.show))) {
       A.ok(
-        w.through ? R.fieldOf(R.fieldOf(k, w.through).to, w.name) : R.T[w.from].fields.some((f) => f.to === k),
+        w.through ? R.fieldOf(R.fieldOf(k, w.through).to, w.name) || R.worksOut(R.fieldOf(k, w.through).to, w.name) : R.T[w.from].fields.some((f) => f.to === k),
         w.name,
       )
       A.ok(!R.fieldOf(k, w.name), w.name)
@@ -255,6 +255,20 @@ test('schema: groups and worked columns name things that exist', () => {
     for (const c of [...t.columns, t.sort, t.group].filter(Boolean))
       A.ok(R.fieldOf(k, c) || R.worksOut(k, c), k + ' ' + c)
   }
+})
+test('a school is in one part of the country, by its state, and what is held at it says the same', () => {
+  const all = Object.values(R.schema.parts).flat()
+  A.equal(new Set(all).size, 52) // 50 states, Washington DC and Canada
+  A.equal(all.length, 52)
+  A.deepEqual(Object.keys(R.schema.parts), R.schema.lists['Part of the country'])
+  const l = [
+      { id: 'SCH-1', type: 'school', values: { School: 'Hollis', State: 'California', Country: 'United States', 'Kind of school': 'Liberal arts college' } },
+      { id: 'SCH-2', type: 'school', values: { School: 'Carrow', Country: 'Canada' } },
+      { id: 'CLB-1', type: 'club', values: { School: 'Hollis', Club: 'Finance' } },
+    ],
+    say = (i, name) => R.worked(l[i], name, l).value
+  A.deepEqual([say(0, 'Part of the country'), say(1, 'Part of the country'), say(2, 'Part of the country'), say(2, 'Kind of school')], ['West Coast', 'Canada', 'West Coast', 'Liberal arts college'])
+  A.equal(R.proof(l[2], 'Part of the country', l).from[0].from[0].name, 'State')
 })
 test('a program is an internship, a discovery program or a full-time job, by its season', () => {
   const kind = (Cycle, type = '') => R.worked({ type: 'program', values: { Cycle, 'Program type': type } }, 'Kind', []).value
@@ -272,6 +286,30 @@ test('one search firm at one university twice is two records, unless the day is 
   })
   A.equal(R.twin('headhunter', at('2026-10-02').values, [at('2026-09-01')]), null)
   A.ok(R.twin('headhunter', at('2026-10-02').values, [at('2026-10-02')]).sure)
+})
+test('several search firms at one panel are one row, and each has its own record', () => {
+  const v = (x) => ({ Date: '2026-09-21', School: 'Hollis University', Format: 'Panel', 'Club or channel': 'Finance Club', ...x }),
+    l = [
+      { id: 'a', type: 'headhunter', values: v({ 'Search firm': 'Birchline' }) },
+      { id: 'b', type: 'headhunter', values: v({ 'Search firm': 'Alder' }) },
+      { id: 'c', type: 'headhunter', values: v({ 'Search firm': 'Cedar', Date: '2026-09-22' }) },
+      { id: 'd', type: 'headhunter', values: { 'Search firm': 'Cedar', School: 'Hollis University', Period: 'Undated', Format: 'Info session', 'Club or channel': 'X' } },
+      { id: 'e', type: 'headhunter', values: { 'Search firm': 'Alder', School: 'Hollis University', Period: 'Undated', Format: 'Info session', 'Club or channel': 'X' } },
+      { id: 'f', type: 'headhunter', values: { 'Search firm': 'Alder', School: 'Hollis University', Date: '2026-10-07', Format: 'Webinar' } },
+      { id: 'g', type: 'headhunter', values: { 'Search firm': 'Alder', School: 'Ashford College', Date: '2026-10-07', Format: 'Webinar' } },
+    ],
+    ids = (o) => Query.run(l, { type: 'headhunter', ...o }).map((r) => r.id).sort()
+  A.deepEqual(ids({}), ['b', 'c', 'd', 'e', 'g'])
+  A.deepEqual(ids({ apart: 'Search firm' }), ['a', 'b', 'c', 'd', 'e', 'g'])
+  A.deepEqual(ids({ apart: 'School' }), ['b', 'c', 'd', 'e', 'f', 'g'])
+  A.deepEqual(Query.several(l[1], 'Search firm', l).at.map((x) => x.name), ['Alder', 'Birchline'])
+  A.equal(Query.several(l[1], 'School', l), null)
+  A.deepEqual(Query.several(l[6], 'School', l).at.map((x) => x.name), ['Ashford College', 'Hollis University'])
+})
+test('a client may be a firm that has no record of its own', () => {
+  const row = (Headhunter) => R.readRows(`Client\tHeadhunter\tHow we know\nSable Point Capital\t${Headhunter}\tLogo only`, [{ id: 'SRF-0001', type: 'search', values: { Headhunter: 'Alder Search' } }], '2026-12-25').rows[0]
+  A.deepEqual(row('Alder Search').problems, {})
+  A.match(row('Elm Search').problems.Headhunter, /not saved yet/)
 })
 test('a form becomes one item for each changed cell', () => {
   const x = R.items(

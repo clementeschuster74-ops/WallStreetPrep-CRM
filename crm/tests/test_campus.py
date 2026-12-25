@@ -100,6 +100,17 @@ class Readers(Web):
         self.pages[f'https://{LAKE}/events/feed/'] = 404  # no such feed at all
         self.assertRaises(HTTPError, self.read, 0)
 
+    def test_a_file_of_all_groups(self):
+        src = dict(school='Lakeshore University', host=LAKE, kind='campusgroups', file='lake/ical_lake.ics')
+        event = lambda n, title, a, b, more='': f'BEGIN:VEVENT\r\nORGANIZER;CN="Trading Society":mailto:no@lake.example\r\nDTSTART{a}\r\nDTEND{b}\r\n{more}SUMMARY;ENCODING=QUOTED-PRINTABLE:{title}\r\nURL:https://{LAKE}/rsvp?id={n}\r\nDESCRIPTION:Bring a team\\, or\r\n  come alone\\nFree\r\nEND:VEVENT\r\n'
+        self.pages[f'https://{campus.STORE}/ical/lake/ical_lake.ics'] = 'BEGIN:VCALENDAR\r\n' + event(1, 'Trading Competition', ':20270403T230000Z', ':20270404T010000Z') + event(2, 'Conference', ';VALUE=DATE:20270405', ';VALUE=DATE:20270407') + event(3, 'Called off', ':20270403T230000Z', ':20270404T010000Z', 'STATUS:CANCELLED\r\n') + 'END:VCALENDAR'
+        read = lambda: list(campus.KIND['campusgroups'](src, boards.Client(self.sites(), 90), False))
+        self.assertEqual(read(), [
+            ('1', 'Trading Competition', '2027-04-03', '2027-04-03', '7 PM to 9 PM ET', f'https://{LAKE}/rsvp?id=1', 'Bring a team, or come alone Free', 'Trading Society'),
+            ('2', 'Conference', '2027-04-05', '2027-04-06', '', f'https://{LAKE}/rsvp?id=2', 'Bring a team, or come alone Free', 'Trading Society')])
+        self.robots[LAKE] = 'User-agent: *\nDisallow: /ical/'  # the file is kept elsewhere, and still the school's own no counts
+        self.assertRaises(boards.Blocked, read)
+
     def test_a_whole_calendar(self):
         self.whole(local(1, 'Case Competition', '2027-02-03T17:30:00-05:00', '2027-02-03T19:00:00-05:00', description_text='Bring a team', filters={'departments': [{'name': 'Finance Club'}, {'name': 'Dean'}]}),
                    local(2, 'Conference', '2027-02-04T00:00:00-05:00', '2027-02-06T00:00:00-05:00', all_day=True, description_text=None, description='<p>Three&nbsp;days</p>'), page=1, of=2)
@@ -169,13 +180,16 @@ class Rules(unittest.TestCase):
         self.assertEqual(campus.values('Hill College', '', ('hs1', 'Evercrest Night', '2027-02-03', '2027-02-03', '6 PM ET', 'https://hill.example/1', 'On Zoom. Open to all majors.', ''), ''), {
             'Event': 'Evercrest Night', 'School': 'Hill College', 'Type': 'Other', 'Date': '2027-02-03', 'Time': '6 PM ET', 'Event page': 'https://hill.example/1',
             'Who may attend': 'Open to all students', 'Status': 'Scheduled', 'Notes': 'Online.'})
+        who = lambda text: campus.values('Hill College', '', ('1', 'Finance Night', '2027-02-03', '', '', '', text, ''), '').get('Who may attend')
+        self.assertEqual([who(t) for t in ('Open to undergraduates at any university.', 'A chance for undergraduates nationwide to pitch.', 'Open to all undergraduates in the college.', 'Employers nationwide attend.')],
+                         ['Students at any college', 'Students at any college', 'Open to all students', None])
         self.assertEqual(campus.values('Hill College', '', ('1', 'Conference', '2027-02-03', '2027-02-05', '', '', '', 'Finance Club'), 'Evercrest')['Ends'], '2027-02-05')
 
     def test_the_list_itself(self):
         """Every calendar has a reader and a place of its own."""
         listed = json.loads((Path(campus.__file__).with_name('campus.json')).read_text(encoding='utf-8'))
         for s in listed:
-            self.assertEqual(set(s), {'school', 'host', 'kind'}, s)
+            self.assertEqual(set(s), {'school', 'host', 'kind', *(['file'] if s['kind'] == 'campusgroups' else [])}, s)
             self.assertIn(s['kind'], campus.KIND)
             self.assertRegex(s['host'], r'^[a-z0-9-]+(\.[a-z0-9-]+)+$')
         self.assertEqual(len({s['host'] for s in listed}), len(listed))
