@@ -661,7 +661,7 @@
       b.style.height = Math.min(TALL, b.scrollHeight) + 'px'
     }
     /* The room kept for a scroll bar comes off the log's own margin, so the log and the bar have the same edges. */
-    for (const e of document.querySelectorAll('.chatlog'))
+    for (const e of document.querySelectorAll('.chatlog, .opening'))
       e.style.setProperty('--kept', (e.offsetWidth - e.clientWidth) / 2 + 'px')
     sight()
     /* Once what was opened is drawn: the log at its place, the box ready to type in. */

@@ -696,9 +696,11 @@ dialog.memory {
     padding-inline: calc(12px - var(--kept, 0px));
   }
   .composer,
-  .greet,
-  .opening > .asks {
+  .greet {
     padding-inline: 12px;
+  }
+  .opening > .asks {
+    padding-inline: calc(12px - var(--kept, 0px));
   }
   .asks button {
     flex-wrap: wrap;
