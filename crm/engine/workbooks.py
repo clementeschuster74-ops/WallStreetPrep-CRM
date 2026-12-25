@@ -99,7 +99,7 @@ def export(store, out=DATA):
     plain = lambda r: {**parts.get(r['id'], {}), **public.get(r['id'], {'values': {}})['values'], **gave.get(r['id'], {})}  # without what people said
     ours = {i: dict(r, values=plain(r)) for i, r in page.items() if i in public or i in made}
     named = {(r['type'], fold(intake.title_of(r))) for r in ours.values()}
-    only_theirs = {(r['type'], fold(intake.title_of(r))) for i, r in page.items() if i not in ours} - named
+    only_theirs = {(r['type'], fold(intake.title_of(r))) for i, r in page.items() if i not in ours and TYPES[r['type']]['book'] is not None} - named  # a search firm is named by the workbooks and has a record only here
     kept = {}  # {what names a record that became part of another: the one that stayed}
     for x in joins:
         r = ours.get(at.get(x['id']))

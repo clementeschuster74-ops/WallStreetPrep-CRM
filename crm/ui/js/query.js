@@ -20,7 +20,7 @@ const Query = (() => {
   }
   /* What a column holds: a saved value, or one worked out from the other records. */
   const held = (r, name, records) =>
-    R.worksOut(r.type, name) ? R.worked(r, name, records, Kit.today()).value : r.values[name] || ''
+    name === 'Opened last year' ? R.lastOpened(r, records).day : R.worksOut(r.type, name) ? R.worked(r, name, records, Kit.today()).value : r.values[name] || ''
   /* What a filter compares. A place is each of its cities, written one way: "New York", "New York, NY" and "New York City, NY" are
      one, and "Boston, MA; Chicago, IL" is two. A firm or university is its name, however it was typed. */
   const PLACES = ['Location', 'HQ'],
@@ -72,10 +72,11 @@ const Query = (() => {
       : w
   function order(type, sort, records) {
     if (R.worksOut(type, sort)) return (r) => R.worked(r, sort, records, Kit.today()).sort
+    if (sort === 'Opened last year') return (r) => held(r, sort, records)
     const f = R.fieldOf(type, sort),
       list = f?.kind === 'list' && R.schema.lists[f.list]
     return (r) => {
-      const v = (sort === 'School' && reach(r, records)?.say) || r.values[sort] || ''
+      const v = (several(r, sort, records)?.say) || r.values[sort] || ''
       return list && v ? R.rank(list, v) : /^\d+$/.test(v) ? v.padStart(9, '0') : v.toLowerCase() // 9 before 10
     }
   }
@@ -121,27 +122,53 @@ const Query = (() => {
         if (at.size < 2) continue
         const full = (r) => Object.values(r.values).filter(Boolean).length,
           lead = [...s].sort((a, b) => full(b) - full(a) || (a.id < b.id ? -1 : 1))[0]
-        for (const r of s) of.set(r.id, { lead, all: s, at: [...at.values()] })
+        for (const r of s) of.set(r.id, { lead, all: s, at: [...at.values()], field: 'School' })
       }
     }
+    /* Other kinds say in schema.json what makes several records one: all of `by` the same, and only `each` differs, such as the
+       four search firms of one panel. A headhunter's webinar for several universities is one, too. */
+    const alike = (type, by, each, fit = () => true) => {
+      const m = new Map()
+      for (const r of records)
+        if (r.type === type && r.values[each] && !of.has(r.id) && fit(r.values)) {
+          const k = by.map((f) => R.fold(r.values[f])).join('|')
+          m.has(k) ? m.get(k).push(r) : m.set(k, [r])
+        }
+      for (const s of m.values()) {
+        const at = new Map(s.sort((a, b) => (a.values[each] < b.values[each] ? -1 : 1)).map((r) => [r.values[each], r]))
+        if (at.size > 1) for (const r of s) of.set(r.id, { lead: s[0], all: s, at: [...at.values()], field: each })
+      }
+    }
+    const ONE = ['Partnership', 'Resume book'] // these have no day of their own; "Fall 2025" alone can be two visits
+    for (const [type, { shared }] of Object.entries(R.T))
+      if (shared) alike(type, shared.by, shared.each, type === 'headhunter' ? (v) => (v.Date || (v.Period && ONE.includes(v.Format))) && (v.School || v['Club or channel']) : undefined)
+    alike('headhunter', ['Search firm', 'Date', 'Period'], 'School', (v) => v.Format === 'Webinar' && (v.Date || /^\d{4}-\d\d$/.test(v.Period || '')))
     return of
   }
-  const lead = (r, records) => together(records).get(r.id)?.lead || r
-  const leads = (l, records) => [...new Set(l.map((r) => lead(r, records)))]
+  /* `apart`: true for every record by itself, or the field that a list is grouped by. */
+  const lead = (r, records, apart) => {
+    const s = apart !== true && together(records).get(r.id)
+    return s && s.field !== apart ? s.lead : r
+  }
+  const leads = (l, records, apart) => [...new Set(l.map((r) => lead(r, records, apart)))]
+  /* What `reach` says, when it is about this field. */
+  const several = (r, field, records) => {
+    const x = reach(r, records)
+    return x?.field === field ? x : null
+  }
   /* Whose students an event is for, when that is more than one school's: "Open" for any college, "Multiple" for some, and which list it. */
   const ANY = 'Students at any college',
     SOME = 'Students at some colleges'
   function reach(r, records) {
-    if (r.type !== 'event') return null
-    const s = together(records).get(r.id),
-      says = (s?.all || [r]).map((x) => x.values['Who may attend'])
+    const s = together(records).get(r.id)
+    if (r.type !== 'event') return s ? { say: 'Multiple', at: s.at.map((x) => ({ name: x.values[s.field], event: x })), field: s.field } : null
+    const says = (s?.all || [r]).map((x) => x.values['Who may attend'])
     const named = (r.values.Colleges || '').split(/;\s*/).filter(Boolean)
     if (!s && !named.length && !says.some((x) => [ANY, SOME].includes(x))) return null
     const at = (s?.at || [r]).map((e) => ({ name: e.values.School, event: e }))
     for (const n of named) if (!at.some((x) => x.name === n)) at.push({ name: n })
-    return { say: says.includes(ANY) ? 'Open' : 'Multiple', at, named: named.length > 0 }
+    return { say: says.includes(ANY) ? 'Open' : 'Multiple', at, named: named.length > 0, field: 'School' }
   }
-  /* `apart` gives every school's own record of an event, for a list by school. */
   function run(records, { type, where, sort, dir = 1, q, stars, apart }) {
     let list = records.filter(
       (r) => r.type === type && matches(r, where, '', records) && (!stars || stars.includes(r.id)),
@@ -153,7 +180,7 @@ const Query = (() => {
         return words.every((w) => all.includes(' ' + w))
       })
     }
-    if (type === 'event' && !apart) list = leads(list, records)
+    list = leads(list, records, apart)
     if (!sort) return [...list].sort((a, b) => (a.id < b.id ? dir : -dir)) // newest first
     const by = order(type, sort, records),
       late = (v) => Kit.isDay(v) && v < Kit.today(),
@@ -178,9 +205,11 @@ const Query = (() => {
     if (!w) return f
     return {
       ...(w.show === 'field'
-        ? R.fieldOf(R.fieldOf(type, w.through).to, name)
+        ? column(R.fieldOf(type, w.through).to, name)
         : w.show === 'group'
           ? { kind: 'list', list: 'Firm group' }
+          : w.show === 'part'
+            ? { kind: 'list', list: name }
           : w.show === 'each'
             ? { kind: 'list', list: R.fieldOf(w.from, w.field).list }
             : { kind: { count: 'count', next: 'date' }[w.show] || 'text' }),
@@ -199,5 +228,5 @@ const Query = (() => {
     if (w === 'next 400 days') return 'Any day ahead'
     return w === '' ? 'Blank' : w === 'any' ? 'Filled in' : Kit.isDay(w) ? Kit.day(w) : w[0].toUpperCase() + w.slice(1)
   }
-  return { run, lead, leads, reach, matches, meant, fits, held, parts, text, column, say, SPAN }
+  return { run, lead, leads, reach, several, matches, meant, fits, held, parts, text, column, say, SPAN }
 })()

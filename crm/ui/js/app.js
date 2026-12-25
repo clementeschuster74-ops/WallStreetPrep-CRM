@@ -359,7 +359,9 @@ const App = (() => {
     if (S.dialog !== 'add' || was.name !== S.at.name) S.dialog = ''
     if (was.name !== S.at.name || was.arg !== S.at.arg) {
       S.peek = (wide() && history.state?.peek) || ''
-      S.chat = null
+      /* The assistant stays open from page to page. What it is asked about is the record that is open now. */
+      if (S.chat && (S.at.name === 'ask' || S.peek || !wide())) S.chat = null
+      else if (S.chat) S.chat.about = S.at.name === 'record' ? S.at.arg : ''
       S.still.clear()
     }
     const moved = was.name !== S.at.name || was.arg !== S.at.arg
@@ -422,7 +424,7 @@ const App = (() => {
     }
     if (f.kind === 'link')
       return K.link(v)
-        ? html`<a href="${v}" target="_blank" rel="noopener noreferrer">${K.site(v)}⁠${icon('out')}</a>`
+        ? html`<a href="${v}" title="${K.site(v)}" target="_blank" rel="noopener noreferrer">${K.site(v)}⁠${icon('out')}</a>`
         : v
     if (f.kind === 'domain')
       return html`<a href="https://${v}" target="_blank" rel="noopener noreferrer">${v}⁠${icon('out')}</a>`
@@ -476,15 +478,15 @@ const App = (() => {
   /* The mark in front of a record: its own picture, else that of the firm or university it belongs to, else first letters for
      an organization and the icon of its kind for the rest. */
   const mark = (r) => {
-    const own = r.type === 'event' && r.values.Firm && Query.reach(r, D.records) ? 'Firm' : T[r.type].parent, // of no one school
-      up = r.type !== 'headhunter' && R.fieldOf(r.type, own || ''),
+    const own = T[r.type].mark || (r.type === 'event' && r.values.Firm && Query.reach(r, D.records) ? 'Firm' : T[r.type].parent), // of no one school
+      up = R.fieldOf(r.type, own || ''),
       name = up && r.values[up.name]
     return (
       logoOf(r) ||
       (D.logos && name && logoOf(named(up.to, name))) ||
-      (r.type === 'program'
+      (r.type === 'program' || (T[r.type].mark && name)
         ? mono(name)
-        : ['firm', 'school', 'club', 'headhunter'].includes(r.type)
+        : ['firm', 'school', 'club', 'search'].includes(r.type)
           ? mono(R.titleOf(r))
           : tile(r.type))
     )
@@ -557,11 +559,22 @@ const App = (() => {
   const star = (r) =>
     html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" data-tip="Star" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`
   const several = (r) => {
-    const x = Query.reach(r, D.records)
+    const x = Query.several(r, 'School', D.records)
     return x && (x.say === 'Open' ? 'Open to any college' : x.at.length > 1 ? `${x.at.length} schools` : `${r.values.School} and other colleges`)
+  }
+  /* What a record is called in a row. One that stands for several search firms names them all. */
+  const titled = (r) => {
+    const x = Query.several(r, T[r.type].title, D.records)
+    if (!x) return R.titleOf(r)
+    const l = x.at.map((y) => y.name.replace(/ Search Partners$/, ''))
+    return `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`
   }
   const under = (r) =>
     [
+      r.type === 'headhunter' ? (r.values.Date ? K.day(r.values.Date) : r.values.Period) : '',
+      r.type === 'client' ? r.values.Headhunter : '',
+      r.type === 'timing' ? r.values.When : '',
+      r.type === 'search' ? r.values.Focus : '',
       r.type === 'program' ? r.values.Firm : '',
       r.values.School && r.type !== 'school' ? several(r) || r.values.School : '',
       r.type === 'program' ? r.values.Cycle : '',
@@ -584,7 +597,7 @@ const App = (() => {
             ? value('program', R.fieldOf('program', 'Deadline'), r.values.Deadline, r)
             : pill(r.values.Status)
           : ''
-    return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? mark(r) : ''}<span class="grow"><b>${R.titleOf(r)}</b><small>${under(r)}</small>${limit(r)}</span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`
+    return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? mark(r) : ''}<span class="grow"><b>${titled(r)}</b><small>${under(r)}</small>${limit(r)}</span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`
   }
   /* A button with a menu that always opens downward. */
   const menu = (id, face, body, { cls = '', label = '' } = {}) =>
@@ -598,8 +611,10 @@ const App = (() => {
     return html`<button class="foldhead" data-do="shut" data-id="${id}" aria-expanded="${!isShut(id)}">${icon(isShut(id) ? 'right' : 'down')}${face}</button>`
   }
   /* All of them at once. Call it after what holds the headings is drawn. With nothing to fold it stays, and rests. */
-  const foldAll = () =>
-    html`<button class="btn quiet foldall" data-do="shutall" data-ids="${JSON.stringify(folds)}" aria-disabled="${!folds.length}">${folds.length && folds.every(isShut) ? 'Expand all' : 'Collapse all'}</button>`
+  const foldAll = () => {
+    const [name, face] = folds.length && folds.every(isShut) ? ['Expand all', 'expand'] : ['Collapse all', 'collapse']
+    return html`<button class="btn quiet foldall" data-do="shutall" data-ids="${JSON.stringify(folds)}" aria-label="${name}" aria-disabled="${!folds.length}">${icon(face)}<span class="word">${name}</span></button>`
+  }
   const empty = (title, text, act) => html`<div class="empty"><b>${title}</b><p>${text}</p>${act || ''}</div>`
   let toastTimer
   /* The last thing that can go back, from its message, from the search box or with Ctrl Z. */
@@ -645,7 +660,8 @@ const App = (() => {
   const here = (where) => {
     const a = S.at,
       r = a.name === 'record' && rec(a.arg)
-    return a.name === where || (a.name === 'list' && T[a.arg].many === where) || (r && T[r.type].many === where)
+    const kin = (k) => T[App.kinOf(k)[0]].many === where // the menu has the first of a family
+    return a.name === where || (a.name === 'list' && kin(a.arg)) || (r && kin(r.type))
       ? 'page'
       : false
   }
@@ -670,7 +686,7 @@ const App = (() => {
   /* schema.json says which kinds of record sit under which heading. A kind made later, under no heading, comes last. */
   const groups = () => {
     const g = R.schema.groups || [],
-      in_ = new Set(['program', ...g.flatMap((x) => x.types)]),
+      in_ = new Set(['program', ...g.flatMap((x) => x.types), ...Object.values(T).flatMap((t) => t.family || [])]),
       rest = Object.keys(T).filter((k) => !in_.has(k))
     return [...g, ...(rest.length ? [{ name: 'More', types: rest }] : [])].filter((x) => x.menu !== false)
   } // left out of the menu: found on a firm's or university's page, and in Search
@@ -1059,6 +1075,7 @@ const App = (() => {
     mono,
     mark,
     markOf,
+    titled,
     logo,
     keyName,
     tile,

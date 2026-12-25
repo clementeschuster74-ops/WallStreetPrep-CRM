@@ -43,10 +43,11 @@ window.PreviewData = (() => {
             done: 10 - (i % 4),
             of: 10,
             missing: [
-              { what: 'A link to apply for every current program', records: of('program').slice(0, 2).map((x) => x.id) },
-              { what: 'What it says about visa sponsorship', records: [] },
-              { what: 'The interview steps, each with its source', records: [] },
+              { what: 'Links to apply', records: of('program').slice(0, 2).map((x) => x.id) },
+              { what: 'Visa sponsorship', records: [] },
+              { what: 'Interview steps', records: [] },
             ].slice(0, i % 4),
+            private: [],
           })),
       open = of('program').filter((r) => r.values.Status === 'Opened' && !r.values['Application link'])
     return {

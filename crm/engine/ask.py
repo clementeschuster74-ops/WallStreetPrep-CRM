@@ -34,6 +34,7 @@ from intake import Refused, TYPES, field_of
 from store import load as read_file, locked, now, save
 
 LONGEST, QUIET, THREADS, MEMORIES = 300, 120, 200, 200  # seconds for one answer, and without a word from Codex; what is kept
+HISTORY = 300_000  # characters of a conversation sent along with a question, about 75,000 tokens: all of any real one
 A_DAY, ROOM = int(os.environ.get('CRM_ASKS_A_DAY', 60)), threading.Semaphore(3)  # shared: questions for each person, and answers at once
 ALONE = ('-c', 'default_permissions="ask"', '-c', 'permissions.ask.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="read"}}', '-c', 'permissions.ask.network.enabled=false')
 PLACES = ('/opt/homebrew/bin/codex', '/usr/local/bin/codex', '~/.local/bin/codex', '/Applications/Codex.app/Contents/Resources/codex')
@@ -193,9 +194,14 @@ def snapshot(folder, seen, kept):
 def prompt(files, kept, thread, question, about, types, read=READ):
     out = [RULES.format(read=read, today=dt.date.today().strftime('%A, %B %-d, %Y (%Y-%m-%d)'), files=files, types=', '.join(types))]
     out.append('Memory, true in every conversation:\n' + ('\n'.join(f'[{m["id"]}] {m["text"]}' for m in kept['memory']) or '(nothing yet)'))
-    before = [m for m in thread['messages'] if m.get('text') and not m.get('plain')][-12:]
+    before, room = [], HISTORY
+    for m in reversed([m for m in thread['messages'] if m.get('text') and not m.get('plain')]):
+        room -= len(m['text'])
+        if room < 0:
+            break
+        before.insert(0, m)
     if before:
-        out.append('This conversation so far:\n' + '\n'.join(f'{"Person" if m["who"] == "you" else "You"}: {m["text"][:3000]}' + (f' (records shown: {", ".join(m["records"][:40])})' if m.get('records') else '') for m in before))
+        out.append('This conversation so far:\n' + '\n'.join(f'{"Person" if m["who"] == "you" else "You"}: {m["text"]}' + (f' (records shown: {", ".join(m["records"][:40])})' if m.get('records') else '') for m in before))
     if about:
         out.append(f'The question is about this record: {json.dumps({"id": about["id"], "type": about["type"], **about["values"]}, ensure_ascii=False)}')
     return '\n\n'.join([*out, f'The question:\n{question}'])
@@ -404,7 +410,7 @@ def unseen(store, seen, types):
         return ''
     many = Counter(r['type'] for r in store.view()['records'])
     many.subtract(r['type'] for r in seen['records'])
-    left = [f'{many[t]:,} {TYPES[t]["many" if many[t] > 1 else "one"]}' for t in TYPES if t in types and many[t] > 0]
+    left = [f'{many[t]:,} {TYPES[t]["many" if many[t] > 1 else "one"].replace("-", " ")}' for t in TYPES if t in types and many[t] > 0]
     return f'The assistant can’t see {" and ".join(left)} from the original workbooks, so this answer leaves them out.' if left else ''
 
 

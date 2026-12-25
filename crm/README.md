@@ -85,12 +85,16 @@ switch the daily reading off in one copy, start the app with `CRM_CAMPUS=off`.
 `engine/gaps.py` works out what the CRM still lacks: ten things for each of the first 31 firms and each core target school,
 from the "done when" lists of the Select guide of December 7, 2026, and a list of records to fix. It uses no AI, no key and
 no internet: the same records always give the same list. Updates shows it under What's missing, and it is worked out again
-whenever something is saved. To change a rule, change its line in `gaps.py`.
+whenever something is saved. To change a rule, change its line in `gaps.py`. `engine/looked.json` names what was looked for and is
+not public, with the day and the pages: it is shown as that and not counted for 60 days, then somebody should look again.
 
 A school's Standing has four tiers. Core target is the published list of 20. Semi-target is the first 60 of the 100 schools in
 the rareliquid count of analysts at 18 top banks, or a school another published list names as one. Non-target is any other
 school that a published count of bankers, or its own pages, shows at the banks. Super non-target means none of them does, not
 that nobody ever got in. Placement rank and Analysts at top banks hold that count. Canadian schools go by lists for Canada.
+The kind of school, public or private, and whether undergraduates can earn a business degree come from the U.S. Department of
+Education's records for 2021 to 2023. The part of the country goes by the state (`parts` in `schema.json`). Clubs, events,
+calendars, headhunter visits and hiring can be narrowed by all of these under Type of school (`bunch` in `schema.json`).
 
 `engine/pages.py` opens the page behind each open or expected program that no job board lists, once a day, and looks for the
 saved quote, letter for letter. A program whose page is gone, or lost its words, is listed under Records to fix. An open
@@ -187,7 +191,8 @@ on a disk that stays, with a backup. To move a CRM from a Mac to the server, mov
 - **A university's calendar**: an entry in `engine/campus.json`. `school` is the name as it is saved here, letter for
   letter (one that is not saved is passed over), `host` the calendar's address without `https://`, and `kind` what the
   calendar runs on: `uconnect` (a career office's site, with a page `/events/feed/`), `localist` (it answers at
-  `/api/2/events`) or `livewhale` (it answers under `/live/json/events/`). Then run `campus.py --try` and look for the
+  `/api/2/events`), `livewhale` (it answers under `/live/json/events/`) or `campusgroups` (its page `/ics_helper` gives a
+  file for everyone, which goes in `file`). Then run `campus.py --try` and look for the
   host under `unread`: when it is not there, the calendar was read. Another kind of calendar is a function in
   `campus.py` and its name in `KIND`.
 - **A detail read from postings** (visa, GPA, pay, tests, cover letter...): a rule in `engine/facts.py`. Raise `EDITION` there and

@@ -242,6 +242,8 @@ const Rules = ((schema) => {
       warn: !problem && f.name !== T[type].title && /;| \/ /.test(raw) ? 'One fact per field. Is this two?' : '',
     }
   }
+  /* The plural of a kind in a sentence. In an address it has no spaces. */
+  const many = (t) => t.many.replace(/-/g, ' ')
   const label = (f) => f.label || { School: 'University' }[f.name] || f.name
   /* A field that points at another record holds its name, or its ID for programs, whose names repeat. */
   const refValue = (r) => (r.type === 'program' ? r.id : titleOf(r))
@@ -379,6 +381,7 @@ const Rules = ((schema) => {
         : 'Internship'
   /* Where a choice stands in its list, as text to sort by. One the list doesn't have comes last. */
   const rank = (list, v) => String(list.includes(v) ? list.indexOf(v) : 999).padStart(3, '0')
+  const partOf = (v) => (v.Country === 'Canada' ? 'Canada' : Object.keys(schema.parts).find((p) => schema.parts[p].includes(v.State)) || '') // East Coast, Midwest, by its state
   const groupOf = (kind) => Object.keys(schema.firmGroups).find((g) => schema.firmGroups[g].includes(kind)) || (kind ? 'Other' : '')
 
   /* ---- Links ----
@@ -442,17 +445,18 @@ const Rules = ((schema) => {
       if (w.show === 'kind') return out(`A program for ${r.values.Cycle || 'no season'} is counted here.`, [rests(r, 'Cycle'), rests(r, 'Program type')])
       if (w.show === 'group')
         return out(`Firms of the type “${(to || r).values['Firm type'] || ''}” are in this group.`, [rests(to || r, 'Firm type')])
+      if (w.show === 'part') return out('By the state it is in.', [rests(r, 'State'), rests(r, 'Country')])
       if (w.show === 'field') return out(`The same as on the record of ${titleOf(to || r)}.`, to ? [rests(to, name)] : [])
       const its = kin(r, w.from, records).filter((x) => Object.entries(w.where || {}).every(([k, v]) => v.includes(x.values[k] || '')))
-      if (w.show === 'count') return out(`Counted from the ${T[w.from].many} saved for it.`, [])
-      if (w.show === 'each') return out(`From the season of each of its ${its.length} ${T[w.from].many}.`, [])
+      if (w.show === 'count') return out(`Counted from the ${many(T[w.from])} saved for it.`, [])
+      if (w.show === 'each') return out(`From the season of each of its ${its.length} ${many(T[w.from])}.`, [])
       if (w.show === 'next')
         return out(
-          `The nearest ${name.replace(/^next /i, '')} of its ${T[w.from].many}.`,
+          `The nearest ${name.replace(/^next /i, '')} of its ${many(T[w.from])}.`,
           its.filter((x) => x.values[w.field] === worked(r, name, records, today).value).slice(0, 1).map((x) => rests(x, w.field)),
         )
       return out(
-        `From its ${T[w.from].many} for that season.`,
+        `From its ${many(T[w.from])} for that season.`,
         its.slice(0, 3).flatMap((x) => [rests(x, 'Status'), rests(x, 'Opened on'), rests(x, 'Deadline')]),
       )
     }
@@ -516,9 +520,14 @@ const Rules = ((schema) => {
       const g = groupOf((w.through ? refRecord(fieldOf(r.type, w.through), r.values[w.through], records) : r)?.values['Firm type'])
       return say(g, g, g && pad(schema.lists['Firm group'].indexOf(g)))
     } // the few groups students think in, bulge brackets and elite boutiques first
+    if (w.show === 'part') {
+      const p = partOf(r.values)
+      return say(p, p, p && pad(schema.lists[name].indexOf(p)))
+    }
     if (w.show === 'field') {
       const p = refRecord(fieldOf(r.type, w.through), r.values[w.through], records),
         v = p?.values[name] || ''
+      if (p && worksOut(p.type, name)) return worked(p, name, records, today)
       return say(v, v)
     } // the same field of its firm or school
     const its = kin(r, w.from, records).filter((x) =>
@@ -1210,7 +1219,7 @@ const Rules = ((schema) => {
       if (f.kind === 'ref' && values[f.name]) {
         const p = refRecord(f, values[f.name], records)
         if (p) values[f.name] = refValue(p)
-        else problems[f.name] = `“${values[f.name]}” is not saved yet. Add it first.`
+        else if (!f.open) problems[f.name] = `“${values[f.name]}” is not saved yet. Add it first.`
       }
     if (!Object.keys(problems).length && lacks(type, values)) problems[t.needsOneOf[0]] = lacks(type, values)
     const s = row.source ? readLink(row.source) : { value: values[t.link] || '' }
@@ -1541,6 +1550,7 @@ const Rules = ((schema) => {
     clubKey,
     worksOut,
     worked,
+    many,
     lastOpened,
     seasons,
     linkKind,

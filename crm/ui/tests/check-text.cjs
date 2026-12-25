@@ -24,7 +24,7 @@ const PLACES =
 /* Two of each kind, and the same names in every record that points to them. */
 const longest = ([PLACES, NAME, WHO, LINK]) => {
   const { T } = App,
-    own = (t) => (['firm', 'school', 'headhunter'].includes(t) ? WHO : NAME)
+    own = (t) => (['firm', 'school', 'search', 'client', 'headhunter'].includes(t) ? WHO : NAME)
   const value = (t, f, i) =>
     f.name === T[t].title
       ? `${own(t)} ${i}`

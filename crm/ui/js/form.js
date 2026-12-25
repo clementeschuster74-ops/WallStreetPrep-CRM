@@ -52,7 +52,7 @@ const Form = (() => {
       if (c.problem) problems[f.name] = c.problem
       else if (c.value && f.kind === 'ref') {
         const to = R.refRecord(f, c.value, D.records)
-        if (to) out[f.name] = R.refValue(to)
+        if (to || f.open) out[f.name] = to ? R.refValue(to) : c.value // `open`: a name that has no record of its own
         else if (d.parent?.field !== f.name)
           problems[f.name] =
             `Pick it from the list${d.record || f.to === 'program' ? '' : `, or add it as a new ${T[f.to].one}`}.`

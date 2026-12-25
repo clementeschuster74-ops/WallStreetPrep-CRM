@@ -240,18 +240,24 @@
       from = r.from?.[f.name],
       wait = App.waiting().filter((q) => q.record === r.id && q.column === f.name),
       can = !f.fixed && !D.readOnly
-    return html`<div class="fact ${here(r, f) ? 'open' : ''}" data-key="fact-${f.name}"><dt><span>${R.label(f)}</span></dt><dd>${v ? html`<span class="what" title="${f.kind === 'text' ? v : ''}">${value(r.type, f, v, r)}</span>${origins(r, f, from, usual)}` : blank(r, f)}
+    return html`<div class="fact ${here(r, f) ? 'open' : ''} ${v?.length > 50 && f.kind === 'text' && T[r.type].roomy ? 'wide' : ''}" data-key="fact-${f.name}"><dt><span>${R.label(f)}</span></dt><dd>${v ? html`<span class="what" title="${f.kind === 'text' ? v : ''}">${value(r.type, f, v, r)}</span>${origins(r, f, from, usual)}` : blank(r, f)}
       ${wait.length ? html`<a class="note" href="#updates">${wait.length > 1 ? `${wait.length} answers wait for you: ${wait.map((q) => plain(f, q.new)).join(' or ')}` : `Waiting for you: ${plain(f, wait[0].new)}`}</a>` : ''}</dd>
       ${can ? html`<button class="iconbtn" data-do="edit" data-id="${r.id}" data-f="${f.name}" aria-label="${v ? 'Edit' : 'Add'} ${R.label(f)}">${icon(v ? 'edit' : 'plus')}</button>` : ''}${over(r, f)}</div>`
   }
   /* Everything that points at this record, or that it points at, found from the schema's own links. */
+  const day = (x) => x.values.Date || /\d{4}(-\d\d)?/.exec(x.values.Period || '')?.[0] || ''
   function related(r) {
     const out = [],
       name = R.refValue(r)
     for (const [k, t] of Object.entries(T)) {
       const refs = t.fields.filter((f) => f.kind === 'ref' && f.to === r.type)
       if (!refs.length) continue
-      out.push([k, D.records.filter((x) => x.type === k && refs.some((f) => x.values[f.name] === name))])
+      const l = D.records.filter((x) => x.type === k && refs.some((f) => x.values[f.name] === name))
+      /* The latest first where most of it is past, and by its own order where the schema sorts by a list. */
+      const by = R.fieldOf(k, t.group || '')
+      if (t.latest) l.sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0))
+      else if (t.family === undefined && t.tab && by?.kind === 'list') l.sort((a, b) => R.rank(R.schema.lists[by.list], a.values[by.name]) - R.rank(R.schema.lists[by.list], b.values[by.name]) || (R.titleOf(a) < R.titleOf(b) ? -1 : 1))
+      out.push([k, l])
     }
     if (r.type === 'program') {
       const firm = r.values.Firm
@@ -374,7 +380,8 @@
       if (l.length) return outTo(l[0].values['Application link'], 'Open the job posting', true, R.titleOf(l[0]))
       return link ? outTo(link, 'Open the careers page') : ''
     }
-    return link ? outTo(link, { school: 'Open the career office', club: 'Open the website' }[r.type] || 'Open the link') : ''
+    if (r.type === 'search' && Kit.link(r.values['Sign-up page'])) return outTo(r.values['Sign-up page'], 'Open the sign-up page')
+    return link ? outTo(link, { search: 'Open the website', headhunter: 'Open the source', client: 'Open the source', timing: 'Open the source', school: 'Open the career office', club: 'Open the website' }[r.type] || 'Open the link') : ''
   }
   /* A firm's open postings, each a press away from its page. For a program that is only a firm's general line, those of its season. */
   function postingsOf(r) {
@@ -401,14 +408,18 @@
       render()
     },
   })
-  const NAMES = { program: 'Programs', question: 'Interview questions', material: 'Prep material', club: 'Clubs' }
+  const NAMES = { program: 'Programs', question: 'Interview questions', material: 'Prep material', club: 'Clubs' },
+    /* What a kind is called on the page of another: a search firm's clients are, on the page of one of them, its headhunters. */
+    called = (k, r) => (k === 'client' && r.type === 'firm' ? 'Headhunters' : NAMES[k] || (T[k].family || r.type !== 'search' ? T[k].menu : T[k].tab || T[k].menu)),
+    /* Such a one goes by the record that it leads to. */
+    other = (k, x, r) => (R.fieldOf(k, T[k].title).to === r.type && R.refRecord(R.fieldOf(k, T[k].parent || ''), x.values[T[k].parent], D.records)) || x
   /* The parts of a record. Beside a list they stand under each other; on a page of its own they share one screen. */
   function parts(r, page) {
     const t = T[r.type],
       blanks = asks(r),
       lead = (t.lead || []).map((n) => R.fieldOf(r.type, n)),
       reach = Query.reach(r, D.records), // an event of several schools names them in a part of its own
-      facts = [...lead, ...t.fields.filter((f) => f.name !== t.title && f.kind !== 'long' && !lead.includes(f) && !(reach && [t.parent, reach.named && 'Colleges'].includes(f.name)))],
+      facts = [...lead, ...t.fields.filter((f) => f.name !== t.title && f.kind !== 'long' && !lead.includes(f) && !(reach && [reach.field, reach.named && 'Colleges'].includes(f.name)))],
       /* Where it is, whether it sponsors and when it closes show even when nobody knows yet: that is an answer too. */
       must = lead.slice(0, r.type === 'program' ? 3 : 1),
       open = facts.filter((f) => r.values[f.name] || must.includes(f) || blanks.includes(f) || here(r, f)),
@@ -431,11 +442,11 @@
         : ''
     /* Each school's own page for the event. */
     const schools = reach
-      ? html`<section class="block"><header><h3>${reach.named ? 'Colleges' : reach.at.length > 1 ? 'Listed by' : 'Run by'}${reach.at.length > 1 ? html`<span class="count">${reach.at.length}</span>` : ''}</h3></header><ul class="rows">${reach.at.map(({ name, event }) => {
-          const s = R.refRecord(R.fieldOf('event', 'School'), name, D.records),
-            to = !reach.named && Kit.link(event?.values['Event page']),
+      ? html`<section class="block"><header><h3>${reach.field !== 'School' ? 'Headhunters' : r.type !== 'event' ? 'Universities' : reach.named ? 'Colleges' : reach.at.length > 1 ? 'Listed by' : 'Run by'}${reach.at.length > 1 ? html`<span class="count">${reach.at.length}</span>` : ''}</h3></header><ul class="rows">${reach.at.map(({ name, event }) => {
+          const s = R.refRecord(R.fieldOf(r.type, reach.field), name, D.records),
+            to = !reach.named && Kit.link(event?.values[t.link]),
             says = html`<b>${s ? R.titleOf(s) : name}</b>${!reach.named && event?.values.Time ? html`<small>${event.values.Time}</small>` : ''}`
-          return html`<li data-key="at-${name}"><div class="row">${s ? App.mark(s) : App.mono(name)}${s ? html`<a class="grow" href="#${s.id}" data-do="open" data-id="${s.id}">${says}</a>` : html`<span class="grow">${says}</span>`}${to ? html`<a class="iconbtn" href="${to}" target="_blank" rel="noopener noreferrer" aria-label="Open the event page of ${name}">${icon('out')}</a>` : ''}</div></li>`
+          return html`<li data-key="at-${name}"><div class="row">${s ? App.mark(s) : App.mono(name)}${s ? html`<a class="grow" href="#${s.id}" data-do="open" data-id="${s.id}">${says}</a>` : html`<span class="grow">${says}</span>`}${to ? html`<a class="iconbtn" href="${to}" target="_blank" rel="noopener noreferrer" aria-label="Open the ${r.type === 'event' ? 'event page' : 'source'} of ${name}">${icon('out')}</a>` : ''}</div></li>`
         })}</ul></section>`
       : ''
     const events = D.activity.filter((a) => a.record === r.id),
@@ -443,7 +454,7 @@
         ? html`<ul class="events">${events.slice(0, 30).map((a) => change(a))}</ul>`
         : html`<p class="blank">No changes recorded yet.</p>`
     const H = new Kit.Safe(page ? 'h1' : 'h2'),
-      top = html`<div class="top">${App.mark(r)}<div class="grow"><${H} tabindex="-1">${R.titleOf(r)}</${H}><p class="sub">${reach ? App.reach(r, page ? 'page' : 'peek') : up ? html`<a href="#${up.id}">${R.titleOf(up)}</a>` : r.type === 'question' || r.type === 'material' ? App.under(r) || t.one : ''}${(r.type === 'program' ? [r.values.Cycle, r.values.Location] : [r.values['Firm type'], r.values.Standing, r.values.HQ, r.values.City, r.values.Country]).filter(Boolean).map((x) => html`<span>${x}</span>`)}${r.values.Status && r.type !== 'program' ? App.pill(r.values.Status) : ''}${App.limit(r)}</p></div>${App.star(r)}</div>`
+      top = html`<div class="top">${App.mark(r)}<div class="grow"><${H} tabindex="-1">${App.titled(r)}</${H}><p class="sub">${reach?.field === t.parent ? App.reach(r, page ? 'page' : 'peek') : up ? html`<a href="#${up.id}">${R.titleOf(up)}</a>` : r.type === 'question' || r.type === 'material' ? App.under(r) || t.one : ''}${(r.type === 'program' ? [r.values.Cycle, r.values.Location] : [r.values['Firm type'], r.values.Standing, r.values.HQ, r.values.City, r.values.Country]).filter(Boolean).map((x) => html`<span>${x}</span>`)}${r.values.Status && r.type !== 'program' ? App.pill(r.values.Status) : ''}${App.limit(r)}</p></div>${App.star(r)}</div>`
     const go = button(r, link)
     /* The record before and after this one, in the order of the list it was opened from. */
     const order = App.order || [],
@@ -470,7 +481,7 @@
       key = ([k, , title]) => 'rel-' + k + (title ? '-more' : ''),
       full = links.filter((x) => x[1].length),
       all = [...full, ...links.filter((x) => !x[1].length && !x[2])],
-      named = (x) => [key(x), x[2] || NAMES[x[0]] || T[x[0]].menu, x[1].length], // what has something in it comes first, so the open tab is always in view
+      named = (x) => [key(x), x[2] || called(x[0], r), x[1].length], // what has something in it comes first, so the open tab is always in view
       tab = [...all.map(key), 'activity', 'sources'].includes(S.tab) ? S.tab : full[0] ? key(full[0]) : 'activity',
       now = all.find((x) => key(x) === tab),
       steps = next(r)
@@ -491,7 +502,7 @@
                     )
                     .map((f) => f.name),
                 })}${now[2] ? '' : html`<p class="more-of">${addBtn(r, now[0])}</p>`}`
-              : html`<div class="nothing"><p>No ${T[now[0]].many} saved for ${R.titleOf(r)} yet.</p>${addBtn(r, now[0])}</div>`
+              : html`<div class="nothing"><p>No ${R.many(T[now[0]])} saved for ${R.titleOf(r)} yet.</p>${addBtn(r, now[0])}</div>`
         }</div></section></div>`
   }
   /* Beside a list. */
@@ -501,7 +512,7 @@
       count = links.reduce((n, x) => n + x[1].length, 0),
       rel = links.map(
         ([k, list, title]) =>
-          html`<section class="block" data-key="rel-${k}-${title ? 'more' : ''}"><header><h3>${title || NAMES[k] || T[k].menu}<span class="count">${list.length}</span></h3>${title ? '' : addBtn(r, k)}</header>${list.length ? html`<ul class="rows">${list.slice(0, 5).map((x) => row(x, { icon: false }))}</ul>${list.length > 5 ? html`<button class="btn quiet" data-do="listof" data-type="${k}" data-id="${r.id}">See all ${list.length}</button>` : ''}` : html`<p class="blank">${title ? 'Nothing else saved here.' : 'None yet.'}</p>`}</section>`,
+          html`<section class="block" data-key="rel-${k}-${title ? 'more' : ''}"><header><h3>${title || called(k, r)}<span class="count">${list.length}</span></h3>${title ? '' : addBtn(r, k)}</header>${list.length ? html`<ul class="rows">${list.slice(0, 5).map((x) => row(other(k, x, r), { icon: false }))}</ul>${list.length > 5 ? html`<button class="btn quiet" data-do="listof" data-type="${k}" data-id="${r.id}">See all ${list.length}</button>` : ''}` : html`<p class="blank">${title ? 'Nothing else saved here.' : 'None yet.'}</p>`}</section>`,
       )
     return html`<header class="head">${App.tile(r.type)}<span class="here">${t.one[0].toUpperCase() + t.one.slice(1)}</span><div class="acts">${walk}<a class="iconbtn" href="#${r.id}" aria-label="Open the full page">${icon('open')}</a><button class="iconbtn" data-do="unpeek" aria-label="Close">${icon('close')}</button></div></header>
       <div class="panel">${top}${path(r)}${tabsOf(

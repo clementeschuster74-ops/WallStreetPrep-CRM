@@ -52,6 +52,7 @@ const Groups = (() => {
         tint: 9,
       }
     if (f.kind === 'ref') return { key: v, label: v, sort: v.toLowerCase(), ref: true }
+    if (f.kind === 'year') return { key: v, label: v, sort: String(9999 - v), tint: 9 } // the newest first
     const l = f.kind === 'list' && R.schema.lists[f.list]
     return { key: v, label: v, sort: l ? R.rank(l, v) : v.toLowerCase(), tint: tint(f, v) }
   }
@@ -62,11 +63,11 @@ const Groups = (() => {
       ...t.fields.filter(
         (f) =>
           f.name === 'Deadline' ||
-          (f.kind === 'date' && f.name === t.by) ||
+          (['date', 'year'].includes(f.kind) && f.name === t.by) ||
           f.kind === 'list' ||
-          (f.kind === 'ref' && f.name === t.parent),
+          (f.kind === 'ref' && [t.parent, t.mark].includes(f.name)),
       ),
-      ...(t.worked || []).filter((w) => ['field', 'group'].includes(w.show)).map((w) => Query.column(type, w.name)),
+      ...(t.worked || []).filter((w) => ['field', 'group', 'part'].includes(w.show)).map((w) => Query.column(type, w.name)),
     ]
   }
   function make(type, by, rows, records) {

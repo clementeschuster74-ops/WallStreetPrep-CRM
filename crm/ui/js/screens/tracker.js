@@ -52,6 +52,11 @@
       within(['Opened', 'Expected', 'Estimated', 'Not known', 'Closed'], state(r)),
       within(R.schema.lists.Track, track(r)),
     ]
+  /* Of several programs of a firm, the one that it is known for: the shortest name among those that rank the same. */
+  App.mainOf = (l) =>
+    l
+      .map((r) => [r, rank(r)])
+      .sort(([a, x], [b, y]) => x.reduce((n, v, i) => n || v - y[i], 0) || R.titleOf(a).length - R.titleOf(b).length || (a.id < b.id ? -1 : 1))[0][0]
   /* A column: its name, what it shows, and its width as App.columns takes it. What it is, when it opens and
      closes, where it is, and who may apply. They all fit the window at once. Everything else is on the program's own page. */
   const COLS = [

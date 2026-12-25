@@ -58,6 +58,8 @@ const flow = (name, hash, run, o = {}) =>
     await p.fill('#addbox', text)
   }
 
+  /* Programs stand in one row for each firm. Under each firm's own heading every program has a row of its own. */
+  const apart = (p) => p.evaluate(() => App.acts.by({ dataset: { f: 'Firm' } }))
   flow(
     'tracker on a phone: nothing in a card is drawn over the rest',
     'home',
@@ -163,9 +165,10 @@ const flow = (name, hash, run, o = {}) =>
       const says = await p.evaluate((d) => `May close ${Kit.day(d)} needs your yes`, soon)
       A.ok((await p.locator('.tracker').innerText()).replace(/\s+/g, ' ').includes(says), 'tracker')
       await p.evaluate(() => App.openList('program', { look: 'table' }))
+      await apart(p)
       A.ok((await p.locator(`tr[data-key="tr-${id.a}"]`).innerText()).replace(/\s+/g, ' ').includes(says), 'list')
       await p.setViewportSize({ width: 390, height: 844 })
-      A.ok(await p.locator(`tr[data-key="tr-${id.a}"] .when`).first().isVisible(), 'on a phone too')
+      A.ok(await p.locator(`tr[data-key="tr-${id.a}"] :is(.when, .stamp)`).first().isVisible(), 'on a phone too')
       await p.evaluate(() => App.go('updates'))
       A.deepEqual(await p.locator('.decide').evaluateAll((l) => l.map((e) => e.dataset.key)), [
         'q-soon',
@@ -630,6 +633,7 @@ const flow = (name, hash, run, o = {}) =>
       App.take({ ...App.D, records: [...App.D.records] })
       App.openList('program')
     })
+    await apart(p)
     await p.click('#ff-location')
     const city = (name) => p.locator('#ff-location-pop .checks label', { hasText: name })
     A.deepEqual(await p.locator('#ff-location-pop .checks .fit').allTextContents(), [
@@ -653,6 +657,7 @@ const flow = (name, hash, run, o = {}) =>
       [now, week, from, to] = [await day(0), await day(7), await day(10), await day(20)],
       within = due.filter((d) => d >= from && d <= to).sort()
     A.ok(within.length > 1 && within.length < due.length && due.some((d) => d > to))
+    await apart(p)
     await p.click('#ff-deadline')
     await p.getByLabel('From', { exact: true }).fill(from)
     A.deepEqual((await left(p, 'Deadline')).sort(), due.filter((d) => d >= from).sort())
@@ -673,12 +678,13 @@ const flow = (name, hash, run, o = {}) =>
     const s = async () =>
         (await data()).records.filter((r) => r.values.Status === 'Closed' && r.type === 'program').length,
       was = await s()
-    await p.click('tbody .tick label >> nth=0')
-    await p.click('tbody .tick label >> nth=1')
+    await p.click('.firmline .tick label >> nth=0') // a firm, with all of its programs
+    const n = await p.evaluate(() => App.S.lists.program.chosen.filter((id) => App.rec(id).values.Status !== 'Closed').length)
+    A.ok(n > 1)
     await p.selectOption('#bulkv', 'Closed')
     await p.click('.bulk .btn.main')
     await toast('saved')
-    A.equal(await s(), was + 2)
+    A.equal(await s(), was + n)
     await undo()
     await toast('Undone')
     A.equal(await s(), was)
@@ -958,6 +964,35 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForSelector('.head h1:has-text("Internships")')
     A.equal(await p.textContent('.howmany'), String(n))
   })
+  flow('events and clubs can be narrowed to a type of school', 'clubs', async (p) => {
+    const of = () => p.evaluate(() => [...new Set([...document.querySelectorAll('.grid tr[data-key^=tr-]')].map((e) => App.rec(e.dataset.key.slice(3)).values.School))])
+    await p.evaluate(() => {
+      const l = App.D.records.filter((r) => r.type === 'school')
+      l.forEach((r, i) => Object.assign(r.values, { State: i ? 'Ohio' : 'New York', 'Kind of school': i ? 'Research university' : 'Ivy League', 'Undergraduate business degree': i ? 'Yes' : 'No' }))
+      window.first = l[0].values.School
+      App.take({ ...App.D, records: [...App.D.records] })
+      App.render()
+    })
+    A.ok((await of()).length > 1)
+    await p.click('#ff-bunch')
+    await p.click('#ff-bunch-pop label:has-text("East Coast")')
+    A.deepEqual(await of(), [await p.evaluate(() => first)])
+    await p.click('#ff-bunch-pop label:has-text("Ivy League")')
+    A.equal(await p.textContent('#ff-bunch .some'), '2')
+    await p.click('#ff-bunch-pop [data-do=unbunch]')
+    A.ok((await of()).length > 1)
+  })
+  flow('what the heading of a group says is not said again in its rows, and the panel still says it', 'universities', async (p) => {
+    const heads = () => p.locator('.grid th button[data-f]').evaluateAll((l) => l.map((e) => e.dataset.f))
+    A.match(await p.textContent('#by'), /Standing/)
+    A.ok(!(await heads()).includes('Standing'))
+    await p.click('td.title a >> nth=0')
+    await p.waitForSelector('#peek dt:has-text("Standing")')
+    await p.keyboard.press('Escape')
+    await p.click('#by')
+    await p.click('#by-pop [data-do=by][data-f=""]')
+    A.ok((await heads()).includes('Standing'))
+  })
   flow('groups fold, one or all, and stay folded', 'programs', async (p) => {
     const rows = p.locator('.grid tbody:not(.footpart) tr:not(.grouphead, .more)'),
       all = await rows.count(),
@@ -967,10 +1002,9 @@ const flow = (name, hash, run, o = {}) =>
     await p.reload()
     await p.waitForSelector('#main:not([aria-busy]) .grouphead')
     A.equal(await first.getAttribute('aria-expanded'), 'false')
-    await p.click('#by')
-    await p.click('.foldall')
+    await p.click('.viewbar .foldall')
     A.equal(await rows.count(), 0)
-    A.equal(await p.textContent('.foldall'), 'Expand all')
+    A.equal((await p.textContent('.foldall')).trim(), 'Expand all')
     await p.click('.foldall')
     A.equal(await rows.count(), all)
     await p.evaluate(() => App.go('home'))
@@ -1072,7 +1106,7 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await one.count(), 1)
     await one.click()
     await p.waitForSelector('table.grid')
-    A.equal(await p.locator('table.grid tbody tr:not(.grouphead, .more)').count(), 12)
+    A.equal(await p.locator('table.grid tbody tr.child').count(), 12) // asked for one firm, its programs show at once
     A.equal(await p.getAttribute('#ff-firm', 'aria-label'), 'Firm: Pell River Capital')
     A.equal(await p.getAttribute('#f-more', 'aria-label'), 'More filters, 1 in use') // the day they opened
   })

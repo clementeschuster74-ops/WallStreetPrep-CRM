@@ -417,7 +417,7 @@
         ${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map((c) => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
         ${r.state === 'same' ? '' : html`<div class="cells">${m.map.filter((c) => c !== t.title || r.problems[c]).map((c) => cell(r, i, c))}</div>`}</li>`,
       )}</ol></section>
-      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${!go ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p><button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, t.many)}</button></footer>`
+      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${!go ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p><button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, R.many(t))}</button></footer>`
   }
   function saveMany() {
     const m = A.rows,
@@ -449,7 +449,7 @@
           wait = results.filter((r) => r.result === 'waiting').length,
           ids = ok.flatMap((r) => r.changes || []),
           say =
-            [ok.length && `${plural(go.length - wait, t.one, t.many)} saved`, wait && `${wait} sent to Updates`]
+            [ok.length && `${plural(go.length - wait, t.one, R.many(t))} saved`, wait && `${wait} sent to Updates`]
               .filter(Boolean)
               .join(', ') || 'Those were already saved.'
         if (kept) App.toast(say, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'))
@@ -491,7 +491,7 @@
     html`<div class="kinds">${Object.entries(T).map(([k, t]) => html`<button data-do="blankform" data-type="${k}">${icon(App.iconOf(k))}<b>${t.one[0].toUpperCase() + t.one.slice(1)}</b></button>`)}</div>`
   App.dialogs.add = {
     label: 'Add',
-    draw: () => html`<div class="sheet"><header class="bar"><h2 tabindex="-1">${A.want ? `Import ${T[A.want].many}` : 'Add'}</h2><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></header>
+    draw: () => html`<div class="sheet"><header class="bar"><h2 tabindex="-1">${A.want ? `Import ${R.many(T[A.want])}` : 'Add'}</h2><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></header>
       ${A.done || (A.draft && !A.text && !A.found) ? '' : html`<div class="giver"><label class="sr" for="addbox">Paste or type anything</label><textarea id="addbox" data-in="addbox" rows="${A.draft || A.rows ? 2 : 4}" placeholder="${A.want ? `Copy the rows in your sheet, headings included, and paste them here` : 'Paste a link, a job posting, interview questions or rows from a sheet. Or type a sentence.'}">${A.text}</textarea><div><label class="btn">${icon('file')}Choose files<input type="file" class="sr" multiple data-in="addfiles" id="addfiles"></label><span class="hint">You can also drop files, or paste, anywhere in the CRM.</span>${A.text ? html`<button class="btn quiet" data-do="clearadd">Clear</button>` : ''}</div></div>`}
       <div class="under">${under()}</div></div>`,
     close: () => {

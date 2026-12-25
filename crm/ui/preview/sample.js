@@ -254,6 +254,40 @@ const SAMPLE = (() => {
     }),
   )
   add(
+    'search',
+    'SRF-',
+    4,
+    [
+      ['Alder Search', 'Private equity, on-cycle', 'New York, NY'],
+      ['Birchline Partners', 'Hedge funds', 'New York, NY'],
+      ['Cedar and Vale', 'Real estate', 'Chicago, IL'],
+    ],
+    (x) => ({ Headhunter: x[0], Focus: x[1], HQ: x[2], 'Recruits for': 'Private equity and credit funds', Website: 'https://example.com/' }),
+  )
+  add(
+    'client',
+    'HHC-',
+    4,
+    [
+      [F[0], 'Alder Search', 'Current client list', '2026'],
+      [F[1], 'Alder Search', 'Guide or press', '2022'],
+      [F[0], 'Birchline Partners', 'Guide or press', '2022'],
+      ['Sable Point Capital', 'Cedar and Vale', 'Logo only', '2026'],
+    ],
+    (x) => ({ Client: x[0], Headhunter: x[1], 'How we know': x[2], 'As of': x[3], 'Source page': 'https://example.com/clients' }),
+  )
+  add(
+    'timing',
+    'RTM-',
+    4,
+    [
+      ['On-cycle began', 'January 5, 2026', '2026', 'On-cycle start', '2027 associates', ''],
+      ['Wrote to first-year analysts', 'March 2022', '2022', 'Headhunters reach out', '2023 associates', 'Alder Search'],
+      ['Wrote to first-year analysts', 'March 2022', '2022', 'Headhunters reach out', '2023 associates', 'Birchline Partners'],
+    ],
+    (x) => ({ 'What happened': x[0], When: x[1], Year: x[2], Kind: x[3], For: x[4], Headhunter: x[5], 'Source page': 'https://example.com/timing' }),
+  )
+  add(
     'headhunter',
     'HDH-',
     4,
@@ -305,7 +339,7 @@ const SAMPLE = (() => {
   const logos = Object.fromEntries(
     records
       .filter((r) => ['firm', 'school'].includes(r.type))
-      .concat(records.filter((r, i) => r.type === 'headhunter' || (r.type === 'club' && i % 4 === 0)))
+      .concat(records.filter((r, i) => r.type === 'search' || (r.type === 'club' && i % 4 === 0)))
       .map((r, i) => [
         r.id,
         'data:image/svg+xml,' +

@@ -104,9 +104,8 @@
   /* What the CRM still lacks. The server works it out from fixed rules, so nobody keeps this list: saving something shortens it. */
   function missing() {
     const G = D.gaps,
-      sum = (l, k) => l.reduce((n, x) => n + x[k], 0),
-      share = (l) => (sum(l, 'of') ? Math.round((sum(l, 'done') / sum(l, 'of')) * 100) : 100),
       fix = G.checks.filter((c) => c.count),
+      left = (l) => l.reduce((n, x) => n + x.missing.length, 0),
       links = (ids) =>
         html`<ul class="lacks">${ids
           .map(App.rec)
@@ -116,23 +115,23 @@
             (r) =>
               html`<li><a href="#${r.id}" data-do="open" data-id="${r.id}">${R.titleOf(r)}</a>${r.type !== 'firm' && r.type !== 'school' && (r.values.Firm || r.values.School) ? html` <small>${r.values.Firm || r.values.School}</small>` : ''}</li>`,
           )}</ul>${ids.length > 60 ? html`<p class="hint">And ${ids.length - 60} more</p>` : ''}`,
-      lack = (m) =>
-        m.records.length
-          ? html`<li><details data-key="m-${m.what}"><summary>${m.what} <small>${m.records.length}</small></summary>${links(m.records)}</details></li>`
-          : html`<li>${m.what}</li>`,
-      far = (type, l) =>
-        html`<ul class="gaps">${[...l]
-          .sort((a, b) => a.done / a.of - b.done / b.of || (a.name < b.name ? -1 : 1))
-          .map(
-            (x) =>
-              html`<li data-key="g-${x.record}"><details data-key="gd-${x.record}"><summary>${App.markOf(type, x.name)}<b>${x.name}</b><span class="meter" aria-hidden="true"><i style="width:${(x.done / x.of) * 100}%"></i></span><small>${x.done} of ${x.of}</small>${icon('down')}</summary><div class="gap">${x.missing.length ? html`<h3>Still missing</h3><ul>${x.missing.map(lack)}</ul>` : html`<p class="hint">Nothing is missing.</p>`}<a class="btn" href="#${x.record}" data-do="open" data-id="${x.record}">Open ${x.name}</a></div></details></li>`,
-          )}</ul>`
-    return html`<div class="notice"><span>The first ${G.firms.length} firms have ${share(G.firms)}% of what they need, and the ${G.schools.length} core schools ${share(G.schools)}%. Fixed rules work this out from what is saved, so it shortens by itself.</span></div>
-      <div class="seg" role="group" aria-label="Show what is missing for">${[
-        ['firms', 'Firms'],
-        ['schools', 'Universities'],
-        ['fix', 'Records to fix'],
-      ].map(([k, n]) => html`<button data-do="uof" data-to="${k}" aria-pressed="${U.of === k}">${n}</button>`)}</div>
+      /* What is missing stands in the row itself. Opening it shows in which records, and what was looked for and is not public. */
+      row = (type, x) => {
+        const said = x.missing.map((m) => (m.records.length > 1 ? `${m.what} (${m.records.length})` : m.what)).join(', '),
+          face = html`${App.markOf(type, x.name)}<span class="grow"><b>${x.name}</b><small>${said || (x.private?.length ? 'Everything that is public' : 'Nothing is missing')}</small></span>`
+        return html`<li data-key="g-${x.record}"><details data-key="gd-${x.record}"><summary>${face}${icon('down')}</summary><div class="gap">${x.missing.filter((m) => m.records.length).map((m) => html`<h3>${m.what}</h3>${links(m.records)}`)}${x.private?.length ? html`<h3>Not public</h3><ul class="notpublic">${x.private.map((p) => html`<li>${p.what}: ${p.why} <small>Looked ${Kit.day(p.day)}</small></li>`)}</ul>` : ''}<a class="btn" href="#${x.record}" data-do="open" data-id="${x.record}">Open ${x.name}</a></div></details></li>`
+      },
+      far = (type, l) => {
+        const lacks = l.filter((x) => x.missing.length).sort((a, b) => b.missing.length - a.missing.length || (a.name < b.name ? -1 : 1)),
+          full = l.filter((x) => !x.missing.length).sort((a, b) => (a.name < b.name ? -1 : 1)),
+          what = (n) => plural(n, T[type].one, T[type].many)
+        return html`${lacks.length ? html`<ul class="gaps">${lacks.map((x) => row(type, x))}</ul>` : App.empty('Nothing is missing', `All ${what(l.length)} have what they need.`)}${full.length && lacks.length ? html`<details class="complete" data-key="full-${type}"><summary>${icon('down')}${what(full.length)} with nothing missing</summary><ul class="gaps">${full.map((x) => row(type, x))}</ul></details>` : ''}`
+      }
+    return html`<div class="seg" role="group" aria-label="Show what is missing for">${[
+      ['firms', 'Firms', left(G.firms)],
+      ['schools', 'Universities', left(G.schools)],
+      ['fix', 'Records to fix', fix.reduce((n, c) => n + c.count, 0)],
+    ].map(([k, n, c]) => html`<button data-do="uof" data-to="${k}" aria-pressed="${U.of === k}">${n}<span class="count">${c}</span></button>`)}</div>
       ${U.of === 'fix' ? (fix.length ? html`<ul class="gaps">${fix.map((c) => html`<li data-key="c-${c.what}"><details data-key="cd-${c.what}"><summary><b>${c.what}</b><small>${c.count}</small>${icon('down')}</summary><div class="gap">${links(c.records)}</div></details></li>`)}</ul>` : App.empty('Nothing to fix', 'Every record has what it needs.')) : far(U.of === 'firms' ? 'firm' : 'school', G[U.of])}`
   }
   function boards() {

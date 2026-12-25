@@ -63,7 +63,7 @@ class Client:
         with OPENER.open(Request(url, data=data, headers=head), timeout=min(TIMEOUT, left)) as response:
             while chunk := response.read(65536):
                 size += len(chunk)
-                if size > MAX_BODY:
+                if size > getattr(self, 'most', MAX_BODY):
                     raise FeedError('The board answered with too much data.')
                 if time.monotonic() > self.deadline:
                     raise FeedError('The board took too long.')
