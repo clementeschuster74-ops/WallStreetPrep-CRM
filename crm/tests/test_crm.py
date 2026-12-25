@@ -1156,7 +1156,7 @@ class Serving(Base):
         os.environ['CRM_CODEX'] = str(path)
         return lambda: Path(str(path) + '.asked').read_text()
 
-    said = dict(text='One is open.', records=['PRG-0001', 'PRG-0404'], used=[], remember='', forget=[], next=[], view=None, items=[])
+    said = dict(text='One is open.', records=['PRG-0001', 'PRG-0404'], next=[], view=None, items=[])
 
     def parts(self, **q):
         code, raw = self.ask('/api/ask', q)
@@ -1166,8 +1166,8 @@ class Serving(Base):
                 out[k] = out.get(k, '') + v if k == 'text' else v
         return out
 
-    def test_ask_answers_with_saved_records_and_remembers(self):
-        asked = self.codex(dict(self.said, remember='I am focused on Summer 2028', view=dict(type='program', sort='Deadline', where=[dict(field='Status', values=['open'])]), items=[
+    def test_ask_answers_with_saved_records_and_keeps_only_the_conversation(self):
+        asked = self.codex(dict(self.said, view=dict(type='program', sort='Deadline', where=[dict(field='Status', values=['open'])]), items=[
             dict(type='question', record='', source='', values=[dict(field='Question', value='Walk me through a DCF.'), dict(field='Good answer', value='Project the cash flows.')]),
             dict(type='program', record='PRG-0001', source='https://made-up.example/x', values=[dict(field='Deadline', value='2027-01-15')]),
             dict(type='program', record='PRG-0001', source='', values=[dict(field='Application link', value='https://made-up.example/x')])]))
@@ -1178,14 +1178,13 @@ class Serving(Base):
         self.assertEqual([r['type'] for r in self.store.view()['records'] if r['type'] == 'question'], [])  # nothing is saved by asking
         self.assertEqual(self.ask('/api/add', {'items': [dict(got['items'][0], by='AB')], 'approve': True})[1]['results'][0]['result'], 'saved')
         kept = self.ask('/api/ask')[1]
-        memory, = kept['memory']
-        asked_again = self.codex(dict(self.said, used=[memory['id']], forget=[memory['id']]))
+        self.assertEqual(set(kept), {'by', 'threads'})
+        asked_again = self.codex(self.said)
         again = self.parts(text='And now?', thread=got['thread']['id'], about='PRG-0001')
-        self.assertIn('I am focused on Summer 2028', asked_again())
         self.assertIn('Person: What is open?', asked_again())
-        self.assertEqual((again['forgot'], 'used' in again), ([memory['id']], False))
+        self.assertEqual(again['text'], 'One is open.')
         kept = self.ask('/api/ask')[1]
-        self.assertEqual((len(kept['threads']), len(kept['threads'][0]['messages']), kept['memory']), (1, 4, []))
+        self.assertEqual((len(kept['threads']), len(kept['threads'][0]['messages'])), (1, 4))
         self.assertTrue(asked)
 
     def test_ask_says_plainly_why_it_cannot(self):
@@ -1220,7 +1219,7 @@ class Serving(Base):
         hidden = got['records'][0]
         self.assertNotIn('Hidden', str(self.parts(text='What is open here now?', about=hidden)['next']))
         thread = got['thread']['id']
-        self.parts(text='Remember that I only want US programs', thread=thread)
+        self.parts(text='What closes in the next 14 days?', thread=thread)
         self.assertEqual(runs.read_text(), 'x')  # what the records can answer does not wait for Codex while its limit is known
         self.assertIn('usage limit', self.parts(text='Draft an email', thread=thread)['error'])
         self.assertEqual(runs.read_text(), 'xx')
@@ -1231,10 +1230,9 @@ class Serving(Base):
             self.seen = []
             self.assertEqual(self.parts(**{'text': 'What is open?', 'thread': thread, 'from': 4})['text'], 'One is open.')
         self.assertIn('Person: What does Hidden Harbor have?', asked())
-        self.assertIn('I only want US programs', asked())
         self.assertNotIn('Oslo', asked() + self.seen[0])
         kept = self.ask('/api/ask')[1]['threads'][0]['messages']
-        self.assertEqual([m['text'] for m in kept if m['who'] == 'you'], ['What does Hidden Harbor have?', 'Remember that I only want US programs', 'What is open?'])
+        self.assertEqual([m['text'] for m in kept if m['who'] == 'you'], ['What does Hidden Harbor have?', 'What closes in the next 14 days?', 'What is open?'])
         self.assertIsNone(ask.resting)
         self.assertEqual(self.ask('/api/ask', {'text': 'x', 'thread': thread, 'from': 1})[0], 400)  # that one is an answer
 
@@ -1284,13 +1282,6 @@ class Serving(Base):
         self.assertTrue(self.ask('/api/ask')[1]['threads'][0]['messages'][1]['stopped'])
         self.assertRaises(ProcessLookupError, os.kill, int(pid.read_text()), 0)
 
-    def test_memory_is_the_person_s_to_change(self):
-        m = self.ask('/api/ask/memory', {'text': 'I only want US programs'})[1]
-        self.assertEqual(self.ask('/api/ask/memory', {'text': 'Email jo@pell.example'})[0], 400)
-        request = urllib.request.Request(f'{self.root}/api/ask/memory/{m["id"]}', method='DELETE', headers={'Origin': self.root})
-        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request).close()
-        self.assertEqual(self.ask('/api/ask')[1]['memory'], [])
-
     def test_files_are_kept_apart(self):
         first = self.ask('/api/file', b'one', **{'X-File-Name': '../../guide.pdf'})[1]['name']
         second = self.ask('/api/file', b'two', **{'X-File-Name': 'guide.pdf'})[1]['name']
@@ -1306,6 +1297,19 @@ class Serving(Base):
         self.assertEqual(list(logos), ['FRM-001'])
         self.assertEqual(self.ask(logos['FRM-001'])[1], b'one')
         self.assertEqual(self.ask('/logos/../own.json')[0], 404)
+
+    def test_a_picture_and_a_star_go_along_when_a_board_brings_a_firm_that_was_saved_by_hand(self):
+        self.store.add([dict(id='f', kind='new', type='firm', values={'Firm': 'Otter Vale', 'Website domain': 'otter.example'}, source='', by='AB', at=self.at)], approve=True)
+        old = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Otter Vale')
+        (self.private / 'logos').mkdir(parents=True)
+        (self.private / 'logos' / f'{old}.png').write_bytes(b'one')
+        self.store.keep_mine({'stars': [old], 'views': {}})
+        otter = {**A, 'id': 'o', 'firm': 'Otter Vale'}
+        self.run_(T.format(2, 0), sources=(A, otter), a=[row(1)], o=[])
+        page = self.ask('/api/data')[1]
+        new = next(r['id'] for r in page['records'] if r['values'].get('Firm') == 'Otter Vale')
+        self.assertNotEqual(new, old)
+        self.assertEqual((page['mine']['stars'], page['logos'][new], 'same' in page), ([new], page['logos'][old], False))
 
 
 class Shared(Base):
@@ -1467,9 +1471,10 @@ class Shared(Base):
 
     def test_each_person_has_their_own_conversations(self):
         ed = self.person('ed@prep.example', 'ED', 'editor')
-        self.assertEqual(self.call('/api/ask/memory', {'text': 'I cover energy'}, ed)[0], 200)
-        kept = [json.loads(self.call('/api/ask', cookie=c)[2])['memory'] for c in (ed, self.owner)]
-        self.assertEqual(([m['text'] for m in kept[0]], kept[1]), (['I cover energy'], []))
+        with mock.patch.dict(os.environ, {'CRM_CODEX': '/nowhere/codex'}):
+            self.assertEqual(self.call('/api/ask', {'text': 'What closes in the next 14 days?'}, ed)[0], 200)
+        kept = [json.loads(self.call('/api/ask', cookie=c)[2])['threads'] for c in (ed, self.owner)]
+        self.assertEqual(([t['messages'][0]['text'] for t in kept[0]], kept[1]), (['What closes in the next 14 days?'], []))
 
     def test_each_person_has_their_own_stars_and_views(self):
         self.call('/api/people', {'email': 'ed@prep.example', 'by': 'ED', 'role': 'adder'}, self.owner)

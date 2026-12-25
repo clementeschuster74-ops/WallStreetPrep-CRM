@@ -12,7 +12,7 @@ window.PreviewData = (() => {
     openings: copy(SAMPLE.openings),
     checkedAt: SAMPLE.checkedAt,
     found: false,
-    ask: { threads: [], memory: [{ id: 'm1', text: 'I mostly work on US programs', at: SAMPLE.stamp(-6) }] },
+    ask: { threads: [] },
     schema: [],
   })
   let D = Kit.store.get(KEY, null) || first()
@@ -51,6 +51,7 @@ window.PreviewData = (() => {
           })),
       open = of('program').filter((r) => r.values.Status === 'Opened' && !r.values['Application link'])
     return {
+      looked: Object.fromEntries(of('firm').map((r) => [r.values.Firm, { why: 'No student program found', day: now().slice(0, 10), pages: [] }])),
       firms: far('firm'),
       schools: far('school'),
       checks: [{ what: 'Open programs with no link to apply', count: open.length, records: open.map((r) => r.id) }],
@@ -226,16 +227,6 @@ window.PreviewData = (() => {
       },
       async send(q, onPart, signal) {
         await PreviewAsk(q, onPart, signal, { D, id, now, wait })
-        keep()
-      },
-      async remember(text) {
-        const m = { id: id(), text, at: now() }
-        D.ask.memory.push(m)
-        keep()
-        return m
-      },
-      async forget(mid) {
-        D.ask.memory = D.ask.memory.filter((m) => m.id !== mid)
         keep()
       },
       async rename(tid, title) {

@@ -5,7 +5,8 @@
 
 The job boards are read by watch.py. This is for programs that no job board lists: each saved date has a quote, and the quote
 is looked for on its page. A page that lost its words, or is gone, is listed in Updates under What's missing. An open
-program whose link to apply is gone on two days is saved as closed, with an undo; that is the only thing it ever changes.
+program whose link to apply is gone on two days is saved as closed, with an undo. What the posting says about visas is
+saved with its words, and "Not stated" when it says nothing. It changes nothing else.
 While the app is open it does this by itself (keep).
 """
 import argparse
@@ -21,6 +22,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 import boards
+import facts
 from store import PAGES, Store, load, now, save
 
 DAY, WORKERS, BUDGET, BY = 20 * 3600, 10, 120, 'WEB'
@@ -46,6 +48,21 @@ def asked(page):
         if a.get('source') and a.get('quote') and (not a['field'] or left[a['record']]['values'].get(a['field']) == a.get('value')):
             out[a['record']]['said'].add((a['source'], a['quote']))
     return {i: x for i, x in out.items() if x['link'] or x['said']}
+
+
+POSTING = re.compile(r'qualifi|requirement|responsib|you will|eligib|we are looking for', re.I)
+YEARS = re.compile(r'\b(?:20\d\d|summer|analyst|internship|intern|program|programme|the|and|of|for|in)\b')
+
+
+def on_visas(title, words, link):
+    """(answer, the posting's words) on sponsoring visas, or None when this page is not that posting or cannot be told. Words about visas that
+    the rules cannot read are never called silence, and neither is a careers page: only the program's own address can be silent."""
+    name = set(re.findall(r'[a-z]{3,}', YEARS.sub(' ', flat(title)))) or set(re.findall(r'[a-z0-9]{4,}', flat(title)))
+    if not name or sum(w in flat(words) for w in name) / len(name) < .75 or len(words) < 1200 or not POSTING.search(words):
+        return None
+    path = flat(urlsplit(link).path + ' ' + urlsplit(link).query)
+    own = re.search(r'\d{4,}', link) or sum(w in path for w in set(re.findall(r'[a-z]{4,}', flat(title)))) > 1
+    return facts.visa(words) or (('Not stated', '') if own and facts.silent_on_visas(words) else None)
 
 
 def look(urls, sites):
@@ -95,13 +112,20 @@ def run(store, every=DAY, sites=None):
     save(store.private, PAGES, memory)
     now_ = {r['id']: r for r in page['records']}
     closed = [i for i in due if (shut := memory['read'][i].get('shut')) and since(shut) >= DAY and acted.get((i, want[i]['link']), '') < shut and now_[i]['values']['Status'] == 'Opened']
+    told = []
+    for i, x in due.items():
+        v = now_[i]['values']
+        if v.get('Region') == 'US' and v.get('Visa sponsorship', '') in ('', 'Not stated') and (found := on_visas(v['Program name'], got.get(x['link'], ('', ''))[0], x['link'])) and found[0] != v.get('Visa sponsorship'):
+            told.append(dict(id=f'v{i}-{began[:10]}', kind='change', type='program', record=i, field='Visa sponsorship', old=v.get('Visa sponsorship', ''), value=found[0], source=x['link'], quote=found[1], by=BY, at=began, label=v['Program name']))
+    for n in range(0, len(told), 10):
+        store.add(told[n:n + 10], approve=True)
     if closed:
         store.add([dict(id=f'w{i}-{began[:10]}', kind='change', type='program', record=i, field='Status', old='Opened', value='Closed', source=want[i]['link'], quote='', by=BY, at=began,
                         label=now_[i]['values']['Program name'], note=f'Its page has been gone since {memory["read"][i]["shut"][:10]}.') for i in closed], approve=True)
     count = defaultdict(int)
     for x in memory['read'].values():
         count[x['state']] += 1
-    return dict(opened=len(got), programs=len(due), closed=len(closed), **count)
+    return dict(opened=len(got), programs=len(due), closed=len(closed), visas=len(told), **count)
 
 
 def keep(store):

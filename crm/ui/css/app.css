@@ -450,6 +450,16 @@ input[type='checkbox']:checked::after {
   border-width: 0 2px 2px 0;
   rotate: 45deg;
 }
+/* Some of what it stands for is chosen. */
+input[type='checkbox'].some {
+  border-color: var(--brand);
+}
+input[type='checkbox'].some::after {
+  content: '';
+  width: 8px;
+  height: 2px;
+  background: var(--brand);
+}
 @media (forced-colors: active) {
   input[type='checkbox'] {
     appearance: auto;
@@ -2014,7 +2024,7 @@ button.row:hover {
   padding: 0 0 0 8px;
   white-space: nowrap;
 }
-.tick label {
+:is(.tick label, .pickbox) {
   display: inline-grid;
   place-items: center;
   width: 32px;
@@ -2111,6 +2121,41 @@ button.row:hover {
   background: var(--warn-soft);
   color: var(--warn);
 }
+.silent {
+  color: var(--muted);
+}
+/* A firm with nothing posted: its name, and the way to its careers page. */
+.restrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.restrow > a:first-child {
+  flex: 0 1 300px;
+  min-width: 0;
+}
+.restrow > small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.restrow > .link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.restrow > .link:hover {
+  color: var(--brand);
+}
+.restrow > .link > .icon {
+  width: 14px;
+  height: 14px;
+}
 .firmline:hover .firmrow {
   color: var(--brand);
 }
@@ -2119,6 +2164,7 @@ button.row:hover {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  white-space: nowrap;
 }
 .share small {
   flex: none;
@@ -2199,6 +2245,19 @@ a.refchip:hover {
 .grouphead button {
   position: sticky;
   left: 10px;
+}
+/* The box of a group stands above those of its rows. */
+.grid .grouphead td:has(.pickbox) {
+  padding-left: 8px;
+}
+.grouphead .pickbox {
+  position: sticky;
+  left: 8px;
+  margin-right: 4px;
+}
+.grouphead .pickbox + button {
+  left: 44px;
+  vertical-align: middle;
 }
 .title a:hover {
   color: var(--brand) !important;
@@ -4198,8 +4257,11 @@ dialog.find {
   .grid tbody tr.child {
     padding-left: 32px;
   }
-  .tick label {
+  :is(.tick label, .pickbox) {
     display: none;
+  }
+  .grouphead .pickbox + button {
+    left: 10px;
   }
   .tick .star {
     height: 44px;
@@ -4226,6 +4288,21 @@ dialog.find {
   }
   .compare .grouphead .pill {
     flex: none;
+  }
+  .restrow {
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .restrow > a:first-child {
+    flex: 1 1 0;
+  }
+  .restrow > small {
+    order: 1;
+    flex: 0 0 100%;
+    padding-left: 28px;
+  }
+  .restrow > small:empty {
+    display: none;
   }
   .grid tbody .more {
     padding: 0 8px;

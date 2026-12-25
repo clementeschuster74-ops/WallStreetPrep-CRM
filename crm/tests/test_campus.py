@@ -414,5 +414,13 @@ class Daily(Web):
         self.assertEqual((run.call_count, sleep.call_args.args), (2, (3600,)))
 
 
+class Wanted(unittest.TestCase):
+    def test_audit_is_the_job_only_at_an_audit_firm(self):
+        role = 'Audit Intern - Summer 2028'
+        self.assertFalse(feeds.wanted({}, role))
+        self.assertTrue(feeds.wanted({'audit': True}, role))
+        self.assertFalse(feeds.wanted({'audit': True}, 'Marketing and Audit Intern - Summer 2028'))
+
+
 if __name__ == '__main__':
     unittest.main()

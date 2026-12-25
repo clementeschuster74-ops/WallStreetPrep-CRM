@@ -73,7 +73,7 @@ const places = (p) =>
     all('.foldall', 'button', () => 'fold all')
     all('.homecard h3', 'card', (e) => e.innerText.split('\n')[0].replace('Latest changes', 'Needs your review')) // one card under two names
     all('.welcome h2, .welcome .btn', 'welcome', (e) => (e.tagName === 'H2' ? 'name' : e.innerText))
-    all('.grid thead th', 'column', (e) => e.innerText.trim() || 'tick')
+    all('.grid thead th', 'column', (e) => e.innerText.trim().replace(/, \S+ of \S+ are chosen$/, '') || 'tick')
     const body = document.querySelector('.list .body')?.getBoundingClientRect()
     if (body) out['first row'] = [body.left, body.top]
     return out
@@ -385,7 +385,7 @@ describe('still', { concurrency: CPUS }, () => {
     )
     /* One row for each bank, however many programs it has. They drop down under it, and nothing above moves. */
     const banks = await p.evaluate(() => new Set(App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship').map((r) => r.values.Firm)).size),
-      lines = p.locator('.grid tbody:not(.footpart) tr[data-key]')
+      lines = p.locator('.grid tbody:not(.footpart) tr[data-key]:not(.restline, .rest)')
     A.equal(await lines.count(), banks)
     const n = +(await p.locator('.firmline .count').first().textContent()).match(/\d+/)[0]
     A.ok(n > 1)
@@ -397,19 +397,19 @@ describe('still', { concurrency: CPUS }, () => {
     /* Under each firm's own heading every program has its row. */
     await p.evaluate(() => App.acts.by({ dataset: { f: 'Firm' } }))
     const firms = (await groupsOf(p)).length
-    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 200)
+    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]:not(.restline, .rest)').count(), 200)
     await p.evaluate(() => document.querySelector('[data-do=moreof]').scrollIntoView({ block: 'center' }))
-    const above = await p.locator('.grid tbody:not(.footpart) tr[data-key]').evaluateAll((l) => l.map((e) => e.dataset.key)),
+    const above = await p.locator('.grid tbody:not(.footpart) tr[data-key]:not(.restline, .rest)').evaluateAll((l) => l.map((e) => e.dataset.key)),
       rows = Object.fromEntries(Object.entries(await onScreen(p)).filter(([k]) => above.some((x) => k.includes(x)))) // what comes after them makes room
     A.ok(Object.keys(rows).length > 5)
     await p.click('[data-do=moreof]')
-    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 400)
+    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]:not(.restline, .rest)').count(), 400)
     A.deepEqual(await onScreen(p).then((l) => Object.fromEntries(Object.keys(rows).map((k) => [k, l[k]]))), rows)
     await p.click('#by')
     await p.click('#by-pop [data-do=jump] >> nth=-1')
     A.ok(await p.evaluate(() => document.querySelector('.grid tbody:last-of-type tr[data-key]')))
     await foldAll(p)
-    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 0)
+    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]:not(.restline, .rest)').count(), 0)
     A.equal(await p.locator('tbody:not(.footpart) .grouphead').count(), firms)
     await p.close()
   })

@@ -25,12 +25,13 @@ WEEK, FACTS, CLUBS = 7, 3, 3  # days until a date that no job board confirms is 
 FINANCE = {'General finance', 'Investing/Fund', 'IB', 'PE/VC', 'Quant/Trading', 'Real estate', 'Diversity in finance', 'Fintech/Crypto', 'Latino in business and finance'}
 RULES = ('Applications allowed', 'Office rule', 'Division rule', 'How fast to apply', 'Application rules')
 OWN_PAGE = re.compile(r'(?:Confirmed on an official|Open on the firm|Closed on the firm)')
+PROGRAMS = 'Student programs'  # looked for at a firm that has none saved: the list says so in the firm's row
 SITES, LOOKED = Path(__file__).with_name('campus.json'), Path(__file__).with_name('looked.json')
 AGAIN = 60
 
 
 def gaps(records, today, boards=(), calendars=None, pages=None, looked=None):
-    """{'firms': [...], 'schools': [...], 'checks': [...]}. boards: names of the firms whose job board is read. calendars: schools whose calendar is.
+    """{'firms': [...], 'schools': [...], 'checks': [...], 'looked': {firm: what a search for its programs found}}. boards: names of the firms whose job board is read. calendars: schools whose calendar is.
     pages: what pages.py found behind the programs that no job board lists."""
     pages = pages or {}
     looked = json.loads(LOOKED.read_text(encoding='utf-8')) if looked is None and LOOKED.exists() else looked or []
@@ -111,7 +112,7 @@ def gaps(records, today, boards=(), calendars=None, pages=None, looked=None):
         ('Schools with no finance club', [s for s in kinds['school'] if not any(c['values'].get('Type') in FINANCE for c in of['club', 'School', s['values']['School']])]),
         ('Clubs saved twice', [c for c in twice(kinds['club']) if (c['id'], 'Saved twice') not in closed]),
     ]
-    return dict(firms=[firm(r) for r in first], schools=[school(r) for r in core], checks=[dict(what=w, count=len(l), records=[r['id'] for r in l[:200]]) for w, l in checks])
+    return dict(looked={x['name']: {k: x.get(k) for k in ('why', 'day', 'pages')} for x in closed.values() if x['what'] == PROGRAMS}, firms=[firm(r) for r in first], schools=[school(r) for r in core], checks=[dict(what=w, count=len(l), records=[r['id'] for r in l[:200]]) for w, l in checks])
 
 
 def twice(clubs):

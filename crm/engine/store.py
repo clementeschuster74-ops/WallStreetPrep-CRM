@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parents[1]
 DATA, PRIVATE = HERE / 'data', HERE / 'private'
 PUBLIC, OWN, SOURCES, OPENINGS, FIELDS, ASK, PEOPLE, MINE, CAMPUS, PAGES = 'crm.json', 'own.json', 'sources.json', 'openings.json', 'schema.json', 'ask.json', 'people.json', 'mine.json', 'campus.json', 'pages.json'
 EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}, OPENINGS: [], PEOPLE: {'version': 1, 'people': []}, FIELDS: {'version': 1, 'changes': []},
-         ASK: {'version': 1, 'threads': [], 'memory': []}, MINE: {}, CAMPUS: {'seen': {}, 'read': {}, 'at': ''}, PAGES: {'read': {}, 'at': ''}}
+         ASK: {'version': 1, 'threads': []}, MINE: {}, CAMPUS: {'seen': {}, 'read': {}, 'at': ''}, PAGES: {'read': {}, 'at': ''}}
 
 # Ask sends what it reads to OpenAI. What these letters sign stays out of it: XLSX is the load of the original workbooks.
 KEPT_FROM_ASK = set(filter(None, os.environ.get('CRM_KEPT_FROM_ASK', 'XLSX').split(',')))
@@ -198,7 +198,7 @@ def view(public, own, sources=None, openings=()):
     activity.sort(key=lambda x: x['at'], reverse=True)
     values = lambda x: by.get(x['record'], {}).get('values', {})
     drops = [dict(at=x['at'], what=x['drop'], firm=values(x).get('Firm', ''), title=values(x).get('Program name', x['label']), link=x['source'], due=values(x).get('Deadline', ''), record=x['record']) for x in activity if x.get('drop') and not x['undone']]
-    out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], aside=aside, activity=activity, drops=drops[:200], openings=list(openings))
+    out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], aside=aside, activity=activity, drops=drops[:200], openings=list(openings), same=same)
     if sources is not None:
         out.update(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed', 'unread')}) for k, s in sources['sources'].items()])
     return out

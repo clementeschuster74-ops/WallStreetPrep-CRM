@@ -144,7 +144,7 @@ const Data =
       },
       check: () => optional('check', async () => remember(await json('/api/check', { body: {} })), null),
       ask: {
-        load: () => optional('ask', () => json('/api/ask'), { threads: [], memory: [] }),
+        load: () => optional('ask', () => json('/api/ask'), { threads: [] }),
         /* One JSON object on each line, handed to onPart as it arrives. */
         async send(q, onPart, signal) {
           const r = await call('/api/ask', { body: q, signal }),
@@ -159,8 +159,6 @@ const Data =
             if (done) return
           }
         },
-        remember: (text) => json('/api/ask/memory', { body: { text } }),
-        forget: (id) => json('/api/ask/memory/' + encodeURIComponent(id), { method: 'DELETE' }),
         rename: (id, title) =>
           optional('rename', () => json('/api/ask/thread/' + encodeURIComponent(id), { body: { title } }), null),
         drop: (id) => json('/api/ask/thread/' + encodeURIComponent(id), { method: 'DELETE' }),

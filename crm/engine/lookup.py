@@ -450,9 +450,7 @@ def unknown(left, saved):
 
 # ---- Answering ----
 def fits(r, field, wanted, saved, today):
-    if field == 'Firm type' and r['type'] != 'firm':
-        r = saved.parent(r, 'firm') or {'values': {}}
-    value = r['values'].get(field, '')
+    value = held(r, field, saved)
     for x in wanted:
         if m := re.fullmatch(r'next (\d+) days', x):
             if is_day(value) and today.isoformat() <= value <= (today + dt.timedelta(days=int(m[1]))).isoformat():
@@ -465,7 +463,15 @@ def fits(r, field, wanted, saved, today):
 def held(r, field, saved):
     if field == 'Firm type' and r['type'] != 'firm':
         r = saved.parent(r, 'firm') or {'values': {}}
-    return r['values'].get(field, '')
+    v = r['values'].get(field, '')
+    if field == 'Visa sponsorship' and v in ('', 'Not stated'):  # the firm's own rule stands in, as it does in the list
+        v = (saved.parent(r, 'firm') or {'values': {}})['values'].get('Visa sponsorship stated', '')
+        if v in ('', 'Not stated'):  # or what its other postings in the US say, when two or more speak of it and all agree
+            us = [x['values'] for x in saved.of['program'] if x['values'].get('Firm') == r['values'].get('Firm') and x['values'].get('Region') == 'US'] if r['values'].get('Region') == 'US' else []
+            said = [x['Visa sponsorship'] for x in us if x.get('Visa sponsorship', '') not in ('', 'Not stated')]
+            v = said[0] if len(said) > 1 and len(set(said)) == 1 else ''
+        return v
+    return v
 
 
 def narrow(q, saved, type_='', could=lambda r: r['values'].get('Status') not in CLOSED):

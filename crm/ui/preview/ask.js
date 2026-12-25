@@ -227,18 +227,7 @@ const PreviewAsk = (() => {
     }
     try {
       onPart({ thread: { id: th.id, title: th.title } })
-      const all = D.records,
-        mem = D.ask.memory,
-        remember = text.match(/^(?:please )?remember (?:that )?(.+)/i)
-      if (remember) {
-        const m = { id: id(), text: remember[1].replace(/[.]$/, '').replace(/^./, (c) => c.toUpperCase()), at: now() }
-        mem.push(m)
-        await give({ remembered: m })
-        await give({
-          text: 'I will keep that in mind in every conversation. You can change or remove it under Memory.',
-        })
-        return
-      }
+      const all = D.records
       const mine = about && all.find((r) => r.id === about),
         done = (await change(text, mine, all, give)) || (mine && (await tell(text, mine, all, give)))
       if (done) return
@@ -365,20 +354,6 @@ const PreviewAsk = (() => {
         if (one.type === 'firm' && R.fieldOf(type, 'Firm') && type !== 'firm') where.Firm = [R.titleOf(one)]
         else if (one.type === 'school' && R.fieldOf(type, 'School') && type !== 'school')
           where.School = [R.titleOf(one)]
-      }
-      if (type === 'program' && !where.Region && !where.Firm) {
-        const m = mem.find((m) => /\b(US|UK)\b/.test(m.text))
-        if (m) {
-          where.Region = [m.text.match(/\b(US|UK)\b/)[1]]
-          used.push(m.id)
-        }
-      }
-      if (type === 'program' && !where.Cycle) {
-        const m = mem.find((m) => R.schema.lists.Cycle.some((c) => m.text.includes(c)))
-        if (m) {
-          where.Cycle = [R.schema.lists.Cycle.find((c) => m.text.includes(c))]
-          used.push(m.id)
-        }
       }
       const sort = type === 'program' ? 'Deadline' : '',
         list = Query.run(all, { type, where, sort }),
