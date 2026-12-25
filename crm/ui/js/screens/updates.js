@@ -1,8 +1,8 @@
-/* Updates: what waits for a person, what saved on its own, and which job boards are read. */
+/* Updates: what saved on its own, which job boards are read, what was left out, and what waits for a person when something does. */
 {
   const { D, S, R, T, on, onInput, screen, render, decisions: groups } = App,
     { html, icon, plural } = Kit
-  const U = (S.updates = { tab: 'wait', who: 'all', most: 40, links: {} })
+  const U = (S.updates = { tab: '', who: 'all', of: 'firms', most: 40, links: {} })
   const urlOf = (q) => q.url || U.links[q.id] || ''
   /* What a person should know first. The same checks run again when it is saved. */
   const stops = (q) =>
@@ -25,7 +25,7 @@
     )
   const ready = (q) => App.may('save') && !stops(q).some((c) => c.stop)
   const from = (q) =>
-    html`<small>${q.by === 'watcher' ? 'Found on its own' : `From ${q.by}`}, ${Kit.ago(q.found)}${Kit.link(urlOf(q)) ? html`, on <a href="${urlOf(q)}" target="_blank" rel="noopener noreferrer">${Kit.site(urlOf(q))}⁠${icon('out')}</a>` : ''}</small>${q.quote ? html`<q>${q.quote}</q>` : ''}`
+    html`<small>${q.by === 'watcher' ? 'Found on its own' : `From ${App.by(q.by)}`}, ${Kit.ago(q.found)}${Kit.link(urlOf(q)) ? html`, on <a href="${urlOf(q)}" target="_blank" rel="noopener noreferrer">${Kit.site(urlOf(q))}⁠${icon('out')}</a>` : ''}</small>${q.quote ? html`<q>${q.quote}</q>` : ''}`
   const addLink = (q) =>
     html`<form class="mini inline" data-form="addlink" data-id="${q.id}"><label class="sr" for="l-${q.id}">The page that says so</label><input id="l-${q.id}" type="text" inputmode="url" placeholder="Paste the page that says so" autocomplete="off"><button class="btn">Add link</button></form>`
   function decide(g) {
@@ -61,17 +61,15 @@
             )}${!urlOf(x) ? addLink(x) : ''}<div class="acts"><button class="btn ${clash ? '' : 'main'}" data-do="yes" data-id="${x.id}" aria-disabled="${!ready(x)}">${clash ? 'Use this' : 'Save it'}</button>${clash ? '' : html`<button class="btn" data-do="no" data-id="${x.id}">${q.old ? `Keep ${App.plain(f, q.old)}` : 'Leave it blank'}</button>`}</div></li>`,
       )}</ul>${clash ? html`<button class="btn quiet" data-do="noall" data-ids="${g.map((x) => x.id).join(' ')}">Neither is right</button>` : ''}</li>`
   }
-  function wait() {
-    const g = groups(),
-      easy = g.filter((x) => x.length === 1 && ready(x[0]) && x[0].kind === 'change' && !x[0].old)
-    return g.length
-      ? html`${easy.length > 1 ? html`<div class="notice"><span>${easy.length} of these fill a blank and have an official page.</span><button class="btn" data-do="yesall">Save those ${easy.length}</button></div>` : ''}<ul class="decides">${g.map(decide)}</ul>`
-      : App.empty(
-          'Nothing waits for you',
-          'Finds that the firm’s own page confirms save on their own. Only the unclear ones come here.',
-          D.sources.length ? html`<button class="btn" data-do="utab" data-to="done">See what was saved</button>` : '',
-        )
-  }
+  const wait = () =>
+    groups().length
+      ? html`<ul class="decides">${groups().map(decide)}</ul>`
+      : App.empty('Nothing waits for you', 'What the firms’ own pages say saves on its own.')
+  /* What the updater was not sure of. Nobody has to look. */
+  const aside = () =>
+    D.aside.length
+      ? html`<p class="hint">Postings that were not clear enough to save. You can leave them here.</p><ul class="decides">${D.aside.map((q) => decide([q]))}</ul>`
+      : App.empty('Nothing was left out', 'A posting comes here when its page does not say enough to be saved.')
   /* Several records of one firm, added one after the other by the same hand, read as one line. */
   const firmOf = (a) => {
     const r = App.rec(a.record)
@@ -93,15 +91,49 @@
       return out
     }, [])
   function done() {
-    const all = D.activity.filter((a) => U.who === 'all' || (U.who === 'auto') === (a.by === 'watcher')),
+    const all = D.activity.filter((a) => U.who === 'all' || (U.who === 'hand') === App.byHand(a.by)),
       shown = all.slice(0, U.most),
       days = [...new Set(shown.map((a) => Kit.dayOf(a.at)))]
-    return html`<div class="seg" role="group" aria-label="Show changes from">${[
-      ['all', 'Everyone'],
-      ['auto', 'Saved on its own'],
-      ['people', 'People'],
+    return html`<div class="seg" role="group" aria-label="Which changes to show">${[
+      ['all', 'Everything'],
+      ['auto', 'Automatic'],
+      ['hand', 'Edited by hand'],
     ].map(([k, n]) => html`<button data-do="uwho" data-to="${k}" aria-pressed="${U.who === k}">${n}</button>`)}</div>
-      ${days.map((d) => html`<section class="day" data-key="day-${d}"><h2>${d === Kit.today() ? 'Today' : d === Kit.plus(Kit.today(), -1) ? 'Yesterday' : Kit.show(d, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><ul class="events">${bundles(shown.filter((a) => Kit.dayOf(a.at) === d)).map((l) => (l.length < 3 ? l.map((a) => App.event(a, true)) : html`<li class="event" data-key="b-${l[0].id}"><details data-key="bd-${l[0].id}"><summary><b>${firmOf(l[0])}</b><span class="did">${plural(l.length, T[App.rec(l[0].record).type].one, T[App.rec(l[0].record).type].many)} added</span><small>${l[0].by === 'watcher' ? 'Saved on its own' : `By ${l[0].by}`}, ${Kit.clock(l[0].at)}</small></summary><ul class="events">${l.map((a) => App.event(a, true))}</ul></details></li>`))}</ul></section>`)}${!shown.length ? html`<p class="blank">No changes yet.</p>` : ''}${all.length > shown.length ? html`<div class="acts mid"><button class="btn" data-do="umore">Show more</button></div>` : ''}`
+      ${days.map((d) => html`<section class="day" data-key="day-${d}"><h2>${d === Kit.today() ? 'Today' : d === Kit.plus(Kit.today(), -1) ? 'Yesterday' : Kit.show(d, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><ul class="events">${bundles(shown.filter((a) => Kit.dayOf(a.at) === d)).map((l) => (l.length < 3 ? l.map((a) => App.event(a, true)) : html`<li class="event" data-key="b-${l[0].id}"><details data-key="bd-${l[0].id}"><summary><b>${firmOf(l[0])}</b><span class="did">${plural(l.length, T[App.rec(l[0].record).type].one, T[App.rec(l[0].record).type].many)} added</span><small>${l[0].by === 'watcher' ? 'Saved on its own' : `By ${App.by(l[0].by)}`}, ${Kit.clock(l[0].at)}</small></summary><ul class="events">${l.map((a) => App.event(a, true))}</ul></details></li>`))}</ul></section>`)}${!shown.length ? html`<p class="blank">${U.who === 'hand' ? 'Nothing edited by hand yet.' : 'No changes yet.'}</p>` : ''}${all.length > shown.length ? html`<div class="acts mid"><button class="btn" data-do="umore">Show more</button></div>` : ''}`
+  }
+  /* What the CRM still lacks. The server works it out from fixed rules, so nobody keeps this list: saving something shortens it. */
+  function missing() {
+    const G = D.gaps,
+      sum = (l, k) => l.reduce((n, x) => n + x[k], 0),
+      share = (l) => (sum(l, 'of') ? Math.round((sum(l, 'done') / sum(l, 'of')) * 100) : 100),
+      fix = G.checks.filter((c) => c.count),
+      links = (ids) =>
+        html`<ul class="lacks">${ids
+          .map(App.rec)
+          .filter(Boolean)
+          .slice(0, 60)
+          .map(
+            (r) =>
+              html`<li><a href="#${r.id}" data-do="open" data-id="${r.id}">${R.titleOf(r)}</a>${r.type !== 'firm' && r.type !== 'school' && (r.values.Firm || r.values.School) ? html` <small>${r.values.Firm || r.values.School}</small>` : ''}</li>`,
+          )}</ul>${ids.length > 60 ? html`<p class="hint">And ${ids.length - 60} more</p>` : ''}`,
+      lack = (m) =>
+        m.records.length
+          ? html`<li><details data-key="m-${m.what}"><summary>${m.what} <small>${m.records.length}</small></summary>${links(m.records)}</details></li>`
+          : html`<li>${m.what}</li>`,
+      far = (type, l) =>
+        html`<ul class="gaps">${[...l]
+          .sort((a, b) => a.done / a.of - b.done / b.of || (a.name < b.name ? -1 : 1))
+          .map(
+            (x) =>
+              html`<li data-key="g-${x.record}"><details data-key="gd-${x.record}"><summary>${App.markOf(type, x.name)}<b>${x.name}</b><span class="meter" aria-hidden="true"><i style="width:${(x.done / x.of) * 100}%"></i></span><small>${x.done} of ${x.of}</small>${icon('down')}</summary><div class="gap">${x.missing.length ? html`<h3>Still missing</h3><ul>${x.missing.map(lack)}</ul>` : html`<p class="hint">Nothing is missing.</p>`}<a class="btn" href="#${x.record}" data-do="open" data-id="${x.record}">Open ${x.name}</a></div></details></li>`,
+          )}</ul>`
+    return html`<div class="notice"><span>The first ${G.firms.length} firms have ${share(G.firms)}% of what they need, and the ${G.schools.length} core schools ${share(G.schools)}%. Fixed rules work this out from what is saved, so it shortens by itself.</span></div>
+      <div class="seg" role="group" aria-label="Show what is missing for">${[
+        ['firms', 'Firms'],
+        ['schools', 'Universities'],
+        ['fix', 'Records to fix'],
+      ].map(([k, n]) => html`<button data-do="uof" data-to="${k}" aria-pressed="${U.of === k}">${n}</button>`)}</div>
+      ${U.of === 'fix' ? (fix.length ? html`<ul class="gaps">${fix.map((c) => html`<li data-key="c-${c.what}"><details data-key="cd-${c.what}"><summary><b>${c.what}</b><small>${c.count}</small>${icon('down')}</summary><div class="gap">${links(c.records)}</div></details></li>`)}</ul>` : App.empty('Nothing to fix', 'Every record has what it needs.')) : far(U.of === 'firms' ? 'firm' : 'school', G[U.of])}`
   }
   function boards() {
     const seen = new Set(),
@@ -124,15 +156,18 @@
   screen(
     'updates',
     () => {
-      const n = groups().length
+      const n = groups().length,
+        at = (U.tab === 'wait' && !n) || (U.tab === 'missing' && !D.gaps) ? 'done' : U.tab || (n ? 'wait' : 'done')
       return html`${App.place('updates')}<div class="viewbar">${App.tabs(
         'Updates',
         [
-          ['wait', 'Needs you', n],
           ['done', 'Saved'],
+          ...(D.gaps ? [['missing', 'What’s missing']] : []),
           ['boards', 'Job boards'],
-        ].map(([k, name, n]) => ({ name, n, do: 'utab', data: k, on: U.tab === k })),
-      )}</div><div class="page updates">${{ wait, done, boards }[U.tab]()}</div>`
+          ['aside', 'Left out', D.aside.length || undefined],
+          ...(n ? [['wait', 'Needs you', n]] : []),
+        ].map(([k, name, n]) => ({ name, n, do: 'utab', data: k, on: at === k })),
+      )}</div><div class="page updates">${{ wait, done, missing, boards, aside }[at]()}</div>`
     },
     { peeks: true },
   )
@@ -165,6 +200,10 @@
       U.who = e.dataset.to
       render()
     },
+    uof: (e) => {
+      U.of = e.dataset.to
+      render()
+    },
     umore: () => {
       U.most += 40
       render()
@@ -172,16 +211,10 @@
     yes: (e) => answer([e.dataset.id], 'approved', 'Saved'),
     no: (e) => answer([e.dataset.id], 'rejected', 'Left out. It will not be asked again.'),
     noall: (e) => answer(e.dataset.ids.split(' '), 'rejected', 'Left out. It will not be asked again.'),
-    yesall: () => {
-      const l = groups()
-        .filter((x) => x.length === 1 && ready(x[0]) && x[0].kind === 'change' && !x[0].old)
-        .map((x) => x[0].id)
-      answer(l, 'approved', `${l.length} saved`)
-    },
   })
   App.onSubmit({
     addlink: (f) => {
-      const q = D.queue.find((x) => x.id === f.dataset.id),
+      const q = [...D.queue, ...D.aside].find((x) => x.id === f.dataset.id),
         l = R.readLink(f.querySelector('input').value)
       if (l.problem) return App.toast(l.problem)
       U.links[q.id] = l.value

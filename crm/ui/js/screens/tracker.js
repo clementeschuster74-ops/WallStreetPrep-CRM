@@ -1,8 +1,11 @@
-/* The tracker: one line for each firm in a season, under its firm type. Firms with something open come first, the newest
+/* The tracker: one line for each firm in a season, under its firm group. Firms with something open come first, the newest
    opening on top, then those not open yet by when they opened last year, then the closed ones, then firms with something
-   waiting in Updates. Firms with nothing to show fold into the last line, and each says whether its board was read. A firm with several programs shows the one that matters most; the rest unfold under it. A look of the Programs list. */
+   waiting in Updates. Firms with nothing to show fold into the last line, and each says whether its board was read. A firm with several programs shows the first of them; the rest
+   unfold under it: internships before full-time jobs, what is open before what is not, then by area, investment banking first. */
 {
   const { D, S, R, T, on, render, openedOn, daysLeft } = App,
+    /* A day of a past season with its year, in as little room as today's: Jan 15 ’25. */
+    short = (d) => Kit.day(d).replace(/, 20(\d\d)$/, ' ’$1'),
     { html, icon, plural } = Kit,
     OPEN = {}
   const v = (r, f) => r.values[f] || '',
@@ -13,63 +16,67 @@
     const s = state(r),
       on = openedOn(r) || D.openings.find((o) => o.record === r.id)?.on,
       when = v(r, 'Expected window')
-    if (s === 'Opened')
-      return html`<span class="pill ${on && Kit.between(on, Kit.today()) <= 7 ? 'fresh' : 'open'}">${on ? `Opened ${Kit.day(on)}` : 'Open now'}</span>`
-    if (s === 'Closed') return html`<span class="pill">Closed${on ? `, opened ${Kit.day(on)}` : ''}</span>`
+    const say = (tone, words) => html`<span class="pill ${tone}" title="${words}">${words}</span>`
+    if (s === 'Opened') return say(on && Kit.between(on, Kit.today()) <= 7 ? 'fresh' : 'open', on ? `Opened ${Kit.day(on)}` : 'Open now')
+    const was = (title) => html`<span class="pill" title="${title}">${/\d{4}$/.test(Kit.day(on)) ? '' : 'Opened '}${short(on)}</span>` // over: the day in gray, and Closes says the rest
+    if (s === 'Closed') return on ? was(`Opened ${Kit.day(on)}, closed`) : say('', 'Closed')
     return ['Expected', 'Estimated'].includes(s)
-      ? html`<span class="pill soon">${on ? `Opens ${Kit.day(on)}` : when ? `${s}: ${when}` : 'Not open yet'}</span>`
-      : html`<span class="none">Not known</span>`
+      ? say('soon', on ? `Opens ${Kit.day(on)}` : when ? `${s}: ${when}` : 'Not open yet')
+      : on && on <= Kit.today()
+        ? was(`Opened ${Kit.day(on)}. When it closed is not known.`)
+        : html`<span class="none">Not known</span>`
   }
-  const none = html`<span class="none">–</span>`,
-    NEED = { Required: '', Optional: ' (optional)' }
-  const send = (r) =>
-    ['Cover letter', 'Transcript', 'Written questions']
-      .filter((f) => NEED[v(r, f)] !== undefined)
-      .map((f, i) => (i ? f.toLowerCase() : f) + NEED[v(r, f)])
-      .join(', ')
-  /* A column: its name, what it shows, and its width. */
+  const none = html`<span class="none">–</span>`
+  /* The role and the area are two facts about one program: an internship or a full-time job, in investment banking or elsewhere. */
+  const SHORT = {
+      Internship: 'Intern',
+      'Discovery program': 'Discovery',
+      'Investment banking': 'IB',
+      'Leveraged finance and private credit': 'Leveraged finance',
+      'Asset management and hedge funds': 'Asset management',
+      'Venture capital and growth equity': 'Venture capital',
+    },
+    said = (full, x = full) => full && html`<span class="fit" title="${full}">${SHORT[x] || x}</span>`,
+    role = (r) => Query.text(r, 'Kind', D.records),
+    track = (r) => v(r, 'Track') || (/^(global )?investment bank(ing)?$/i.test(v(r, 'Division')) ? 'Investment banking' : ''),
+    area = (r) => (track(r) ? said(track(r), track(r).split(':')[0]) : said(v(r, 'Division')))
+  /* "December 2028 to June 2029" as Dec ’28–Jun ’29. */
+  const years = (r) => {
+    const x = v(r, 'Graduating class') || v(r, 'Year of study')
+    return x && html`<span class="fit" title="${x}">${x.replace(/^class of /i, '').replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]+\b/g, '$1').replace(/ (to|through) /g, '–').replace(/^Between (.*) and /i, '$1–').replace(/\b(\w{3}) 20(\d\d)\b/g, '$1 ’$2').replace(' - ', '–')}</span>`
+  }
+  const within = (l, x) => (l.findIndex((y) => x && y.startsWith(x)) + 1 || 99),
+    rank = (r) => [
+      within(['US'], v(r, 'Region') || 'US'), // the American program speaks for its firm
+      within(['Internship', 'Discovery program', 'Full-time'], role(r)),
+      within(['Opened', 'Expected', 'Estimated', 'Not known', 'Closed'], state(r)),
+      within(R.schema.lists.Track, track(r)),
+    ]
+  /* A column: its name, what it shows, and its width as App.columns takes it. What it is, when it opens and
+     closes, where it is, and who may apply. They all fit the window at once. Everything else is on the program's own page. */
   const COLS = [
-    ['Opening', (r) => opening(r), 184],
+    ['Role', (r) => said(role(r)), [92, 78]],
+    ['Area', area, [144, 74]],
+    ['Opening', (r) => opening(r), [184, 146]],
     [
       'Closes',
       (r) =>
         v(r, 'Deadline')
-          ? html`<span class="when ${live(r) && daysLeft(r) <= 7 ? 'hot' : ''}">${Kit.day(v(r, 'Deadline'))}${live(r) && daysLeft(r) >= 0 ? html` <small>${Kit.away(v(r, 'Deadline'))}</small>` : ''}</span>`
+          ? html`<span class="when ${live(r) && daysLeft(r) <= 7 ? 'hot' : ''}" title="${Kit.written(v(r, 'Deadline'))}">${short(v(r, 'Deadline'))}${live(r) && daysLeft(r) >= 0 ? html` <small>${Kit.away(v(r, 'Deadline'))}</small>` : ''}</span>`
           : live(r) && App.mayClose(r)
             ? App.mayCloseNote(r)
             : live(r) && !App.unread(r) && r.postings?.length
               ? html`<small>Not stated</small>`
               : live(r) && App.unread(r)
                 ? html`<small>Not read yet</small>`
-                : '',
-      152,
+                : state(r) === 'Closed' && openedOn(r)
+                  ? html`<small>Closed</small>`
+                  : '',
+      [152, 98],
     ],
-    ['Location', (r) => App.several(v(r, 'Location')), 168],
-    [
-      'Opened last year',
-      (r) => {
-        const { day, from } = last(r)
-        return from ? html`<a href="#${from.id}" data-do="open" data-id="${from.id}">${Kit.day(day)}</a>` : Kit.day(day)
-      },
-      136,
-    ],
-    ['Latest stage', (r) => v(r, 'Latest stage'), 136],
-    ['Rolling', (r) => ({ Rolling: 'Rolling', 'Fixed window': 'Fixed window' })[v(r, 'Review type')], 112],
-    ['Test', (r) => v(r, 'Test provider') || (v(r, 'Online test') === 'Required' ? 'Yes' : ''), 112],
-    ['What to send', send, 184],
-    ['Visa', (r) => v(r, 'Visa sponsorship'), 112],
-    ['Class year', (r) => v(r, 'Graduating class') || v(r, 'Year of study'), 152],
-    ['Minimum GPA', (r) => v(r, 'Minimum GPA'), 112],
-    ['Who it is for', (r) => ({ 'Open to all': '' })[v(r, 'Eligibility focus')] ?? v(r, 'Eligibility focus'), 136],
-    ['Pay', (r) => v(r, 'Pay'), 152],
-    [
-      'Page last read',
-      (r, firm) => {
-        const s = boards(firm).sort((a, b) => ((a.read || '') < (b.read || '') ? 1 : -1))[0]
-        return s?.read ? html`<span class="${s.problem ? 'warn' : ''}">${Kit.ago(s.read)}</span>` : ''
-      },
-      120,
-    ],
+    ['Sponsors', (r) => v(r, 'Visa sponsorship') || (live(r) && r.postings?.some((p) => p.read) ? html`<small title="The posting says nothing about visas">Not stated</small>` : ''), [132, 110]],
+    ['Location', (r) => (v(r, 'Location') ? App.several(v(r, 'Location')) : ['', 'US'].includes(v(r, 'Region')) ? '' : v(r, 'Region')), [160, 102]],
+    ['Class year', years, [150, 118]],
   ]
   /* A column nobody has filled in yet stays out of the way. Which ones show depends on what is saved, never on the filters. */
   let filled = { of: null, cols: [] }
@@ -80,7 +87,7 @@
         of: D.records,
         cols: COLS.filter(
           ([name, draw]) =>
-            ['Opening', 'Closes', 'Location'].includes(name) || l.some((r) => String(draw(r, v(r, 'Firm')) || '')),
+            ['Role', 'Area', 'Opening', 'Closes', 'Sponsors', 'Location'].includes(name) || l.some((r) => String(draw(r) || '')),
         ),
       }
     }
@@ -102,29 +109,32 @@
   const last = (r) => R.lastOpened(r, D.records)
   App.tracker = (rows) => {
     const season = R.season(D.records, Kit.today()),
-      order = (a, b) => season(App.was(a), App.was(b))
+      order = (a, b) => season(App.was(a), App.was(b)),
+      ranks = new Map(rows.map((r) => [r, rank(App.was(r))])),
+      inFirm = (a, b) => ranks.get(a).reduce((n, x, i) => n || x - ranks.get(b)[i], 0) || order(a, b)
     const L = S.lists.program,
       on = L.where,
-      narrowed = L.q || L.stars || Object.keys(on).some((k) => on[k].length && !['Cycle', 'Firm type'].includes(k)),
+      narrowed = L.q || L.stars || Object.keys(on).some((k) => on[k].length && !['Cycle', 'Firm group', 'Firm type', 'Kind'].includes(k)),
       firms = D.records.filter(
-        (r) => r.type === 'firm' && (!on['Firm type']?.length || on['Firm type'].includes(v(r, 'Firm type'))),
+        (r) =>
+          r.type === 'firm' &&
+          (!on['Firm type']?.length || on['Firm type'].includes(v(r, 'Firm type'))) &&
+          (!on['Firm group']?.length || on['Firm group'].includes(R.groupOf(v(r, 'Firm type')))),
       ),
       by = new Map()
     for (const r of rows) by.has(v(r, 'Firm')) ? by.get(v(r, 'Firm')).push(r) : by.set(v(r, 'Firm'), [r])
     const cols = columns(),
-      W = App.columns([40, 184, 96, 384, ...cols.map((c) => c[2])]),
-      field = R.fieldOf('firm', 'Firm type'),
+      W = App.columns([40, [208, 136], 80, 0, ...cols.map((c) => c[2])]),
+      field = Query.column('firm', 'Firm group'),
       kinds = [...R.schema.lists[field.list], ''],
       span = cols.length + 4
     const cells = (r, firm) =>
       cols.map(([name, draw]) => {
         const x = r
-          ? fitted(draw(r, firm))
-          : name === 'Page last read'
-            ? draw(null, firm)
-            : name === 'Opening' && told(firm)
-              ? html`<span class="pill soon">Opens ${Kit.day(told(firm).on)}</span>`
-              : ''
+          ? fitted(draw(r))
+          : name === 'Opening' && told(firm)
+            ? html`<span class="pill soon">Opens ${Kit.day(told(firm).on)}</span>`
+            : ''
         return html`<td data-l="${name}" class="${String(x || '') ? (String(x.s ?? x).length < 24 || x.s ? 'term' : '') : 'blankcell'}">${String(x || '') ? x : none}</td>`
       })
     const program = (r) =>
@@ -145,8 +155,8 @@
       .map((k) => ({
         k,
         l: firms
-          .filter((f) => v(f, 'Firm type') === k)
-          .map((f) => ({ f, name: R.titleOf(f), l: (by.get(R.titleOf(f)) || []).sort(order) }))
+          .filter((f) => R.groupOf(v(f, 'Firm type')) === k)
+          .map((f) => ({ f, name: R.titleOf(f), l: (by.get(R.titleOf(f)) || []).sort(inFirm) }))
           .filter((x) => x.l.length || !narrowed)
           .map((x) => ({ ...x, at: place(x) }))
           .sort(
@@ -164,7 +174,7 @@
           ),
       }))
       .filter((g) => g.l.length)
-    return html`<div class="tablewrap" tabindex="0" role="region" aria-label="Tracker" style="--wide:${W.wide}px"><table class="grid tracker">${W.cols}<thead><tr><th class="tick"><span class="sr">Star</span></th><th scope="col"><span>Firm</span></th><th scope="col" class="num"><span>Programs</span></th><th scope="col" class="title"><span>Program</span></th>${cols.map(([n]) => html`<th scope="col"><span>${n}</span></th>`)}</tr></thead>${groups.map(
+    return html`<div class="tablewrap" tabindex="0" role="region" aria-label="Tracker"><table class="grid tracker">${W.cols}<thead><tr><th class="tick"><span class="sr">Star</span></th><th scope="col"><span>Firm</span></th><th scope="col" class="num"><span>Programs</span></th><th scope="col" class="title"><span>Program</span></th>${cols.map(([n]) => html`<th scope="col"><span><span class="lbl" title="${n}">${n}</span></span></th>`)}</tr></thead>${groups.map(
       ({ k, l }) => {
         const id = 'tracker|' + k,
           shut = App.isShut(id),

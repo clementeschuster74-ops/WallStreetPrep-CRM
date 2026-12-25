@@ -70,7 +70,7 @@ describe('text', { concurrency: CPUS }, () => {
       const p = await browser.newPage({ viewport: { width: w, height: h } }),
         bad = []
       await p.goto('file://' + path.join(__dirname, '../preview.html'))
-      await p.waitForSelector('.homecard .item')
+      await p.waitForSelector('.homecard a.item')
       await p.evaluate(`(${longest})(${JSON.stringify([PLACES, NAME, WHO, LINK])}); App.render()`)
       if (folded) await p.evaluate(() => App.acts.fold())
       const see = async (name) => {
@@ -96,6 +96,17 @@ describe('text', { concurrency: CPUS }, () => {
         await p.evaluate((l) => App.openList('program', { look: l }), l)
         await see(l)
       }
+      // Every menu of a list, with the longest names in the filters.
+      await p.evaluate(() => App.openList('program'))
+      for (const id of await p.locator('.list .popwrap > .btn:visible').evaluateAll((l) => l.map((e) => e.id))) {
+        await p.click('#' + id)
+        await see('the menu ' + id)
+        await p.keyboard.press('Escape')
+      }
+      await p.evaluate(() => App.go('ask'))
+      await p.click('.talkbar')
+      await see('past chats')
+      await p.keyboard.press('Escape')
       if (w > 1180) {
         await p.evaluate(() => App.openList('program'))
         await p.evaluate(() => App.openRecord('PRG-8000'))

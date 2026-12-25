@@ -416,6 +416,27 @@
     "scope": "ib"
   },
   {
+    "id": "rbc-capital-markets-early-talent-phenom",
+    "firm": "RBC Capital Markets",
+    "careers": "https://jobs.rbc.com/ca/en/students-graduates",
+    "provider": "phenom",
+    "audience": "all",
+    "host": "jobs.rbc.com",
+    "lang": "en_ca",
+    "country": "ca",
+    "page": "ca/en",
+    "facets": {
+      "country": [
+        "United States of America"
+      ]
+    },
+    "search": [
+      "2028 capital markets summer analyst"
+    ],
+    "scope": "ib",
+    "mirror": "rbc-capital-markets-early-talent"
+  },
+  {
     "id": "rbc-capital-markets-careers",
     "firm": "RBC Capital Markets",
     "careers": "https://jobs.rbc.com/ca/en/students-graduates",

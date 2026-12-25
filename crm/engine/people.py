@@ -12,10 +12,12 @@ Set in the server's environment (README.md, "Shared"):
 import base64
 import hashlib
 import hmac
+import itertools
 import json
 import os
 import re
 import secrets
+import string
 import sys
 import time
 from urllib.error import URLError
@@ -33,15 +35,25 @@ b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip('=')
 unb64 = lambda s: base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
 
 
+def called(p):
+    """A person's name: as the account says it, or read from the address until the first sign-in."""
+    return p.get('name') or ' '.join(w.capitalize() for w in re.split(r'[._-]+', p['email'].split('@')[0]) if w)
+
+
+def letters(kept, email):
+    """Two to four letters nobody else has or had. Changes are kept under these, and shown under the name."""
+    parts = [w for w in (re.sub(r'[^A-Z]', '', w) for w in re.split(r'[._-]+', email.upper().split('@')[0])) if w]
+    first = (parts[0][0] + parts[-1][0] if len(parts) > 1 else (''.join(parts) + 'XX')[:2])
+    taken = {p.get('by') for p in kept['people']} | set(kept.get('gone', {})) | {'AI', 'CAL', 'CRM', 'WEB', 'YOU', *KEPT_FROM_ASK}
+    return next(x for n in range(3) for more in itertools.product(string.ascii_uppercase, repeat=n) if (x := first + ''.join(more)) not in taken)
+
+
 def make_owner(kept, email, by=None):
     p = next((p for p in kept['people'] if p['email'] == email), None)
     if p:
         p['role'] = 'owner'
     else:
-        by, taken = by or (re.sub(r'[^A-Z]', '', email.upper()) + 'XX')[:2], {p['by'] for p in kept['people']}
-        while by in taken:
-            by += 'X'
-        kept['people'].append(dict(id=secrets.token_hex(6), email=email, by=by, role='owner', at=now()))
+        kept['people'].append(dict(id=secrets.token_hex(6), email=email, by=by if by and all(p['by'] != by for p in kept['people']) else letters(kept, email), role='owner', at=now()))
 
 
 class Door:
@@ -130,8 +142,9 @@ class Door:
             p = next((p for p in kept['people'] if p['email'] == email.strip().lower()), None) if email else None
             if not p or p.get('sub', said['sub']) != said['sub']:  # an address given to someone else is not the same person
                 raise Refused('That account is not on the list. Ask an owner of the CRM to add its address, or choose another account.')
-            if 'sub' not in p:
-                p['sub'] = said['sub']
+            name = ' '.join(str(said.get('name') or '').split())[:60] or p.get('name', '')
+            if 'sub' not in p or name != p.get('name', ''):
+                p.update(sub=said['sub'], name=name)
                 save(self.store.private, PEOPLE, kept)
         return self.seal('stay', id=p['id'], turn=p.get('turn', 0))
 
@@ -150,11 +163,16 @@ class Door:
             save(self.store.private, PEOPLE, kept)
 
     # ---- The People page
+    def names(self):
+        """{letters: name} of everyone who is or was on the list, for the page to say who made a change."""
+        kept = load(self.store.private, PEOPLE)
+        return kept.get('gone', {}) | {p['by']: called(p) for p in kept['people']}
+
     def list(self):
-        return [{k: p[k] for k in ('id', 'email', 'by', 'role')} | {'been': 'sub' in p} for p in load(self.store.private, PEOPLE)['people']]
+        return [{k: p[k] for k in ('id', 'email', 'by', 'role')} | {'name': called(p), 'been': 'sub' in p} for p in load(self.store.private, PEOPLE)['people']]
 
     def change(self, me, given):
-        """{email, by, role} adds, {id, by?, role?} changes, {id, gone: true} takes off."""
+        """{email, role, by?} adds, {id, by?, role?} changes, {id, gone: true} takes off."""
         with locked(self.store.private):
             kept = load(self.store.private, PEOPLE)
             p = next((p for p in kept['people'] if p['id'] == given.get('id')), None)
@@ -164,6 +182,7 @@ class Door:
                 raise Refused('Ask another owner to change your own access, so that someone always keeps the list.')
             if given.get('gone') is True and p:
                 kept['people'].remove(p)
+                kept.setdefault('gone', {})[p['by']] = called(p)  # what they saved keeps their name
             else:
                 if not p:
                     email = str(given.get('email') or '').strip().lower()
@@ -173,7 +192,7 @@ class Door:
                         raise Refused('That address is on the list already.')
                     p = dict(id=secrets.token_hex(6), email=email, at=now())
                     kept['people'].append(p)
-                by, role = str(given.get('by', p.get('by', ''))).strip().upper(), given.get('role', p.get('role', 'editor'))
+                by, role = str(given.get('by') or p.get('by') or letters(kept, p['email'])).strip().upper(), given.get('role', p.get('role', 'editor'))
                 if not re.fullmatch(r'[A-Z]{2,4}', by) or by in {'AI', *KEPT_FROM_ASK}:
                     raise Refused('Give them two to four letters to sign with.')
                 if any(x is not p and x.get('by') == by for x in kept['people']):

@@ -27,13 +27,14 @@
 {
   const { S, render } = App,
     { html, icon } = Kit
-  const TALLEST = { '/': 400, '@': 320 },
+  const TALLEST = { '+': 400, '/': 400, '@': 320 },
     AIR = 12
   let from = null, // where the menus get their lines and the words in the bar are kept: see App.composer.use
-    M = null, // the open menu: {id, kind, start, end, query, items, at, tall, put}
+    M = null, // the open menu: {id, kind, start, end, query, items, at, tall}. The plus opens '+', which has a search of its own
     shut = null // the one that was closed by hand: it stays closed while its words are finished
   const box = (id) => document.getElementById(id),
-    card = (id) => box(id)?.closest('.composer-card')
+    card = (id) => box(id)?.closest('.composer-card'),
+    finder = () => (M?.kind === '+' ? box(M.id + '-find') : null)
 
   /* ---- "/" and "@" ----
      "/" opens at the start of the bar. "@" opens at the start of a word, so an address or "a@b" does not, and what follows it
@@ -48,7 +49,7 @@
   }
   const lines = (id, kind, query) => {
     const l = from.items(id, kind, query)
-    if (kind === '@') return l
+    if (kind !== '/') return l
     const words = Rules.fold(query).split(' ').filter(Boolean)
     return l.filter((x) => words.every((w) => Rules.fold(x.name + ' ' + x.group).includes(w)))
   }
@@ -65,7 +66,7 @@
       if (!items.length && (hit.kind === '/' || /\s/.test(hit.query))) M = null
       else {
         const same = M?.id === e.id && M.kind === hit.kind
-        M = { ...hit, id: e.id, items, at: 0, tall: same ? M.tall : 0, put: same && M.put }
+        M = { ...hit, id: e.id, items, at: 0, tall: same ? M.tall : 0 }
         S.pop = ''
       }
     } else if (M) M.end = hit.end
@@ -73,35 +74,22 @@
   }
   function close(byHand) {
     if (!M) return
-    const { id, start, put, query } = M,
-      text = from.text(id)
-    /* An "@" that the button wrote goes again. */
-    if (put && !query && text[start] === '@') from.write(id, text.slice(0, start) + text.slice(start + 1))
-    else if (byHand && start >= 0) shut = id + start
+    const { id, start } = M,
+      back = document.activeElement === finder()
+    if (byHand && start >= 0) shut = id + start
     M = null
+    if (back) box(id).focus({ preventScroll: true })
     render()
   }
-  /* The buttons in the bar open the same two menus. */
-  function open(id, kind) {
-    const b = box(id)
-    if (M?.id === id && M.kind === kind) return close()
+  /* The plus opens everything there is to add or ask, with a search over it. */
+  function open(id) {
+    if (M?.id === id && M.kind === '+') return close()
     S.pop = ''
     shut = null
-    if (kind === '/') M = { id, kind, start: -1, end: -1, query: '', items: lines(id, kind, ''), at: 0, tall: 0 }
-    else {
-      const n = b.selectionStart,
-        text = b.value,
-        gap = n && !/\s/.test(text[n - 1]) ? ' @' : '@'
-      from.write(id, text.slice(0, n) + gap + text.slice(b.selectionEnd))
-      M = null
-      render()
-      b.focus({ preventScroll: true })
-      b.setSelectionRange(n + gap.length, n + gap.length)
-      track(b)
-      if (M) M.put = true
-    }
+    M = { id, kind: '+', start: -1, end: -1, query: '', items: lines(id, '+', ''), at: 0, tall: 0 }
     render()
-    b.focus({ preventScroll: true })
+    /* On a touch screen the keyboard waits until the search is touched. */
+    ;(matchMedia('(pointer: coarse)').matches ? box(id) : finder()).focus({ preventScroll: true })
   }
   function pick(n) {
     const { id, start, end, items } = M,
@@ -123,10 +111,13 @@
       e.setAttribute('aria-selected', i === n)
       if (i === n && scroll) e.scrollIntoView({ block: 'nearest' })
     }
-    box(M.id).setAttribute('aria-activedescendant', `${M.id}-line-${n}`)
+    ;(finder() || box(M.id)).setAttribute('aria-activedescendant', `${M.id}-line-${n}`)
   }
+  const points = () =>
+    html`aria-controls="${M.id}-lines" aria-activedescendant="${M.items.length ? `${M.id}-line-${M.at}` : ''}"`
+  const NAMES = { '+': 'Records, questions and actions', '/': 'Questions and actions', '@': 'Records' }
   const menu = () =>
-    html`<div class="composer-menu" id="${M.id}-lines" role="listbox" aria-label="${M.kind === '/' ? 'Questions and actions' : 'Records'}">${M.items.map((x, i) => html`${x.group !== M.items[i - 1]?.group ? html`<div class="composer-group" role="presentation" data-key="g-${x.group}">${x.group}</div>` : ''}<button type="button" role="option" tabindex="-1" id="${M.id}-line-${i}" data-do="composerpick" data-n="${i}" aria-selected="${i === M.at}">${x.face}<span class="composer-name" title="${x.name}">${x.name}</span>${x.note ? html`<small title="${x.note}">${x.note}</small>` : ''}</button>`)}${M.items.length ? '' : html`<p>Nothing by that name.</p>`}<div class="composer-more" role="presentation">${icon('down')}</div></div>`
+    html`<div class="composer-menu" data-key="menu-${M.kind}">${M.kind === '+' ? html`<label class="searchbox"><span class="sr">Search for a record, a question or something to add</span>${icon('search')}<input type="search" id="${M.id}-find" value="${M.query}" placeholder="Search for a record, a question or something to add" autocomplete="off" role="combobox" aria-expanded="true" aria-autocomplete="list" ${points()}></label>` : ''}<div class="composer-lines" id="${M.id}-lines" role="listbox" aria-label="${NAMES[M.kind]}">${M.items.map((x, i) => html`${x.group !== M.items[i - 1]?.group ? html`<div class="composer-group" role="presentation" data-key="g-${x.group}">${x.group}</div>` : ''}<button type="button" role="option" tabindex="-1" id="${M.id}-line-${i}" data-do="composerpick" data-n="${i}" aria-selected="${i === M.at}">${x.face}<span class="composer-name" title="${x.name}">${x.name}</span>${x.note ? html`<small title="${x.note}">${x.note}</small>` : ''}</button>`)}${M.items.length ? '' : html`<p>Nothing by that name.</p>`}<div class="composer-more" role="presentation">${icon('down')}</div></div></div>`
 
   /* ---- The bar ---- */
   const SEND =
@@ -136,21 +127,24 @@
   const bar = ({ id, form, hint, brief, tools, side, busy }) => {
     const text = from.text(id),
       on = M?.id === id
-    return html`<form class="composer" data-form="${form}" data-key="composer-${id}"><div class="composer-card"><textarea id="${id}" rows="1" data-in="${id}" placeholder=" " aria-label="${hint}" aria-autocomplete="list" ${on ? html`aria-controls="${id}-lines" aria-activedescendant="${M.items.length ? `${id}-line-${M.at}` : ''}"` : ''}>${text}</textarea><p class="composer-hint" aria-hidden="true"><span>${hint}</span><span>${brief}</span></p><div class="composer-row"><div class="composer-tools"><button type="button" class="composer-round" data-do="composermenu" data-kind="/" aria-label="Questions and actions" aria-haspopup="listbox" aria-expanded="${on && M.kind === '/'}">${icon('plus')}</button>${tools}</div><div class="composer-trailing">${side}${
+    return html`<form class="composer" data-form="${form}" data-key="composer-${id}"><div class="composer-card"><textarea id="${id}" rows="1" data-in="${id}" placeholder=" " aria-label="${hint}" aria-autocomplete="list" ${on && M.kind !== '+' ? points() : ''}>${text}</textarea><p class="composer-hint" aria-hidden="true"><span>${hint}</span><span>${brief}</span></p><div class="composer-row"><div class="composer-tools"><button type="button" class="composer-round" data-do="composermenu" data-tip="Add a record or pick a question" aria-label="Add a record or pick a question" aria-haspopup="listbox" aria-expanded="${on && M.kind === '+'}">${icon('plus')}</button>${tools}</div><div class="composer-trailing">${side}${
       busy
-        ? html`<button type="button" class="composer-round send" data-key="stop" data-do="askstop" aria-label="Stop">${art(html`<rect x="3" y="3" width="10" height="10" rx="3" />`)}</button>`
+        ? html`<button type="button" class="composer-round send stop" data-key="stop" data-do="askstop" data-tip="Stop, or press Esc twice" aria-label="Stop">${art(html`<rect x="3" y="3" width="10" height="10" rx="3" />`)}</button>`
         : html`<button class="composer-round send" data-key="send" aria-label="Send" aria-disabled="${!text.trim()}">${art(html`<path d="${SEND}" />`)}</button>`
     }</div></div>${on ? menu() : ''}</div></form>`
   }
 
   App.composer = {
-    /* {text(id), write(id, text), items(id, kind, query)}: an item is {group, name, note, face, run}. */
+    ring: () => html`<i class="ring" aria-hidden="true"><span><i></i><i></i></span></i>`,
+    shimmer: (words) => html`<span class="shimmer" data-key="say-${Kit.id(words)}">${words}<span data-text="${words}" aria-hidden="true"></span></span>`,
+    /* {text(id), write(id, text), items(id, kind, query)}: an item is {group, name, note, face, run}.
+       '+' finds its own lines; those of '/' are narrowed here. */
     use: (x) => (from = x),
     bar,
     track,
   }
   App.on({
-    composermenu: (e) => open(e.closest('form').querySelector('textarea').id, e.dataset.kind),
+    composermenu: (e) => open(e.closest('form').querySelector('textarea').id),
     composerpick: (e) => pick(+e.dataset.n),
   })
   App.after(() => {
@@ -160,15 +154,12 @@
       b.style.height = b.scrollHeight + 'px'
       b.onwheel = wheel
     }
-    const e = document.querySelector('.composer-menu')
+    const e = document.querySelector('.composer-lines')
     if (!e || !M) return
     /* It opens to the side with its room, and keeps the height it opened with, whatever is typed. */
     const c = card(M.id).getBoundingClientRect(),
       pane = e.closest('.talk, .chat').getBoundingClientRect(),
-      room =
-        (e.closest('.begin')
-          ? Math.min(e.closest('.begin').querySelector('.fine').getBoundingClientRect().top, innerHeight) - c.bottom
-          : c.top - pane.top) - AIR
+      room = c.top - pane.top - AIR - (e.parentElement.offsetHeight - e.offsetHeight)
     if (!M.tall || M.tall > room) M.tall = fit(e, Math.min(TALLEST[M.kind], room))
     e.style.height = M.tall + 'px'
     e.classList.toggle('long', e.scrollHeight > e.clientHeight)
@@ -199,13 +190,13 @@
   addEventListener(
     'keydown',
     (e) => {
-      if (!M || e.target.id !== M.id || e.isComposing) return
+      if (!M || (e.target.id !== M.id && e.target !== finder()) || e.isComposing) return
       const n = M.items.length,
         step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
       if (step && n) point((M.at + step + n) % n, true)
       else if (n && ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey))) pick(M.at)
       else if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) close(true)
-      else return
+      else if (e.key !== 'Enter' || e.target.id === M.id) return // with nothing found, Enter in the search asks nothing
       e.preventDefault()
       e.stopImmediatePropagation()
     },
@@ -214,7 +205,7 @@
   /* A press on the bar goes to its words, and its buttons leave the cursor where it is. */
   document.addEventListener('mousedown', (e) => {
     const c = e.target.closest?.('.composer-card')
-    if (!c || e.button || e.target.closest('textarea, .pop')) return
+    if (!c || e.button || e.target.closest('textarea, .pop, .composer-menu .searchbox')) return
     e.preventDefault()
     if (!e.target.closest('button, .composer-menu')) c.querySelector('textarea').focus({ preventScroll: true })
   })
@@ -230,7 +221,17 @@
     true,
   )
   document.addEventListener('focusout', (e) => {
-    if (M && e.target.id === M.id && e.relatedTarget && !card(M.id).contains(e.relatedTarget)) close(true)
+    if (M && (e.target.id === M.id || e.target === finder()) && e.relatedTarget && !card(M.id).contains(e.relatedTarget)) close(true)
+  })
+  /* Back to the words: the menu of the plus is done. */
+  document.addEventListener('focusin', (e) => {
+    if (M?.kind === '+' && e.target.id === M.id && !matchMedia('(pointer: coarse)').matches) close()
+  })
+  document.addEventListener('input', (e) => {
+    if (!M || e.target !== finder()) return
+    Object.assign(M, { query: e.target.value, items: lines(M.id, '+', e.target.value), at: 0 })
+    render()
+    document.querySelector('.composer-lines').scrollTop = 0
   })
   document.addEventListener('selectionchange', () => {
     const e = document.activeElement

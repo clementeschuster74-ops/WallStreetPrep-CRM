@@ -303,14 +303,13 @@
         : found.unread
           ? 'That page could not be read. Fill in what it says, or paste its text above.'
           : found.badSource || ''
-    const types = html`<div class="checks">${Object.entries(T).map(([k, x]) => html`<button class="line ${k === d.type ? 'on' : ''}" data-do="astype" data-type="${k}">${icon(App.iconOf(k))}${x.one[0].toUpperCase() + x.one.slice(1)}</button>`)}</div>`
+    const types = html`<div class="checks kindlist">${Object.entries(T).map(([k, x]) => html`<button class="line ${k === d.type ? 'on' : ''}" data-do="astype" data-type="${k}">${icon(App.iconOf(k))}${x.one[0].toUpperCase() + x.one.slice(1)}</button>`)}</div>`
     const n = r ? J.changes.length : 1
     return html`<section class="draft" data-key="draft"><header><h3>${r ? html`Change <a href="#${r.id}" data-do="open" data-id="${r.id}">${R.nameOf(r)}</a>` : html`New ${App.menu('astypes', html`<b>${t.one}</b>${icon('down')}`, types, { label: `New ${t.one}. Change what this is` })}`}</h3></header>
       ${why ? html`<p class="hint">${why}</p>` : ''}${twin(J)}
-      ${open.map((f) => (d.parent?.field === f.name ? html`<section class="nest" data-key="nest"><header><h4>New ${T[d.parent.type].one}, saved together with this</h4><button class="btn quiet" data-do="noparent" data-d="add">Pick a saved one</button></header>${T[d.parent.type].fields.filter((x) => x.first).map((x) => Form.field('add', d, x, J, { parent: true }))}</section>` : Form.field('add', d, f, J)))}
-      ${rest.length ? html`<div class="morefields"><span>More</span>${rest.map((f) => html`<button class="btn" data-do="openfield" data-f="${f.name}">${icon('plus')}${R.label(f)}</button>`)}</div>` : ''}
-      ${R.needsSource(d.type) ? Form.source('add', d, J) : ''}</section>
-      <footer class="savebar"><p>${r && !n ? 'Nothing changed yet.' : J.waits ? 'Someone checks it in Updates first.' : 'Saved at once. You can undo it.'}</p>${App.who('add-me')}<button class="btn main" data-do="saveadd" aria-disabled="${r ? !n : false}" ${S.busy ? html`aria-busy="true"` : ''}>${J.waits ? 'Send to Updates' : r ? `Save ${plural(n, 'change')}` : d.parent ? 'Save both' : `Save ${t.one}`}<kbd>${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} ↵</kbd></button></footer>`
+      <div class="fields">${open.map((f) => (d.parent?.field === f.name ? html`<section class="nest" data-key="nest"><header><h4>New ${T[d.parent.type].one}, saved together with this</h4><button class="btn quiet" data-do="noparent" data-d="add">Pick a saved one</button></header><div class="fields">${T[d.parent.type].fields.filter((x) => x.first).map((x) => Form.field('add', d, x, J, { parent: true }))}</div></section>` : Form.field('add', d, f, J)))}${R.needsSource(d.type) ? Form.source('add', d, J) : ''}</div>
+      ${rest.length ? html`<div class="morefields"><span>More</span>${rest.map((f) => html`<button class="btn" data-do="openfield" data-f="${f.name}">${icon('plus')}${R.label(f)}</button>`)}</div>` : ''}</section>
+      <footer class="savebar"><p>${r && !n ? 'Nothing changed yet.' : J.waits ? 'Someone checks it in Updates first.' : 'Saved at once. You can undo it.'}</p><button class="btn main" data-do="saveadd" aria-disabled="${r ? !n : false}" ${S.busy ? html`aria-busy="true"` : ''}>${J.waits ? 'Send to Updates' : r ? `Save ${plural(n, 'change')}` : d.parent ? 'Save both' : `Save ${t.one}`}<kbd>${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} ↵</kbd></button></footer>`
   }
   function saveOne() {
     const d = A.draft,
@@ -322,7 +321,6 @@
       return Form.focusProblem('add', J)
     }
     if (J.twin?.sure) return render()
-    if (!App.signed('add-me')) return render()
     const t = T[d.type],
       title = d.record ? R.nameOf(App.rec(d.record)) : J.out[t.title],
       keep = Object.fromEntries(
@@ -419,13 +417,12 @@
         ${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map((c) => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
         ${r.state === 'same' ? '' : html`<div class="cells">${m.map.filter((c) => c !== t.title || r.problems[c]).map((c) => cell(r, i, c))}</div>`}</li>`,
       )}</ol></section>
-      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${!go ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p>${App.who('add-me')}<button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, t.many)}</button></footer>`
+      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${!go ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p><button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, t.many)}</button></footer>`
   }
   function saveMany() {
     const m = A.rows,
       go = live().filter((r) => ['new', 'change'].includes(r.state))
     if (!go.length) return
-    if (!App.signed('add-me')) return render()
     const at = new Date().toISOString(),
       t = T[m.type]
     const items = go.flatMap((r) =>

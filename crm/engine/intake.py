@@ -266,20 +266,55 @@ def as_of(records, today):
     return [{**r, 'values': {**r['values'], 'Status': 'Closed'}} if past(r) else r for r in records]
 
 
+# The same club is written many ways: with or without its school, its initials, "Club" or "Society". What is left is its name.
+ALIKE = {'investments': 'investment', 'investing': 'investment', 'investors': 'investment', 'womens': 'women', 'woman': 'women', 'latinos': 'latino', 'latinx': 'latino', 'latine': 'latino', 'economic': 'economics', 'traders': 'trading', 'consultants': 'consulting', 'securities': 'security'}
+FILLER = set('the of at for in and a an on s club clubs society association assoc group organization org student students undergraduate undergraduates university college school chapter pod inc llc program'.split())
+KNOWN = {'association of latino professionals for america': 'alpfa', 'national association of black accountants': 'naba'}
+
+
+def years_in(text):
+    """"2025", "2025 to 2025" and "Class of 2025" are the same years. "Summer 2025" is not, and "2024 to 2026" has 2025 in it."""
+    said = {int(y) for y in re.findall(r'20\d\d', text or '')}
+    for a, b in re.findall(r'(20\d\d)\s*(?:-|–|to|through|until)\s*(?=(20\d\d))', text or '', re.I):
+        said |= set(range(int(a), int(b)))
+    when = re.findall(r'summer|spring|fall|autumn|winter|full time', fold(text))
+    return ' '.join([*sorted(set(when)), *map(str, sorted(said))]) if said else fold(text)
+
+
+def club_key(values):
+    """The words that tell a club from the others at its school. The page does the same: clubKey in rules.js."""
+    name, school = fold(values.get('Club')), fold(values.get('School')).split()
+    for long, short in KNOWN.items():
+        name = name.replace(long, short)
+    words = name.split()
+    first = ''.join(w[0] for w in words)
+    bare = ''.join(w[0] for w in words if w not in ('of', 'the', 'and', 'at', 'for', 'in', 'a'))
+    drop = FILLER | set(school) | {''.join(w[0] for w in school)}
+    left = [ALIKE.get(w, w) for w in words if w not in drop and not (len(w) > 2 and (w in first or w in bare))]
+    return ' '.join(sorted(set(left)))
+
+
 class Saved:
     """Finds the saved record that a new one would repeat, without going through them all."""
-    def __init__(self, records):
-        self.at, self.place = {}, {}
+    def __init__(self, records, near=False):
+        """near: also a club whose name is only written another way. Asked before something is saved, never to join what is saved."""
+        self.at, self.place, self.near = {}, {}, near
         for r in records:
             self.put(r)
 
-    @staticmethod
-    def keys(type_, values):
+    def keys(self, type_, values):
         """What two records of a kind share when they are one: first the link, then the name or the website."""
         t = TYPES[type_]
         link = link_key(values.get(t['link'])) if type_ == 'program' and values.get(t['link']) else ''
         site = values.get('Website domain') if type_ in ('firm', 'school') else ''
-        return [(type_, 'link', link)] if link else [], [(type_, 'same', *(fold(values.get(n)) for n in t['same'])), *([(type_, 'site', site)] if site else [])]
+        club = club_key(values) if self.near and type_ == 'club' else ''
+        return [(type_, 'link', link)] if link else [], [(type_, 'same', *(years_in(values.get(n)) if n == 'Years' else fold(values.get(n)) for n in t['same'])), *([(type_, 'site', site)] if site else []), *([(type_, 'club', fold(values.get('School')), club)] if club else [])]
+
+    @staticmethod
+    def apart(k, one, two):
+        """Two clubs with nearly one name, each with a page of its own, are two clubs until a person says otherwise."""
+        a, b = one.get('Website'), two.get('Website')
+        return k[1] == 'club' and bool(a and b) and link_key(a) != link_key(b)
 
     def put(self, r):
         """A new record, or one whose values changed."""
@@ -293,15 +328,15 @@ class Saved:
 
     def find(self, type_, values):
         for n, keys in enumerate(self.keys(type_, values)):
-            found = [r for k in keys for r in self.at.get(k, ()) if id(r) in self.place and k in self.keys(type_, r['values'])[n]]
+            found = [r for k in keys for r in self.at.get(k, ()) if id(r) in self.place and k in self.keys(type_, r['values'])[n] and not self.apart(k, values, r['values'])]
             if found:
                 return min(found, key=lambda r: self.place[id(r)])
         return None
 
 
-def twin(type_, values, records):
-    """The saved record that a new one would repeat, or None."""
-    return Saved(r for r in records if r['type'] == type_).find(type_, values)
+def twin(type_, values, records, near=False):
+    """The saved record that a new one would repeat, or None. near: also a club whose name is only written another way."""
+    return Saved((r for r in records if r['type'] == type_), near).find(type_, values)
 
 
 # ---- A pasted message
@@ -357,6 +392,8 @@ def key_of(x):
 
 
 def initials(by):
+    if by == 'you':  # on one's own computer nobody signs in
+        return by
     out = re.sub(r'[^A-Z]', '', str(by).upper())
     if not 1 <= len(out) <= 4:
         raise Refused('Sign with your initials, up to four letters.')

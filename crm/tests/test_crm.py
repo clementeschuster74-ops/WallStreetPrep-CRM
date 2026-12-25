@@ -325,19 +325,20 @@ class Watching(Base):
         x = self.store.view()['activity'][0]
         self.assertEqual((x['field'], x['old'], x['value'], x['by']), ('Deadline', '2027-01-10', '2027-01-20', 'watcher'))
 
-    def test_a_deadline_without_a_year_waits_and_a_form_is_not_open(self):
+    def test_a_deadline_without_a_year_saves_as_the_first_it_can_mean_and_a_form_is_not_open(self):
         page, words = self.page, 'Apply by January 23rd to be considered.'
         self.run_(T.format(1, 0), a=[row(1), row(2, 'Interested in our 2028 Summer Analyst Program?')])
         self.run_(T.format(2, 0), a=[row(1, **{**page, 'maybe': ['2027-01-23', words]}), row(2, 'Interested in our 2028 Summer Analyst Program?', **{**page, 'form': 'This is not a formal application.'})])
         v = self.store.view()
-        self.assertEqual([(q['column'], q['new'], q['quote'], q['record']) for q in v['queue']], [('Deadline', '2027-01-23', words, 'PRG-0001')])
+        self.assertEqual((v['queue'], [(x['value'], x['quote'], 'first day' in x['why']) for x in v['activity'] if x['field'] == 'Deadline']), ([], [('2027-01-23', words, True)]))
         self.assertEqual([(x['value'], x['quote']) for x in v['activity'] if x['field'] == 'Status'], [('Expected', 'This is not a formal application.')])
-        self.store.decide(v['queue'][0]['id'], 'approved')
         self.run_(T.format(3, 0), a=[row(1), row(2, 'Interested in our 2028 Summer Analyst Program?', **page)])
         v = self.store.view()
         self.assertEqual((v['queue'], [p['values']['Status'] for p in self.programs()], v['drops'][0]['what']), ([], ['Opened', 'Opened'], 'opened'))
-        self.run_(T.format(4, 0), a=[row(1, due='2027-01-20', **page), row(2, 'Interested in our 2028 Summer Analyst Program?')])  # the posting now gives the year: another day than the person's is asked about
-        self.assertEqual([(q['old'], q['new']) for q in self.store.view()['queue']], [('2027-01-23', '2027-01-20')])
+        self.run_(T.format(4, 0), a=[row(1, due='2027-01-20', **page), row(2, 'Interested in our 2028 Summer Analyst Program?')])  # the posting now gives the year
+        self.assertEqual((self.deadline(), self.store.view()['queue']), ('2027-01-20', []))
+        self.run_(T.format(24, 0), a=[row(1, **{**page, 'maybe': ['2028-01-20', words]})])  # over, and read as next year's: no deadline, and still open
+        self.assertEqual((self.deadline(), self.programs()[0]['values']['Status']), ('', 'Opened'))
 
     page = dict(page=True, words='', ends=False, maybe=[], form='')
 
@@ -387,9 +388,9 @@ class Watching(Base):
         self.run_(T.format(3, 0), a=[row(1, '2029 Investment Banking Summer Analyst, New York', cycle='Summer 2029')])
         self.assertEqual([p['values']['Program name'] for p in self.programs()][1:], ['2029 Investment Banking Summer Analyst, New York'])
 
-    def test_a_near_miss_waits_for_a_person(self):
+    def test_a_near_miss_lies_aside(self):
         self.run_(T.format(1, 0), a=[row(1, '2028 M&A Seasonal Analyst Team', near=True)])
-        self.assertEqual((self.programs(), len(self.store.view()['queue'])), ([], 1))
+        self.assertEqual((self.programs(), self.store.view()['queue'], len(self.store.view()['aside'])), ([], [], 1))
 
     def test_a_page_that_will_not_open_is_asked_again_and_ends_the_asking(self):
         asked, answers = [], [boards.Blocked('no'), {'text': 'The application deadline is January 9, 2027.'}]
@@ -420,7 +421,7 @@ class Watching(Base):
         self.run_(T.format(2, 1), a=[told(1, 'Yes'), told(2, 'No')])  # two offices disagree: neither is saved
         self.assertNotIn('Visa sponsorship', self.programs()[0]['values'])
 
-    def test_a_person_wins_over_what_a_posting_says_and_is_asked(self):
+    def test_what_a_posting_says_later_is_shown_over_a_person_s_older_answer(self):
         told = lambda visa: row(facts={'Visa sponsorship': (visa, f'We say {visa}.')} if visa else {}, page=True, words='', ends=False, maybe=[], form='')
         self.run_(T.format(1, 0), a=[told('')])
         self.at = T.format(1, 1)
@@ -428,26 +429,27 @@ class Watching(Base):
         self.assertEqual(self.programs()[0]['values']['Visa sponsorship'], 'Yes')
         self.run_(T.format(1, 2), a=[told('No')])
         v = self.store.view()
-        self.assertEqual((self.programs()[0]['values']['Visa sponsorship'], [(q['column'], q['old'], q['new'], q['quote']) for q in v['queue']]), ('Yes', [('Visa sponsorship', 'Yes', 'No', 'We say No.')]))
+        self.assertEqual((self.programs()[0]['values']['Visa sponsorship'], [(q['column'], q['old'], q['new'], q['quote']) for q in v['queue']]), ('No', []))
+        self.assertEqual(self.programs()[0]['from']['Visa sponsorship']['quote'], 'We say No.')
 
-    def test_no_country_means_a_person_decides_and_abroad_is_left_out(self):
+    def test_no_country_lies_aside_and_abroad_is_left_out(self):
         self.run_(T.format(1, 0), a=[row(1, region='', place=''), row(2, 'London 2028 Summer Analyst', region='abroad')])
         v = self.store.view()
-        self.assertEqual((len(self.programs()), len(v['queue'])), (0, 1))
+        self.assertEqual((len(self.programs()), len(v['queue']), len(v['aside'])), (0, 0, 1))
 
     def test_leads_wait_and_a_board_that_answers_later_settles_them(self):
         self.run_(T.format(1, 0), a='showed a bot check')
         lead = dict(firm='Pell River', title='2028 Investment Banking Summer Analyst', place='New York, NY', link='https://pell.example/jobs/1001', deadline='2027-01-15', quote='End date')
         said = watch.leads([lead, dict(lead, title='2028 Summer Analyst - Toronto', place='', link='https://pell.example/jobs/5'), dict(lead, firm='Nobody')], self.data, T.format(1, 1))
-        self.assertEqual([w for _, w in said], ['waiting for review', 'not in the US or UK', 'its firm is not on the list'])
-        self.assertEqual((len(self.programs()), len(self.store.view()['queue'])), (0, 1))
+        self.assertEqual([w for _, w in said], ['left aside', 'not in the US or UK', 'its firm is not on the list'])
+        self.assertEqual((len(self.programs()), len(self.store.view()['aside'])), (0, 1))
         self.run_(T.format(1, 6), a=[row(1)])
-        self.assertEqual((len(self.programs()), len(self.store.view()['queue'])), (1, 0))
+        self.assertEqual((len(self.programs()), len(self.store.view()['aside'])), (1, 0))
 
     def test_an_approved_lead_and_the_board_make_one_program(self):
         self.run_(T.format(1, 0), a='showed a bot check')
         watch.leads([dict(firm='Pell River', title='2028 Investment Banking Summer Analyst', place='New York, NY', link='https://pell.example/jobs/1001', deadline='2027-01-15')], self.data, T.format(1, 1))
-        self.store.decide(self.store.view()['queue'][0]['id'], 'approved')
+        self.store.decide(self.store.view()['aside'][0]['id'], 'approved')
         self.assertEqual(len(self.programs()), 1)
         self.run_(T.format(1, 6), a=[row(1)])
         p, = self.programs()
@@ -470,6 +472,24 @@ class Rules(unittest.TestCase):
         self.assertIsNone(boards.program('2028 Quantitative Research Summer Intern'))
         self.assertEqual(boards.program('2028 Research Summer Intern', bank=False)[0], 'Summer 2028')
 
+    def test_one_wording_for_the_same_years(self):
+        self.assertEqual({intake.years_in(x) for x in ('2025', '2025 to 2025', 'Class of 2025')}, {'2025'})
+        self.assertEqual(intake.years_in('2024-2026'), intake.years_in('2024 to 2026'))
+        self.assertEqual(intake.years_in(''), intake.years_in(None))
+        self.assertEqual(len({intake.years_in(x) for x in ('2025', 'Summer 2025', 'Full-time 2025', '2024 to 2026', '2024, 2026')}), 5)
+        self.assertEqual(intake.years_in('2024 to 2025'), intake.years_in('2024, 2025'))
+
+    def test_a_season_that_is_over_is_no_new_program(self):
+        self.assertIn('Summer 2026', intake.SCHEMA['lists']['Cycle'])  # for old records
+        self.assertEqual([boards.program(f'{y} Investment Banking Summer Analyst') for y in (2026, 2027)], [None, ('Summer 2027', 'Summer analyst')])
+
+    def test_only_a_page_for_students_settles_an_unclear_title(self):
+        for text, want in {'Expected graduation between December 2026 and June 2027.': True, 'You are pursuing a bachelor’s degree and graduate in May 2027.': True, 'Currently enrolled at a university, class of 2027.': True,
+                           'Expected graduation in 2027. 0-2 years of experience.': True, 'Over 50 years of experience. Graduating in 2027.': True,
+                           'Minimum two years of investment banking experience. A graduate degree is a plus. Founded in 2005, Pell River advises companies.': False,
+                           'Bachelor’s degree required, graduated in 2024 or earlier.': False, 'Expected graduation in 2024.': False, 'Graduating by 2027, with 2-3 years of relevant experience.': False}.items():
+            self.assertEqual(watch.for_students(text, 'Full-time 2027'), want, text)
+
     def test_places(self):
         for place, title, want in [('New York, NY', '', 'US'), ('Toronto, ON', '', 'abroad'), ('', '2028 Summer Analyst Program – Toronto', 'abroad'), ('London, UK; New York, NY', '', 'US'), ('London, United Kingdom', '', 'UK'),
                                    ('Frankfurt, DE', '', 'abroad'), ('2 Locations', '2028 Summer Analyst', ''), ('Dublin, CA', '', 'US')]:
@@ -487,6 +507,10 @@ class Rules(unittest.TestCase):
             day, words, sure = boards.deadline(text, '2026-12-23')
             self.assertEqual((day, sure), want, text)
             self.assertTrue(not day or words.replace(' ', '') in text.replace('\n', '').replace(' ', ''))
+        prior = 'Application Deadline:\n%s\nNote: Applications will be accepted until 11:59 PM on the day prior to the application deadline date above'
+        self.assertEqual([boards.deadline(prior % d, '2026-12-23')[::2] for d in ('2027-01-01', '2026-12-24', '2026-12-23')], [('2026-12-31', True), ('2026-12-23', True), ('', False)])
+        self.assertIn('day prior', boards.deadline(prior % '2027-01-01', '2026-12-23')[1])
+        self.assertEqual(boards.passed(prior % '2026-12-23', '2026-12-23')[0], '2026-12-22')
         self.assertEqual([boards.last_day(x) for x in ('2027-01-15T05:00:00+00:00', '2027-01-01T06:00:00+00:00', '2027-01-16T04:59:00+00:00', '2027-01-15T23:59:00+00:00', None)], ['2027-01-14', '2026-12-31', '2027-01-15', '2027-01-15', ''])
         self.assertEqual(boards.not_yet('2028 Internship', 'Hello. Submitting your information is not a formal application, so wait. Bye.'), 'Submitting your information is not a formal application, so wait.')
         self.assertEqual(boards.told('<script type="application/ld+json">{"@type": "JobPosting", "validThrough": "2027-05-26", "description": "&lt;p&gt;Apply&lt;/p&gt;now"}</script>'), 'Apply\nnow')
@@ -767,40 +791,32 @@ class People(Base):
         old = self.programs()[0]['values'].get('Deadline', '')
         return dict(id=f'c{value}', kind='change', type='program', record='PRG-0001', label='x', field='Deadline', old=old, value=value, source='https://pell.example/dates', by='AB', at=self.at)
 
-    def test_a_persons_answer_wins_and_a_later_clash_is_asked(self):
+    def test_a_persons_answer_stays_until_the_firms_page_changes(self):
         self.store.add([self.change('2027-01-30')], approve=True)
         self.assertEqual(self.programs()[0]['values']['Deadline'], '2027-01-30')
         self.run_(T.format(3, 0), a=[row(1, due='2027-02-05')])
-        self.assertEqual(self.programs()[0]['values']['Deadline'], '2027-01-30')
-        q, = self.store.view()['queue']
-        self.assertEqual((q['old'], q['new']), ('2027-01-30', '2027-02-05'))
         self.at = T.format(3, 1)
-        self.store.decide(q['id'], 'approved')
         self.assertEqual((self.programs()[0]['values']['Deadline'], self.store.view()['queue']), ('2027-02-05', []))
 
-    def test_what_a_person_added_first_wins_and_the_board_is_asked_about(self):
+    def test_what_a_person_added_first_follows_the_board_once_it_has_it(self):
         new = self.item('program', {'Firm': 'Pell River', 'Program name': '2028 Restructuring Summer Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened', 'Deadline': '2027-01-31'}, source='https://pell.example/dates')
         self.store.add([new], approve=True)
         find = lambda: next(p for p in self.programs() if 'Restructuring' in p['values']['Program name'])['values']
         self.run_(T.format(3, 0), a=[row(1), row(2, '2028 Restructuring Summer Analyst', due='2027-01-10')])
-        self.assertEqual((find()['Deadline'], [(q['old'], q['new']) for q in self.store.view()['queue']]), ('2027-01-31', [('2027-01-31', '2027-01-10')]))
+        self.assertEqual((find()['Deadline'], self.store.view()['queue']), ('2027-01-10', []))
         self.run_(T.format(4, 0), a=[row(1), row(2, '2028 Restructuring Summer Analyst', due='2027-01-12')])
-        q, = self.store.view()['queue']
-        self.assertEqual(q['new'], '2027-01-12')
-        self.at = T.format(4, 1)
-        self.store.decide(q['id'], 'rejected')
-        self.assertEqual((find()['Deadline'], self.store.view()['queue']), ('2027-01-31', []))
+        self.assertEqual(find()['Deadline'], '2027-01-12')
         for hour in (3, 6):
             self.run_(T.format(5, hour), a=[row(1)])
         self.assertEqual(find()['Status'], 'Closed')  # that part follows the board
 
-    def test_undoing_an_approved_find_asks_again(self):
+    def test_undoing_an_approved_find_puts_it_aside_again(self):
         watch.leads([dict(firm='Pell River', title='2028 Restructuring Summer Analyst', place='New York, NY', link='https://pell.example/jobs/7')], self.data, self.at)
-        q, = self.store.view()['queue']
+        q, = self.store.view()['aside']
         record = self.store.decide(q['id'], 'approved')[0]['record']
-        self.assertEqual(self.store.view()['queue'], [])
+        self.assertEqual(self.store.view()['aside'], [])
         self.store.undo(self.store.view()['activity'][0]['id'])
-        self.assertEqual([x['id'] for x in self.store.view()['queue']], [q['id']])
+        self.assertEqual([x['id'] for x in self.store.view()['aside']], [q['id']])
         self.assertNotIn(record, [r['id'] for r in self.programs()])
         self.store.decide(q['id'], 'approved')
 
@@ -903,6 +919,179 @@ class People(Base):
         added = next(x for x in self.store.view()['activity'] if x['field'] == '' and not x['undone'])
         self.store.undo(added['id'])
         self.assertEqual(self.programs(), [])
+
+    def test_two_records_of_one_club_become_one_and_one_undo_brings_both_back(self):
+        self.store.add([self.item('school', {'School': n, 'Website domain': f'{n.split()[0].lower()}.example', 'Country': 'United States'}) for n in ('Hollis University', 'Carrow College')], approve=True)
+        club = lambda name, **k: self.item('club', {'School': 'Hollis University', 'Club': name, **k}, source='https://hollis.example/' + name.split()[0].lower())
+        self.store.add([club('Morrow Investment Club', Website='https://morrow.example'), club('Morrow Investments (formerly Fern Fund)', Type='Investing/Fund', **{'Year founded': '2019'}), self.item('hiring', {'What it shows': 'Members placed', 'School': 'Hollis University', 'Firm': 'Pell River'})], approve=True)
+        rec = lambda kind: {r['id']: r['values'] for r in self.store.view()['records'] if r['type'] == kind}
+        keep, drop = rec('club')
+        h, = rec('hiring')
+        self.store.add([dict(id='h1', kind='change', type='hiring', record=h, label='x', field='Club', old='', value='Morrow Investments (formerly Fern Fund)', source='', by='AB', at=self.at)], approve=True)
+        before = self.store.view()['records']
+        self.at = T.format(2, 1)
+        self.store.merge(keep, drop, also={'Notes': 'Formerly Fern Fund.'})
+        self.assertEqual(rec('club'), {keep: {'School': 'Hollis University', 'Club': 'Morrow Investment Club', 'Website': 'https://morrow.example', 'Type': 'Investing/Fund', 'Year founded': '2019', 'Notes': 'Formerly Fern Fund.'}})
+        self.assertEqual(rec('hiring')[h]['Club'], 'Morrow Investment Club')
+        x = next(a for a in self.store.view()['activity'] if a.get('into'))
+        self.assertEqual((x['record'], x['was'], x['old']), (keep, drop, 'Morrow Investments (formerly Fern Fund)'))
+        self.assertRaises(Refused, self.store.merge, keep, keep)
+        self.assertRaises(Refused, self.store.merge, keep, h)
+        self.at = T.format(2, 2)
+        self.store.add([dict(id='c9', kind='change', type='club', record=keep, label='x', field='Status', old='', value='Active', source='', by='AB', at=self.at)], approve=True)
+        self.store.undo(x['id'])  # something newer was saved, and both are back all the same
+        self.assertEqual(set(rec('club')), {keep, drop})
+        self.assertNotIn('Year founded', rec('club')[keep])
+        self.assertEqual(rec('club')[drop], next(r['values'] for r in before if r['id'] == drop))
+        self.assertEqual(rec('hiring')[h]['Club'], 'Morrow Investments (formerly Fern Fund)')  # and what named it names it again
+
+    def two_programs(self):
+        """PRG-0001 and PRG-0002, each with what its posting says. The second one's deadline moved once."""
+        said = lambda n, title, due, pay: row(n, title, due=due, page=True, words='', ends=False, maybe=[], form='', facts={'Pay': (pay, f'The base salary is {pay}.')})
+        for at, due in ((T.format(1, 1), '2027-04-30'), (T.format(1, 2), '2027-03-15')):
+            self.run_(at, a=[said(1, '2028 Investment Banking Summer Analyst', '2027-02-01', '$110,000 a year'), said(2, '2028 Banking Summer Analyst', due, '$85,000 a year')])
+        self.at = T.format(2, 0)
+        return ['PRG-0001', 'PRG-0002']
+
+    def set(self, record, field, old, value, type_='program', **k):
+        return self.store.add([dict(dict(id=f'{record}{field}{value}'.replace(' ', '').replace('$', '').replace(',', '').replace('/', '')[:40], kind='change', type=type_, record=record, label='x', field=field, old=old, value=value, source='', by='AB', at=self.at), **k)], approve=True)[0]
+
+    def test_a_joined_program_keeps_its_own_values_and_their_source(self):
+        keep, drop = self.two_programs()
+        self.store.add([self.item('question', {'Question': 'Why this program?', 'Firm': 'Pell River', 'Program': drop})], approve=True)
+        self.assertEqual(self.set(keep, 'Location', 'New York, NY', 'Boston, MA')['result'], 'saved')
+        self.at = T.format(2, 1)
+        self.assertEqual(self.set(drop, 'Location', 'New York, NY', 'Chicago, IL')['result'], 'saved')
+        self.at = T.format(2, 2)
+        self.store.merge(keep, drop)
+        page = self.store.view()
+        r, = (r for r in page['records'] if r['type'] == 'program')
+        self.assertEqual((r['id'], r['values']['Pay'], r['from']['Pay']['quote']), (keep, '$110,000 a year', 'The base salary is $110,000 a year.'))
+        self.assertEqual([x['values']['Program'] for x in page['records'] if x['type'] == 'question'], [keep])  # it is named by its number
+        moved = next(x for x in page['activity'] if x.get('was') == drop and x['field'] == 'Deadline')
+        self.assertRaises(Refused, self.store.undo, moved['id'])  # that was the other one's
+        self.assertEqual(self.programs()[0]['values']['Deadline'], '2027-02-01')
+        self.store.undo(next(x['id'] for x in page['activity'] if x['value'] == 'Boston, MA'))  # the other one's newer edit is not in the way
+        self.assertEqual(self.programs()[0]['values']['Location'], 'New York, NY')
+        self.store.undo(next(x['id'] for x in page['activity'] if x.get('into')))
+        self.assertEqual([x['values']['Program'] for x in self.store.view()['records'] if x['type'] == 'question'], [drop])
+
+    def test_taking_back_the_boards_answer_brings_the_persons_again(self):
+        said = lambda day, pay: row(1, due=day, page=True, words='', ends=False, maybe=[], form='', facts={'Pay': (pay, f'It pays {pay}.')} if pay else {})
+        self.run_(T.format(1, 1), a=[said('2027-01-20', '')])
+        self.at = T.format(2, 0)
+        self.set('PRG-0001', 'Deadline', '2027-01-20', '2027-02-10')
+        self.set('PRG-0001', 'Pay', '', '$90,000 a year')
+        self.run_(T.format(3, 0), a=[said('2027-01-25', '$95,000 a year')])
+        now = lambda: [self.programs()[0]['values'][f] for f in ('Deadline', 'Pay')]
+        self.assertEqual(now(), ['2027-01-25', '$95,000 a year'])
+        for field in ('Deadline', 'Pay'):  # the second comes from the posting's own words, and has a line to press as well
+            self.store.undo(next(x['id'] for x in self.store.view()['activity'] if x['field'] == field and x['by'] == 'watcher' and not x['undone']))
+        self.assertEqual(now(), ['2027-02-10', '$90,000 a year'])
+        self.run_(T.format(4, 0), a=[said('2027-01-28', '$95,000 a year')])  # the page changed anew
+        self.assertEqual(now(), ['2027-01-28', '$90,000 a year'])
+
+    def test_a_day_that_is_only_a_guess_never_replaces_a_persons(self):
+        said = row(1, page=True, words='', ends=False, form='', facts={}, maybe=['2027-01-20', 'Apply by January 20 or February 20.'])
+        self.set('PRG-0001', 'Deadline', '', '2027-02-20')
+        self.run_(T.format(3, 0), a=[said])
+        self.assertEqual(self.programs()[0]['values']['Deadline'], '2027-02-20')
+        self.store.undo(next(x['id'] for x in self.store.view()['activity'] if x['field'] == 'Deadline' and x['by'] == 'watcher'))
+        self.assertEqual(self.programs()[0]['values']['Deadline'], '2027-02-20')
+        self.store.undo(next(x['id'] for x in self.store.view()['activity'] if x['value'] == '2027-02-20'))
+        own = load(self.private, 'own.json')
+        own['decided'] = {store.digest('deadline', 'PRG-0001', '2027-01-20'): 'rejected'}  # a no from when such a day waited for a person
+        save(self.private, 'own.json', own)
+        self.assertNotIn('Deadline', self.programs()[0]['values'])
+
+    def test_a_guessed_day_says_that_it_is_one(self):
+        workday = dict(A, id='w', provider='workday')
+        posting = dict(role='2028 Markets Summer Analyst', url='https://pell.example/w/1', location='New York, NY', posted='', deadline='')
+        def look(at, text):
+            self.at = at
+            with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: {'text': text, 'due': ''}):
+                watch.run([workday], watch.read, self.data, at, 0, sites=object())
+            return next((x['value'], x['why'], x['quote']) for x in self.store.view()['activity'] if x['field'] == 'Deadline')
+        self.assertEqual(look(T.format(3, 0), 'Apply by January 20.'), ('2027-01-20', store.GUESS, 'Apply by January 20.'))  # of a program that is new
+        self.assertEqual(look(T.format(4, 0), 'Apply by January 25.'), ('2027-01-25', store.GUESS, 'Apply by January 25.'))  # and not the day the board takes it down
+
+    def test_a_club_that_waits_because_of_its_name_can_be_approved(self):
+        self.store.add([self.item('school', {'School': 'Hollis University', 'Website domain': 'hollis.example', 'Country': 'United States'})], approve=True)
+        club = lambda name, by: self.store.add([self.item('club', {'School': 'Hollis University', 'Club': name}, by=by)], approve=True)[0]['result']
+        self.assertEqual([club('Hollis Investment Group', 'AB'), club('Hollis Investment Club', 'AI')], ['saved', 'waiting'])
+        q, = self.store.view()['queue']
+        self.assertEqual(self.store.decide(q['id'], 'approved')[0]['result'], 'saved')
+
+    def test_the_public_copy_after_two_records_became_one(self):
+        out = lambda: sorted((json.loads(l.rstrip(',')) for l in (self.data / 'workbooks.json').read_text().splitlines() if l.startswith('  {"type"')), key=str)
+        self.store.add([self.item('school', {'School': 'Hollis University', 'Website domain': 'hollis.example', 'Country': 'United States'}, by='XLSX')], approve=True)
+        club = lambda name, by, **k: self.store.add([self.item('club', {'School': 'Hollis University', 'Club': name, **k}, by=by)], approve=True)[0]['record']
+        theirs = club('Hollis Finance Society', 'AB', Type='IB', Notes='Only for us.', **{'Takes new members': 'Fall'})
+        book = club('Hollis Fund', 'XLSX', Type='Investing/Fund', Notes='From the workbook.')
+        hired = self.store.add([self.item('hiring', {'What it shows': 'Members placed', 'School': 'Hollis University', 'Firm': 'Pell River', 'Club': 'Hollis Fund'}, by='XLSX')], approve=True)[0]
+        self.assertEqual(hired['result'], 'saved')
+        workbooks.export(self.store, self.data)
+        before = out()
+        self.at = T.format(2, 1)
+        self.store.merge(theirs, book)
+        workbooks.export(self.store, self.data)
+        self.assertEqual(out(), before)  # what a person wrote stays here, whichever of the two is kept
+        self.store.undo(next(x['id'] for x in self.store.view()['activity'] if x.get('into')))
+        self.at = T.format(2, 2)
+        more = club('Morrow Club', 'XLSX', Type='General finance', Website='https://morrow.example')
+        self.at = T.format(2, 3)
+        self.store.merge(book, theirs)  # a person's duplicate takes nothing away
+        self.store.merge(more, book)  # and two from the workbooks give one row with what either had
+        workbooks.export(self.store, self.data)
+        rows = {t: [r['values'] for r in out() if r['type'] == t] for t in ('club', 'hiring')}
+        self.assertEqual(rows['club'], [{'School': 'Hollis University', 'Club': 'Morrow Club', 'Type': 'General finance', 'Website': 'https://morrow.example', 'Notes': 'From the workbook.'}])
+        self.assertEqual([r['Club'] for r in rows['hiring']], ['Morrow Club'])
+        self.assertNotIn('Only for us', (self.data / 'workbooks.json').read_text())
+
+    def test_what_was_joined_or_taken_out_does_not_come_back_from_the_workbooks(self):
+        club = lambda name, kind: dict(type='club', at=T.format(1, 0), values={'School': 'Hollis University', 'Club': name, 'Type': kind})
+        school = dict(type='school', at=T.format(1, 0), values={'School': 'Hollis University', 'Website domain': 'hollis.example', 'Country': 'United States'})
+        hired = dict(type='hiring', at=T.format(1, 0), values={'What it shows': 'Members placed', 'School': 'Hollis University', 'Firm': 'Pell River', 'Club': 'Hollis Fund'})
+        give = lambda *rows: ((self.data / 'workbooks.json').write_text(json.dumps(dict(fields=[], records=[school, *rows]))), workbooks.bring_in(self.store))[1]
+        names = lambda: [r['values']['Club'] for r in self.store.view()['records'] if r['type'] == 'club']
+        self.assertEqual(give(club('Hollis Finance Society', 'IB'), club('Hollis Fund', 'IB'), club('Gone Club', 'IB')), 4)
+        keep, drop, out = (r['id'] for r in self.store.view()['records'] if r['type'] == 'club')
+        self.store.merge(keep, drop)
+        self.store.take_out(out)
+        self.assertEqual(give(club('Hollis Finance Society', 'IB'), club('Hollis Fund', 'PE/VC'), club('Gone Club', 'PE/VC'), hired), 1)
+        self.assertEqual(names(), ['Hollis Finance Society'])
+        self.assertEqual([r['values']['Club'] for r in self.store.view()['records'] if r['type'] == 'hiring'], ['Hollis Finance Society'])
+
+    def test_a_record_taken_out_is_gone_and_one_undo_brings_it_back(self):
+        self.store.add([self.item('school', {'School': 'Hollis University', 'Website domain': 'hollis.example', 'Country': 'United States'})], approve=True)
+        self.store.add([self.item('club', {'School': 'Hollis University', 'Club': 'Morrow Club', 'Type': 'Investing/Fund'})], approve=True)
+        clubs = lambda: [r for r in self.store.view()['records'] if r['type'] == 'club']
+        before = clubs()
+        self.at = T.format(2, 1)
+        self.store.take_out(before[0]['id'], by='CRM', why='Each of its parts is saved.')
+        self.assertEqual(clubs(), [])
+        self.assertRaises(Refused, self.store.take_out, before[0]['id'])
+        x = self.store.view()['activity'][0]
+        self.assertEqual((x['label'], x['old'], x['value'], x['why']), (x['label'], 'Morrow Club', '', 'Each of its parts is saved.'))
+        self.store.undo(x['id'])
+        self.assertEqual(clubs(), before)
+
+    def test_what_came_from_the_workbooks_stays_marked_when_records_are_joined(self):
+        self.store.add([self.item('school', {'School': 'Hollis University', 'Website domain': 'hollis.example', 'Country': 'United States'})], approve=True)
+        self.store.add([self.item('club', {'School': 'Hollis University', 'Club': 'Morrow Club'}), self.item('club', {'School': 'Hollis University', 'Club': 'Morrow Fund', 'Notes': 'Only in the workbook.'}, by='XLSX')], approve=True)
+        keep, drop = (r['id'] for r in self.store.view()['records'] if r['type'] == 'club')
+        self.store.merge(keep, drop)
+        self.assertNotIn('Only in the workbook', json.dumps(self.store.for_ask()))
+        self.assertIn(keep, [r['id'] for r in self.store.for_ask()['records']])
+
+    def test_a_program_that_adds_a_club_again_under_another_name_is_told_so_and_a_person_is_believed(self):
+        self.store.add([self.item('school', {'School': 'Hollis University', 'Website domain': 'hollis.example', 'Country': 'United States'})], approve=True)
+        add = lambda name, by, **k: self.store.add([self.item('club', {'School': 'Hollis University', 'Club': name, **k}, by=by)], approve=True)[0]['result']
+        self.assertEqual(add('Association of Latino Professionals For America (ALPFA)', 'AI'), 'saved')
+        self.assertEqual(add('ALPFA - Hollis Chapter', 'AI'), 'waiting')
+        self.assertEqual(add('Women in Finance Club', 'AI', Website='https://one.example'), 'saved')
+        self.assertEqual(add('Hollis Women in Finance (WIF)', 'AI', Website='https://two.example'), 'saved')
+        self.assertEqual(add('Hollis Women in Finance Society', 'AB'), 'saved')
 
     def test_a_damaged_file_stops_it_and_is_kept(self):
         (self.private).mkdir(exist_ok=True)
@@ -1235,6 +1424,18 @@ class Shared(Base):
         for path in ('/api/people', '/api/schema'):
             self.assertEqual([self.call(path, {}, c)[0] for c in (ad, ed)], [403, 403])
         self.assertEqual(self.call('/api/people', cookie=ed)[0], 403)
+
+    def test_a_change_is_kept_under_the_name_of_the_account(self):
+        self.assertEqual(self.call('/api/people', {'email': 'maya.ortiz@prep.example', 'role': 'editor'}, self.owner)[0], 200)  # nobody chooses letters
+        maya = self.sign_in('maya.ortiz@prep.example', name='Maya  Ortiz-Lund')
+        self.assertEqual(self.edit(maya, '', 'Energy'), 'saved')
+        seen = self.seen(self.owner)
+        self.assertEqual((seen['activity'][0]['by'], seen['names']['MO']), ('MO', 'Maya Ortiz-Lund'))
+        listed = json.loads(self.call('/api/people', cookie=self.owner)[2])['people']
+        self.assertEqual(self.call('/api/people', {'id': listed[-1]['id'], 'gone': True}, self.owner)[0], 200)
+        self.assertEqual(self.seen(self.owner)['names']['MO'], 'Maya Ortiz-Lund')
+        self.call('/api/people', {'email': 'mo.oz@prep.example', 'role': 'editor'}, self.owner)  # never the letters of someone who left
+        self.assertNotIn('MO', [p['by'] for p in json.loads(self.call('/api/people', cookie=self.owner)[2])['people']])
 
     def test_a_copied_cookie_is_no_use_after_signing_out(self):
         ed = self.person('ed@prep.example', 'ED', 'editor')

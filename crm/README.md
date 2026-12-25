@@ -1,7 +1,8 @@
 # Recruiting CRM
 
 Firms, programs, clubs, universities, interview questions and prep material. Programs keep themselves up to date from
-the firms' own job boards, and Ask answers questions about all of it. Everything it needs is in this folder.
+the firms' own job boards, campus events come in from the universities' own calendars, and Ask answers questions about
+all of it. Everything it needs is in this folder.
 
     python3 -B crm/engine/server.py                      the app, at http://127.0.0.1:4310
                                                          (on a Mac, double-click Start Recruiting CRM.command; it runs until
@@ -10,14 +11,19 @@ the firms' own job boards, and Ask answers questions about all of it. Everything
     python3 -B crm/engine/watch.py                       read the job boards that are due (add --push to commit and push)
     python3 -B crm/engine/watch.py --share               push what the app on this computer read, job postings only
     python3 -B crm/engine/watch.py --leads FILE          put programs found by search in the review queue
+    python3 -B crm/engine/campus.py                      read the universities' calendars that were not read today
+                                                         (--all reads every one now, --try only shows what it would add)
     python3 -B crm/engine/workbooks.py                   write this copy's workbook records and logos into data/
     python3 -B -m unittest discover -s crm/tests         the engine's tests; no network
 
-Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`, or a DeepSeek key (see Ask, below). While the app is
-open it reads the job boards itself, into its own copy of the records in `private/data/`: each board every 5 minutes, a
-firm that is about to open every minute, and a board that turned it away in the last week every 2.5 hours. Some boards
-answer one computer and not another. After `git config crm.share true` the app puts what it read into `data/` on GitHub
-every 3 hours, so that new copies start with it. Only job postings go, never what people added.
+Needs Python 3.12 or later. Ask also needs Codex on this computer, signed in once with `codex login`, or Claude Code
+signed in, or a DeepSeek key (see Ask, below).
+
+While the app is open it reads the job boards itself, into its own copy of the records in `private/data/`: each board
+every 5 minutes, a firm that is about to open every minute, and a board that turned it away in the last week every 2.5
+hours. Some boards answer one computer and not another. After `git config crm.share true` the app puts what it read into
+`data/` on GitHub every 3 hours, so that new copies start with it. Only job postings go, never what people added. Once a
+day it also reads the universities' calendars (see Campus events, below).
 
 | Where                                              | What                                                                                                                            |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,9 +32,14 @@ every 3 hours, so that new copies start with it. Only job postings go, never wha
 | `engine/boards.py`                                 | Reads job boards politely, and says which program and country a posting is for                                                  |
 | `engine/boards.json`                               | Job boards, one entry for each firm. `engine/feeds.json` has more, in the same format; an entry here wins                       |
 | `engine/watch.py`                                  | The updater: compares, saves, asks when unsure                                                                                  |
+| `engine/campus.py`                                 | Reads the universities' own event calendars once a day and adds the finance events                                              |
+| `engine/campus.json`                               | Those calendars, one entry for each: the university, the site and its kind                                                      |
+| `engine/pages.py`                                  | Opens the pages behind programs that no job board lists, once a day, and looks whether they still say what is saved             |
+| `engine/gaps.py`                                   | What is still missing, from fixed rules. Updates shows it                                                                       |
 | `engine/store.py`                                  | What people add, approve and undo                                                                                               |
 | `engine/intake.py`                                 | Checks everything a person adds, and the fields they make                                                                       |
 | `engine/ask.py`                                    | Ask: one Codex run for each question, its memory, and the checks on what it answers                                             |
+| `engine/claude.py`                                 | Ask on Claude instead, through the Claude Code on this computer, with the same one search as DeepSeek                           |
 | `engine/deepseek.py`                               | Ask on DeepSeek instead: what it is sent, and the one search it can use                                                         |
 | `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
 | `engine/server.py`                                 | The server and its calls                                                                                                        |
@@ -48,71 +59,146 @@ firms and programs meanwhile. To publish a change made on a copy that has the wo
 `workbooks.py`, look through what it wrote, and commit it. It leaves out names and contact details of people, chat invite links,
 what people added, and all history. It says how many it left out, and lists words that could be a name for you to read first.
 
+## Campus events
+
+`engine/campus.py` reads the event calendars that universities publish, with no AI and no key. While the app is open it
+does so by itself, once a day, and soon after a start when the last time was longer ago. The foot of the menu says when.
+What it finds is saved in `private/`, signed `CAL`, with a link to the event's page and an undo.
+
+- **What it reads**: the calendars in `engine/campus.json`, for the universities that are saved here. Many career
+  offices show what they have in Handshake on such a page, so an event that a firm posts there comes in too.
+- **What it adds**: career fairs that business students can go to, and events about finance or by a firm that is saved
+  here, up to a year ahead. It saves the name, day, hours, kind, organizer, firm and link. The event's own text only
+  helps it decide.
+- **Once**: it adds an event one time. One that a person takes out stays out, and one that is already here on that day
+  is not added again. When the university moves an event, its day is moved here, unless a person changed that day.
+- **What it never does**: sign in anywhere, go around a no, or take an event out. It keeps to robots.txt and waits
+  between requests, as the job board reader does. An event that is called off stays here until a person changes it. It
+  cannot see the sites of clubs, or anything behind a sign-in. What would have to wait for a person is left out, so
+  nothing of it is in Updates.
+
+`--try` reads every calendar and prints what it would add and which calendars did not answer. It saves nothing. To
+switch the daily reading off in one copy, start the app with `CRM_CAMPUS=off`.
+
+## What is missing
+
+`engine/gaps.py` works out what the CRM still lacks: ten things for each of the first 31 firms and each core target school,
+from the "done when" lists of the Select guide of December 7, 2026, and a list of records to fix. It uses no AI, no key and
+no internet: the same records always give the same list. Updates shows it under What's missing, and it is worked out again
+whenever something is saved. To change a rule, change its line in `gaps.py`.
+
+A school's Standing has four tiers. Core target is the published list of 20. Semi-target is the first 60 of the 100 schools in
+the rareliquid count of analysts at 18 top banks, or a school another published list names as one. Non-target is any other
+school that a published count of bankers, or its own pages, shows at the banks. Super non-target means none of them does, not
+that nobody ever got in. Placement rank and Analysts at top banks hold that count. Canadian schools go by lists for Canada.
+
+`engine/pages.py` opens the page behind each open or expected program that no job board lists, once a day, and looks for the
+saved quote, letter for letter. A program whose page is gone, or lost its words, is listed under Records to fix. An open
+program whose link to apply is gone on two days in a row is saved as closed, signed `WEB`, with an undo. Nothing else is
+changed by it. `CRM_CAMPUS=off` switches it off too.
+
+    python3 -B crm/engine/gaps.py            how far each firm and school is
+    python3 -B crm/engine/pages.py           open the pages that were not opened today
+
+## One club, saved once
+
+A program that adds a club is stopped when the club is there under another name: with or without its school, its initials,
+"Club" or "Society". It then waits in Updates. A person is shown the one that is close, and decides. Two records that
+turn out to be one are joined with `Store.merge(keep, drop)`: the one that stays keeps what it says, its blanks are filled
+from the other, and one undo in Updates brings both back.
+
 ## Rules
 
 - This repository is public. The records and logos from the original workbooks are in it because their owner chose so on
   December 24, 2026. The workbooks themselves, names and contact details of people, keys, and anything people add stay out.
-- A person's own word is enough: what someone confirms is saved under their letters, with a page behind it or without.
-- Saves by itself: what a firm's own board says. Waits for a person: anything found by search, any posting with no
-  country, a deadline the posting gives without a year or in two ways, a title that may not be a program, and any answer
-  that clashes with one a person gave. A blank deadline says whether the posting gave none or could not be opened yet. Every change keeps its link, old value and an undo.
-- A person's answer always wins over the updater's.
+- A person's own word is enough: what someone confirms is saved under their name, with a page behind it or without.
+- Saves by itself: what a firm's own board says, and events from a university's own calendar. A deadline given without a
+  year, or in two ways, is saved as the first day it can mean, and its history says so. A title that leaves open whom it
+  is for is settled by its posting's page. Every change keeps its link, old value and an undo.
+- Nothing from the updater waits for a person. What is not clear enough to save lies aside under "Left out" in Updates:
+  anything found by search, a posting with no country, and one that may not be for students.
+- A person's answer stays until the firm's own page changes after it. Then the page's newer answer is shown, with its link.
 - robots.txt is followed, for this program and for ClaudeBot. A bot check is a no: the board is left alone for 3 hours,
   doubling to 2 days, and never worked around. The program says what it is and never poses as a browser.
 - No names or contact details of people.
-- Ask sends the saved records and the conversation to OpenAI through Codex, except what `XLSX` signed and any name only those records gave. Keep Red Book and Blue Book text out of the
-  records for that reason. Codex can only read, has no internet, and saves nothing: a person presses Save. Records it
-  names must exist, and links it gives must come from the person or from saved records.
+- Ask sends the saved records and the conversation to the company behind the assistant: OpenAI for Codex, Anthropic for
+  Claude, or DeepSeek. What `XLSX` signed stays out, and so does any name only those records gave. Keep Red Book and
+  Blue Book text out of the records for that reason. The assistant can only read, cannot look anything up on the
+  internet, and saves nothing: a person presses Save. Records it names must exist, and links it gives must come from the
+  person or from saved records.
 - `lookup.py` answers instead, from all the records, when the assistant is at its limit, signed out or switched off, and when
   the answer holds records the assistant may not see. It answers only when it knows every word of the question. Those answers
   stay here: the assistant never gets them. An answer of the assistant says how many records it could not see.
 
 ## Ask
 
-Codex answers unless you choose otherwise. To use DeepSeek, put these lines in `crm/private/ask.env`, which git leaves out:
+Codex answers unless you choose otherwise. The choice is a line in `crm/private/ask.env`, which git leaves out. The next
+question uses it; nothing has to be started again. Take the line out to go back to Codex, or write `CRM_ASK=off` for no
+AI at all. Whoever answers gets the same records and nothing more.
+
+**Claude**, through Claude Code on this computer:
+
+    CRM_ASK=claude
+
+It needs no key. Install Claude Code from claude.com/claude-code, type `claude` in Terminal and sign in once. Questions
+count toward that account's own limits. All of Claude's own tools are off. It gets one, `look`, which searches the copy
+of the records made for that question. It is one person's sign-in, so it answers only in a CRM on your own computer,
+never in the shared one.
+
+**DeepSeek**, with a key:
 
     CRM_ASK=deepseek
     DEEPSEEK_API_KEY=your key
 
-The next question uses it; nothing has to be started again. Take the lines out to go back to Codex, or write `CRM_ASK=off`
-for no AI at all. DeepSeek gets what Codex gets and nothing more, but it goes to DeepSeek, a company in China, and is paid
-for by use: questions tried in December 2026 cost well under a cent each. `CRM_MODEL` names another model than
-`deepseek-flash`.
+The records then go to DeepSeek, a company in China, and it is paid for by use: questions tried in December 2026 cost
+well under a cent each.
+
+`CRM_MODEL` in the same file names another model than `sonnet` for Claude or `deepseek-flash` for DeepSeek. Take it out
+when you change from one to the other.
 
 ## Shared
 
 One copy can serve several people, on a machine that is always on. `MAINTAINING.md` says how to start it there, keep it
 running and hand it over. These settings go in `server.env`:
 
-| Name                                 | What                                                                                                                                                                     |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CRM_ORIGIN`                         | `https://...`, the only address it answers to. This turns sign-in on                                                                                                     |
-| `CRM_OWNER`, `CRM_OWNER_INITIALS`    | The first owner's work email, and the letters that person signs with                                                                                                     |
-| `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back`                                                                                                 |
-| `CRM_ISSUER`                         | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0`                                                                                                   |
-| `CODEX_API_KEY`                      | An OpenAI key for Ask. Set a monthly limit for it at OpenAI                                                                                                              |
-| `CRM_KEPT_FROM_ASK`                  | Letters whose additions Ask never reads, so they never leave the server. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything |
-| `CRM_ASK`, `DEEPSEEK_API_KEY`        | `codex` unless set. `deepseek` needs a key of DeepSeek. With `off` nothing goes to either, and Ask answers simple questions from the records                             |
-| `CRM_MODEL`, `CRM_ASKS_A_DAY`        | If wanted: the model Ask uses, and questions a day for each person (60)                                                                                                  |
+| Name                                 | What                                                                                                                                                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRM_ORIGIN`                         | `https://...`, the only address it answers to. This turns sign-in on                                                                                                                                  |
+| `CRM_OWNER`                          | The first owner's work email                                                                                                                                                                          |
+| `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET` | From Google or Microsoft. The redirect address is `CRM_ORIGIN/auth/back`                                                                                                                              |
+| `CRM_ISSUER`                         | Only for Microsoft: `https://login.microsoftonline.com/TENANT-ID/v2.0`                                                                                                                                |
+| `CODEX_API_KEY`                      | An OpenAI key for Ask. Set a monthly limit for it at OpenAI                                                                                                                                           |
+| `CRM_KEPT_FROM_ASK`                  | Letters whose additions Ask never reads, so they never leave the server. `XLSX`, the load of the original workbooks, unless set. Set it empty to let Ask read everything                              |
+| `CRM_ASK`, `DEEPSEEK_API_KEY`        | `codex` unless set. `deepseek` needs a key of DeepSeek. With `off` nothing goes to either, and Ask answers simple questions from the records. `claude` is only for a CRM on one person's own computer |
+| `CRM_CAMPUS`                         | `off` when this copy should not read the universities' calendars                                                                                                                                      |
+| `CRM_MODEL`, `CRM_ASKS_A_DAY`        | If wanted: the model Ask uses, and questions a day for each person (60)                                                                                                                               |
 
 There are no passwords. An owner keeps the list on the People page: _adder_ (additions wait in Updates), _editor_ (saves,
-approves, undoes) or _owner_ (also people and fields). The server checks every call, signs every change with the account's
-letters, and when two people change one value it keeps both and asks. Everything is in `private/`: one server at a time,
+approves, undoes) or _owner_ (also people and fields). The server checks every call, records every change
+under the name of the account, and when two people change one value it keeps both and asks. Everything is in `private/`: one server at a time,
 on a disk that stays, with a backup. To move a CRM from a Mac to the server, move that folder.
 
 ## To add
 
 - **A field, a list term or a kind of record**: a line in `schema.json`. A column under `worked` is counted from the records
-  that point at it (programs, next deadline, a season's opening) and never typed. `groups` is the menu.
+  that point at it (programs, next deadline, a season's opening, the group of a firm, the seasons it recruits for) and never typed. `groups` is the menu.
 - **A firm's job board**: an entry in `engine/boards.json`. `provider` is one of the readers in `feeds.py`.
   Without a `provider` the firm has a record and is followed by search and by people, because there is no board we may read.
+- **A university's calendar**: an entry in `engine/campus.json`. `school` is the name as it is saved here, letter for
+  letter (one that is not saved is passed over), `host` the calendar's address without `https://`, and `kind` what the
+  calendar runs on: `uconnect` (a career office's site, with a page `/events/feed/`), `localist` (it answers at
+  `/api/2/events`) or `livewhale` (it answers under `/live/json/events/`). Then run `campus.py --try` and look for the
+  host under `unread`: when it is not there, the calendar was read. Another kind of calendar is a function in
+  `campus.py` and its name in `KIND`.
 - **A detail read from postings** (visa, GPA, pay, tests, cover letter...): a rule in `engine/facts.py`. Raise `EDITION` there and
-  every posting is read again. A detail is saved with the posting's own words, only when all its offices agree, and never over
-  a person's answer: that is asked in Updates.
+  every posting is read again. A detail is saved with the posting's own words, only when all its offices agree. What it says after a
+  person gave another answer is shown in place of it.
 
 ## Calls
 
-`GET /api/data` gives `{records, queue, drops, activity, sources, checkedAt, openings}`. POST, JSON in and out:
-`/api/add {items, approve}` or `{message}`, `/api/decide {id, answer: approved|rejected, url?}`, `/api/undo {id}`,
-`/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`), `/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`, `/api/mine {stars, views}` (one person's own, back as `mine` in the data). `GET
-/api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. Schema, Ask and People are described in `ui/README.md`. Errors are `{error}`, in plain words.
+`GET /api/data` gives `{records, queue, drops, activity, sources, checkedAt, campusAt, openings, gaps}`; `gaps` is what is missing; `campusAt` is when
+the calendars were last read. POST, JSON in and out: `/api/add {items, approve}` or `{message}`,
+`/api/decide {id, answer: approved|rejected, url?}`, `/api/undo {id}`, `/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`),
+`/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`, `/api/mine {stars, views}` (one person's own, back as `mine`
+in the data). `GET /api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. Schema,
+Ask and People are described in `ui/README.md`. Errors are `{error}`, in plain words.

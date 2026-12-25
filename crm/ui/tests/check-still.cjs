@@ -40,7 +40,7 @@ async function open(w = 1512, h = 860) {
   const p = await browser.newPage({ viewport: { width: w, height: h } })
   p.setDefaultTimeout(6000)
   await p.goto('file://' + path.join(__dirname, '../preview.html'))
-  await p.waitForSelector('.homecard .item')
+  await p.waitForSelector('.homecard a.item')
   await p.evaluate(`{ const fill = ${fill}; App.take(fill(${JSON.stringify(MANY)})); App.render() }`)
   return p
 }
@@ -53,23 +53,48 @@ const places = (p) =>
         if (b.width) out[name] = [end ? b.right : b.left, b.top, b.width, b.height].map((n) => Math.round(n * 2) / 2)
       },
       all = (s, name, of) => document.querySelectorAll(s).forEach((e) => put(`${name} ${of(e)}`, e))
-    const label = (e) => e.dataset.name || e.dataset.to || e.id || e.dataset.do || e.getAttribute('aria-label')
+    const label = (e) =>
+      e.dataset.name ||
+      e.dataset.to ||
+      e.id ||
+      e.dataset.do ||
+      e.dataset.key ||
+      e.getAttribute('aria-label') ||
+      e.className
+    all('#nav .side-top > *', 'menu', (e) => e.dataset.do || 'logo')
     all('#nav .links > :is(a, button)', 'menu', (e) => e.getAttribute('href') || e.dataset.do)
     all('#main > * .head h1, #main > .head h1', 'title', () => '')
-    all('.head .looks button, .head .acts > .btn, .head .acts > .popwrap', 'bar', label)
-    all('.head .seg:not(.looks) button', 'season', (e) => e.dataset.v)
+    all('.head .acts > :is(.btn, .iconbtn, .popwrap, .searchbox)', 'bar', label)
+    all('.head .howmany', 'count', () => '')
+    all('.head .seg button', 'season', (e) => e.dataset.v)
     all('.viewbar .tabs button', 'tab', label)
-    all('.viewbar #saveview', 'button', label)
-    all('.filters > *', 'filter', (e) => e.dataset.key || e.className)
-    all('.strip > p', 'count', () => '')
+    all('.viewbar #saveview, .viewbar .tools > .popwrap', 'button', label)
+    all('.filterbar > *', 'filter', label)
     all('.foldall', 'button', () => 'fold all')
-    all('.homecard h3', 'card', (e) => e.innerText.split('\n')[0])
+    all('.homecard h3', 'card', (e) => e.innerText.split('\n')[0].replace('Latest changes', 'Needs your review')) // one card under two names
     all('.welcome h2, .welcome .btn', 'welcome', (e) => (e.tagName === 'H2' ? 'name' : e.innerText))
     all('.grid thead th', 'column', (e) => e.innerText.trim() || 'tick')
     const body = document.querySelector('.list .body')?.getBoundingClientRect()
     if (body) out['first row'] = [body.left, body.top]
     return out
   })
+/* The assistant beside the page. It has a key, not a button. */
+const ask = async (p) => {
+  await p.keyboard.press('a')
+  await p.waitForSelector('#peek .chat')
+}
+/* The groups of a table, as the Group menu lists them, and its line that folds them all. With one group there is nothing to list. */
+const groupsOf = async (p) => {
+  await p.click('#by')
+  const l = await p.locator('#by-pop [data-do=jump]').allInnerTexts()
+  await p.keyboard.press('Escape')
+  return l
+}
+const foldAll = async (p) => {
+  await p.click('#by')
+  if (await p.locator('#by-pop [data-do=jump]').count()) await p.click('#by-pop .foldall')
+  await p.keyboard.press('Escape')
+}
 /* What was there before must still be there, in the same place. Things may be added after it. */
 const same = (was, now, what) => {
   const moved = Object.entries(was)
@@ -93,30 +118,36 @@ describe('still', { concurrency: CPUS }, () => {
       bad.push(...same(from, await places(p), what))
     }
     const act = (name, d) => p.evaluate(([n, d]) => App.acts[n]({ dataset: d }), [name, d])
+    /* The first value of a filter, from its own button or from More. */
+    const pick = async (id, f) => {
+      await p.click('#' + id)
+      if (f) await p.click(`#${id}-pop [data-do=filterfield][data-f="${f}"]`)
+      await p.click(`#${id}-pop .checks label >> nth=0`)
+      await p.keyboard.press('Escape')
+    }
     for (const f of ['Firm', 'Firm', 'Status', 'Program name', 'Program name', 'Location', 'Deadline'])
       await step(`sort by ${f}`, () => p.click(`.grid th button[data-f="${f}"]`))
     for (const n of await p.locator('.viewbar .tabs button').evaluateAll((l) => l.map((e) => e.dataset.name)))
-      await step(`the tab ${n}`, () => p.click(`.viewbar .tabs button[data-name="${n}"]`))
+      await step(
+        `the tab ${n}`,
+        () => p.click(`.viewbar .tabs button[data-name="${n}"]`),
+        (k) => n !== 'Discovery programs' || !k.startsWith('season'), // they have seasons of their own, in the same place
+      )
     await act('view', { name: 'All' })
-    for (const v of await p.locator('.head .seg:not(.looks) button').evaluateAll((l) => l.map((e) => e.dataset.v)))
+    for (const v of await p.locator('.head .seg button').evaluateAll((l) => l.map((e) => e.dataset.v)))
       await step(`the season ${v || 'All'}`, () => act('season', { v }))
     await act('season', { v: '' })
-    for (const id of ['f-status', 'f-more', 'words', 'by', 'sort', 'cols', 'export', 'saveview'])
+    const quick = await p.locator('.filterbar > .popwrap > .btn').evaluateAll((l) => l.map((e) => e.id))
+    A.equal(quick.length, 7)
+    for (const id of [...quick, 'by', 'display', 'look', 'export', 'saveview'])
       await step(`the menu ${id}`, () => p.click('#' + id))
     await p.keyboard.press('Escape')
-    await step('a filter', async () => {
-      await p.click('#f-status')
-      await p.click('#f-status-pop label >> nth=0')
-      await p.keyboard.press('Escape')
-    })
+    await step('a filter', () => pick('ff-status'))
     await step('two more filters', async () => {
-      for (const id of ['f-firm-type', 'f-track']) {
-        if (!(await p.locator('#' + id).count())) continue
-        await p.click('#' + id)
-        await p.click(`#${id}-pop label >> nth=0`)
-        await p.keyboard.press('Escape')
-      }
+      await pick('ff-firm-group')
+      await pick('f-more', 'Track')
     })
+    A.deepEqual(await p.evaluate(() => Object.keys(App.S.lists.program.where)), ['Kind', 'Status', 'Firm group', 'Track'])
     await step('a search with one result', () => p.fill('#q', 'Markets 1'))
     await step(
       'a search with none',
@@ -124,8 +155,12 @@ describe('still', { concurrency: CPUS }, () => {
       (k) => !k.startsWith('column'),
     )
     await step('no filter', () => act('clear', {}))
-    await step('no groups', () => act('by', { f: '' }))
-    await step('groups', () => act('by', { f: 'Deadline' }))
+    await step(
+      'no groups',
+      () => act('by', { f: '' }),
+      (k) => k !== 'button pop-by', // its own name got shorter
+    )
+    await step('groups', () => act('by', { f: 'Firm group' }))
     await step('a folded group', () => p.click('.grouphead button >> nth=0'))
     await step('the group again', () => p.click('.grouphead button >> nth=0'))
     await step('more rows', () => act('moreof', {}))
@@ -133,7 +168,7 @@ describe('still', { concurrency: CPUS }, () => {
       p.evaluate(() => App.toast('1 change saved from the job boards', 'See them', () => {})),
     )
     await step('an open record', () => p.click('td.title a >> nth=2'))
-    await step('the assistant', () => p.click('.head .askbtn'))
+    await step('the assistant', () => ask(p))
     await step('nothing beside it', () => p.keyboard.press('Escape'))
     await step('a star', () => p.click('td.tick .star >> nth=0'))
     await step('a chosen row', () => p.click('td.tick label >> nth=0'))
@@ -141,11 +176,96 @@ describe('still', { concurrency: CPUS }, () => {
       await step(
         `the look ${l}`,
         () => act('look', { to: l }),
-        (k) => l === 'table' || !/^column|fold all/.test(k),
+        (k) => l === 'table' || !/^column|pop-(by|display)$/.test(k), // only a table has these
       )
     await p.close()
     A.deepEqual(bad.slice(0, 40), [], `${bad.length} things moved`)
   })
+
+  for (const w of [1512, 1280, 1100, 390])
+    test(`choosing a filter does not move the other filter buttons at ${w}`, async () => {
+      const p = await open(w),
+        bad = []
+      const types = await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))
+      for (const t of types) {
+        await p.evaluate((t) => App.openList(t), t)
+        await p.waitForSelector('.filterbar')
+        const was = await places(p),
+          ids = await p.locator('.filterbar > .popwrap > .btn:visible').evaluateAll((l) => l.map((e) => e.id))
+        A.ok(ids.length, `${t} has no filters`)
+        const see = async (what) => bad.push(...same(was, await places(p), `${t}, ${what}`))
+        // One after the other, so the last is chosen with all the others on.
+        for (const id of ids) {
+          await p.click('#' + id)
+          await see(`${id} open`)
+          if (id === 'f-more') {
+            const other = p.locator('#f-more-pop [data-do=filterfield]:not([data-f=words]):visible >> nth=-1')
+            if (await other.count()) await other.click() // a kind with few filters has none left for More
+          }
+          const one = p.locator(`#${id}-pop .checks label >> nth=0`)
+          if (await one.count()) {
+            await one.click()
+            if (!(await p.locator(`#${id} .some:visible`).count())) bad.push(`${t}: ${id} does not show it is in use`)
+          }
+          await see(`${id} chosen`)
+          await p.keyboard.press('Escape')
+          await see(`${id} closed`)
+        }
+        await p.click('.filterbar [data-do=clear]')
+        await see('all cleared')
+      }
+      await p.close()
+      A.deepEqual(bad.slice(0, 30), [], `${bad.length} things moved`)
+    })
+
+  for (const [w, h] of [
+    [1512, 860],
+    [1280, 720],
+    [1024, 768],
+  ])
+    test(`every icon of the menu is in the same place wide and narrow at ${w}`, async () => {
+      const p = await open(w, h),
+        icons = () =>
+          p.evaluate(() =>
+            Object.fromEntries(
+              [...document.querySelectorAll('#nav .find, #nav .links > :is(a, button)')].map((e) => {
+                const i = e.querySelector('svg'),
+                  b = i.getBoundingClientRect()
+                return [
+                  e.getAttribute('href') || e.dataset.do,
+                  i.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+                    [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 2) / 2),
+                ]
+              }),
+            ),
+          ),
+        nav = () => p.locator('#nav').evaluate((e) => e.offsetWidth),
+        mark = () => p.locator('#nav .brand img:visible').boundingBox(),
+        wide = await icons(),
+        was = await mark()
+      A.ok(Object.keys(wide).length > 12)
+      A.ok(Object.values(wide).every(Boolean))
+      A.equal(await nav(), 224)
+      await p.click('[data-do=fold]')
+      A.equal(await nav(), 68)
+      A.deepEqual(await icons(), wide)
+      // Only icons: no name of a page shows. The round mark stays, and what widens the menu is right beside it.
+      A.deepEqual(
+        await p
+          .locator('#nav .links > :is(a, button) > span:not(.tile-icon, .badge), #nav .find span')
+          .evaluateAll((l) => l.filter((e) => e.checkVisibility()).map((e) => e.textContent)),
+        [],
+      )
+      const [logo, widen] = [await mark(), await p.locator('[aria-label="Widen the menu"]').boundingBox()]
+      A.deepEqual([logo.x, logo.y], [was.x, was.y])
+      A.ok(widen.x >= logo.x + logo.width, `${JSON.stringify(logo)} under ${JSON.stringify(widen)}`)
+      A.ok(widen.x + widen.width <= 68)
+      A.ok(Math.abs(widen.y + widen.height / 2 - logo.y - logo.height / 2) <= 1)
+      await p.click('[aria-label="Widen the menu"]')
+      A.equal(await nav(), 224)
+      A.deepEqual(await icons(), wide)
+      await p.close()
+    })
 
   test('every table holds still: Home, each kind of record and the Tracker', async () => {
     const p = await open(),
@@ -163,13 +283,15 @@ describe('still', { concurrency: CPUS }, () => {
       for (const [what, run] of steps) {
         await run()
         await p.waitForTimeout(30)
-        bad.push(...same(was, await places(p), `${where}, ${what}`))
+        /* Discovery programs have seasons of their own, in the same place. */
+        const from = /the tab Discovery/.test(what) ? Object.fromEntries(Object.entries(was).filter(([k]) => !k.startsWith('season'))) : was
+        bad.push(...same(from, await places(p), `${where}, ${what}`))
       }
     }
     await walk('home', [
       ['a folded card', () => click('.homecard .foldhead')],
       ['the card again', () => click('.homecard .foldhead')],
-      ['the assistant', () => click('.head .askbtn')],
+      ['the assistant', () => ask(p)],
       ['nothing beside it', () => p.keyboard.press('Escape')],
       [
         'a star and a viewed record',
@@ -202,8 +324,8 @@ describe('still', { concurrency: CPUS }, () => {
       await walk(t, [
         ['a folded group', () => click('.grouphead button')],
         ['the group again', () => click('.grouphead button')],
-        ['every group folded', () => click('.foldall')],
-        ['every group again', () => click('.foldall')],
+        ['every group folded', () => foldAll(p)],
+        ['every group again', () => foldAll(p)],
         ...heads.map((f) => [`sort by ${f}`, () => click(`.grid th button[data-f="${f}"]`)]),
         ...tabs.slice(1).map((n) => [`the tab ${n}`, () => click(`.viewbar .tabs button[data-name="${n}"]`)]),
         ['all of them', () => click('.viewbar .tabs button')],
@@ -240,27 +362,33 @@ describe('still', { concurrency: CPUS }, () => {
     const p = await open()
     await p.evaluate(() => App.openList('program'))
     await p.waitForSelector('td.title')
-    const jumps = () => p.locator('.jumps').innerText(),
-      was = await jumps(),
-      sum = (await p.locator('.jumps .count').allInnerTexts()).reduce((n, x) => n + +x.replace(',', ''), 0)
-    A.equal(sum, await p.evaluate(() => App.D.records.filter((r) => r.type === 'program').length))
+    const was = await groupsOf(p),
+      sum = was.reduce((n, x) => n + +/([\d,]+)$/.exec(x)[1].replace(',', ''), 0)
+    A.ok(was.length > 3)
+    A.equal(sum, await p.evaluate(() => App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship').length)) // it opens on the season being recruited for
     for (const f of ['Firm', 'Program name', 'Status']) {
       await p.click(`.grid th button[data-f="${f}"]`)
-      A.equal(await jumps(), was, `sorted by ${f}`)
+      A.deepEqual(await groupsOf(p), was, `sorted by ${f}`)
     }
-    A.equal(await p.evaluate(() => App.order.length), sum)
-    A.equal(await p.locator('.grid tbody tr[data-key]').count(), 200)
-    await p.evaluate(() => document.querySelector('.tablewrap').scrollTo(0, 1e6))
-    const rows = await onScreen(p)
+    // Full-time jobs come after all of them.
+    A.deepEqual(
+      await p.evaluate(() => [App.order.length, App.order.slice(-1).map((id) => App.rec(id).values.Cycle.slice(0, 9))[0]]),
+      [sum + (await p.locator('.footpart tr[data-key^="tr-"]').count()), 'Full-time'],
+    )
+    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 200)
+    await p.evaluate(() => document.querySelector('[data-do=moreof]').scrollIntoView({ block: 'center' }))
+    const above = await p.locator('.grid tbody:not(.footpart) tr[data-key]').evaluateAll((l) => l.map((e) => e.dataset.key)),
+      rows = Object.fromEntries(Object.entries(await onScreen(p)).filter(([k]) => above.some((x) => k.includes(x)))) // what comes after them makes room
     A.ok(Object.keys(rows).length > 5)
     await p.click('[data-do=moreof]')
-    A.equal(await p.locator('.grid tbody tr[data-key]').count(), 400)
+    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 400)
     A.deepEqual(await onScreen(p).then((l) => Object.fromEntries(Object.keys(rows).map((k) => [k, l[k]]))), rows)
-    await p.click('.jumps button >> nth=-1')
+    await p.click('#by')
+    await p.click('#by-pop [data-do=jump] >> nth=-1')
     A.ok(await p.evaluate(() => document.querySelector('.grid tbody:last-of-type tr[data-key]')))
-    await p.click('.foldall')
-    A.equal(await p.locator('.grid tbody tr[data-key]').count(), 0)
-    A.equal(await p.locator('.grouphead').count(), await p.locator('.jumps button').count())
+    await foldAll(p)
+    A.equal(await p.locator('.grid tbody:not(.footpart) tr[data-key]').count(), 0)
+    A.equal(await p.locator('tbody:not(.footpart) .grouphead').count(), was.length)
     await p.close()
   })
 
@@ -374,7 +502,8 @@ describe('still', { concurrency: CPUS }, () => {
                 const r = document.createRange()
                 r.selectNodeContents(e.parentElement)
                 r.setEndBefore(e)
-                return [...r.getClientRects()].some((b) => b.width && b.right > e.getBoundingClientRect().left)
+                const ends = e.parentElement.querySelector('.pill')?.getBoundingClientRect().right ?? 1e5 // a tag cuts what is too long for it
+                return [...r.getClientRects()].some((b) => b.width && Math.min(b.right, ends) > e.getBoundingClientRect().left)
               })
               .map((e) => `${t}: the pencil covers: ${e.parentElement.innerText}`),
           ]
@@ -416,8 +545,7 @@ describe('still', { concurrency: CPUS }, () => {
         await p.evaluate((s) => (s.startsWith('look ') ? App.openList('program', { look: s.slice(5) }) : App.go(s)), s)
         await p.waitForTimeout(60)
         const was = await at()
-        await p.evaluate(() => document.querySelector('.head .askbtn').click())
-        await p.waitForSelector('#peek .chat')
+        await ask(p)
         const now = await at()
         bad.push(...was.filter((x, i) => x !== now[i]).map((x) => `${s}: ${x}`))
         await p.keyboard.press('Escape')
@@ -425,7 +553,7 @@ describe('still', { concurrency: CPUS }, () => {
       // What it covers can be scrolled out from under it.
       await p.evaluate(() => App.go(App.D.records.find((r) => r.type === 'firm').id))
       await p.waitForSelector('.record')
-      await p.click('.head .askbtn')
+      await ask(p)
       A.equal(await p.locator('#main').evaluate((e) => e.scrollWidth - e.clientWidth), 400)
       await p.close()
       A.deepEqual(bad.slice(0, 20), [], `${bad.length} things moved`)
@@ -466,7 +594,7 @@ describe('still', { concurrency: CPUS }, () => {
             title: box('.head h1')?.slice(0, 2),
             tabs: box('.viewbar'),
             'first tab': tab && text(tab),
-            filters: box('.filters'),
+            filters: box('.filterbar'),
             'page edge': document.querySelector('#main .page > *') && box('.page > *')[0],
           }
         })
@@ -483,12 +611,13 @@ describe('still', { concurrency: CPUS }, () => {
     await p.waitForSelector('td.title')
     const at = () =>
         p.evaluate(() =>
-          ['#nav [href="#programs"]', '.head', '.head h1', '.viewbar', '.filters', '.strip', '.body'].map((s) => {
+          ['#nav [href="#programs"]', '.head', '.head h1', '.viewbar', '.filterbar', '.body'].map((s) => {
             const b = (document.querySelector('#main ' + s) || document.querySelector(s))?.getBoundingClientRect()
             return b ? `${s} ${Math.round(b.left)} ${Math.round(b.top)}` : `${s} is missing`
           }),
         ),
       done = await at()
+    A.ok(!done.some((x) => x.endsWith('missing')), done.join())
     await p.evaluate(() => {
       App.D.loaded = false
       App.render()
@@ -498,7 +627,7 @@ describe('still', { concurrency: CPUS }, () => {
       App.D.loaded = true
       App.go('home')
     })
-    await p.waitForSelector('.homecard .item')
+    await p.waitForSelector('.homecard a.item')
     for (const w of [1512, 1024, 390, 320]) {
       await p.setViewportSize({ width: w, height: 860 })
       await p.waitForTimeout(60)
@@ -543,11 +672,11 @@ describe('still', { concurrency: CPUS }, () => {
     await p.waitForSelector('.head h1:has-text("Firms")')
     A.equal(await peek(), '')
     await p.goBack()
-    await p.waitForSelector('.head h1:has-text("Programs")')
+    await p.waitForSelector('.head h1:has-text("Internships")')
     A.ok(await peek())
     await p.goBack()
     A.equal(await peek(), '')
-    A.equal(await p.innerText('.head h1'), 'Programs')
+    A.equal(await p.innerText('.head h1'), 'Internships')
     await p.close()
   })
 

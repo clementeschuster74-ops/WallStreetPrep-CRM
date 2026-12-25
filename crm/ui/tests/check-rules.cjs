@@ -3,8 +3,9 @@ const fs = require('fs'),
   test = require('node:test'),
   A = require('node:assert/strict')
 const src = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8')
-const { Rules, SAMPLE, PAGES, TRIES } = new Function(
-  `const SCHEMA=${src('../../schema.json')};${src('../js/rules.js')};${src('records.js')};return {Rules,SAMPLE,PAGES,TRIES}`,
+const { Rules, SAMPLE, PAGES, TRIES, Query } = new Function(
+  `const SCHEMA=${src('../../schema.json')};${src('../js/rules.js')};${src('records.js')};
+   const Kit={today:()=>'2026-12-24',isDay:(v)=>/^\\d{4}-\\d\\d-\\d\\d$/.test(v)};${src('../js/query.js')};return {Rules,SAMPLE,PAGES,TRIES,Query}`,
 )()
 const C = JSON.parse(fs.readFileSync(path.join(__dirname, 'cases.json'))),
   day = C.today,
@@ -137,6 +138,17 @@ test('rows: a firm that is not saved is said', () => {
 })
 test('rows: no headings', () => A.ok(read('a\tb\nc\td').problem))
 test('twins', () => {
+  const at = (Club, k) => ({ School: 'Hollis University', Club, ...k }),
+    club = (Club) => ({ id: 'CLB-A9999', type: 'club', values: at(Club) })
+  for (const [one, two] of [
+    ['Association of Latino Professionals For America (ALPFA)', 'ALPFA - Hollis Chapter'],
+    ['FIRM (Finance Innovation Representation and Mentorship Program)', 'Finance Innovation Representation and Mentorship (FIRM) Program'],
+    ['Hollis Women in Finance (WIF)', 'Women in Finance Club'],
+  ]) {
+    A.equal(R.clubKey(at(one)), R.clubKey(at(two)))
+    A.equal(R.twin('club', at(two), [club(one)]).record.id, 'CLB-A9999')
+  }
+  A.notEqual(R.clubKey(at('Women in Finance')), R.clubKey(at('Women in Business')))
   A.ok(R.twin('club', { School: 'Hollis University', Club: 'hollis finance society' }, SAMPLE).sure)
   const near = R.twin('club', { School: 'Hollis University', Club: 'Hollis Finance Society Club' }, SAMPLE)
   A.ok(near && !near.sure)
@@ -158,8 +170,10 @@ test('columns worked out from the programs', () => {
     us(p('Opened', { 'Opened on': '2026-11-05', Deadline: '2027-01-15' })),
     'Opened Nov 5, 2026, closes Jan 15, 2027',
   )
-  A.equal(us(p('Opened', { Deadline: '2026-11-30' })), 'Closed (deadline was Nov 30, 2026)')
+  A.equal(us(p('Opened', { Deadline: '2026-11-30' })), 'Closed Nov 30, 2026')
   A.equal(us(p('Expected', { 'Expected window': 'early Jan 2027' })), 'Expected: early Jan 2027')
+  A.equal(us(p('Not known', { 'Opened on': '2026-01-05' })), 'Opened Jan 5, 2026')
+  A.equal(us(p('Not known')), '')
   A.equal(
     us(p('Expected', { 'Expected window': 'early Jan 2027' }), p('Opened', { 'Program type': 'Sophomore program' })),
     'Expected: early Jan 2027',
@@ -231,7 +245,7 @@ test("last season's opening, and the order inside a firm type", () => {
 test('schema: groups and worked columns name things that exist', () => {
   for (const g of R.schema.groups) for (const t of g.types) A.ok(R.T[t], t)
   for (const [k, t] of Object.entries(R.T)) {
-    for (const w of t.worked || []) {
+    for (const w of (t.worked || []).filter((w) => !['kind', 'group', 'each'].includes(w.show))) {
       A.ok(
         w.through ? R.fieldOf(R.fieldOf(k, w.through).to, w.name) : R.T[w.from].fields.some((f) => f.to === k),
         w.name,
@@ -241,6 +255,15 @@ test('schema: groups and worked columns name things that exist', () => {
     for (const c of [...t.columns, t.sort, t.group].filter(Boolean))
       A.ok(R.fieldOf(k, c) || R.worksOut(k, c), k + ' ' + c)
   }
+})
+test('a program is an internship, a discovery program or a full-time job, by its season', () => {
+  const kind = (Cycle, type = '') => R.worked({ type: 'program', values: { Cycle, 'Program type': type } }, 'Kind', []).value
+  A.deepEqual(
+    [kind('Summer 2028'), kind('Summer 2027', 'Sophomore program'), kind('Spring 2027'), kind('Early insight'), kind('Spring 2027', 'Off-cycle'), kind('Full-time 2027')],
+    ['Internship', 'Internship', 'Discovery program', 'Discovery program', 'Internship', 'Full-time'],
+  )
+  for (const c of R.schema.lists.Cycle) A.ok(kind(c), c)
+  for (const v of R.T.program.views) A.ok(['Internship', 'Discovery program', 'Full-time'].includes(v.where.Kind[0]), v.name)
 })
 test('one search firm at one university twice is two records, unless the day is the same', () => {
   const at = (Date) => ({
@@ -536,4 +559,122 @@ test('a program is over the day after its deadline', () => {
   A.ok(R.over(p('2026-12-22'), day))
   A.ok(!R.over(p(day), day))
   A.ok(!R.over(p(''), day))
+})
+/* A firm with its programs, for the rules about postings, seasons and sources */
+const house = { id: 'FRM-X', type: 'firm', values: { Firm: 'Alder & Co', 'Firm type': 'Elite boutique' } }
+const role = (id, v, from) => ({
+  id,
+  type: 'program',
+  values: { Firm: 'Alder & Co', 'Program name': id, Region: 'US', Status: 'Opened', Cycle: 'Summer 2028', 'Program type': 'Summer analyst', ...v },
+  from,
+})
+const job = (n) => `https://alder.example/jobs/${n}`
+test('a link is a posting, a page about the program, or a careers page', () => {
+  for (const u of [job(5512098), 'https://boards.example/alder?gh_jid=443', 'https://alder.wd1.example/en-US/Careers/job/New-York/Analyst_R-100'])
+    A.equal(R.linkKind(u, '2028 Summer Analyst'), 'posting', u)
+  A.equal(R.linkKind('https://alder.example/students/restructuring-program', 'Restructuring Summer Analyst'), 'program')
+  for (const u of ['https://alder.example/careers', 'https://alder.example/careers/students/', 'https://alder.example/search-jobs?q=analyst'])
+    A.equal(R.linkKind(u, '2028 Summer Analyst'), 'careers', u)
+  A.equal(R.linkKind('', 'x'), '')
+})
+test('of the postings of a firm, the US investment banking internship that closes first comes first', () => {
+  const l = [
+    role('no posting', { 'Application link': 'https://alder.example/careers' }),
+    role('over', { 'Application link': job(10001), Deadline: '2026-12-01' }),
+    role('closed', { 'Application link': job(10002), Status: 'Closed' }),
+    role('London', { 'Application link': job(10003), Region: 'UK' }),
+    role('older', { 'Application link': job(10004), Cycle: 'Summer 2027' }),
+    role('trading', { 'Application link': job(10005), Deadline: '2026-12-30' }),
+    role('banking later', { 'Application link': job(10006), Track: 'Investment banking: M&A and coverage', Deadline: '2027-02-01' }),
+    role('banking first', { 'Application link': job(10007), Track: 'Investment banking: M&A and coverage', Deadline: '2027-01-08' }),
+    role('full-time', { 'Application link': job(10008), Cycle: 'Full-time 2028' }),
+  ]
+  const ids = (c) => R.openPostings(house, [house, ...l], '2026-12-24', c).map((r) => r.id)
+  A.deepEqual(ids(), ['banking first', 'banking later', 'trading', 'older', 'full-time', 'London'])
+  A.deepEqual(ids('Full-time 2028'), ['full-time'])
+})
+test('a season is compared with the one before it, by the same kind of program', () => {
+  const l = [
+    role('28', { 'Opened on': '2026-11-23', Track: 'Investment banking: M&A and coverage' }),
+    role('28 research', { 'Opened on': '2026-09-01' }), // another kind of work says nothing about banking
+    role('27', { Cycle: 'Summer 2027', 'Opened on': '2025-12-15', Deadline: '2026-01-31', Track: 'Investment banking: M&A and coverage' }),
+    role('27 late', { Cycle: 'Summer 2027', 'Opened on': '2026-07-21', Track: 'Investment banking: M&A and coverage' }), // a late extra
+    role('26 abroad', { Cycle: 'Summer 2026', 'Opened on': '2025-01-10', Region: 'UK' }),
+  ]
+  const [a, b, c] = R.seasons(house, [house, ...l], ['Summer 2028', 'Summer 2027', 'Summer 2026'])
+  A.deepEqual([a.opened, a.moved], ['2026-11-23', 22])
+  A.deepEqual([b.opened, b.due, b.moved], ['2025-12-15', '2026-01-31', null])
+  A.equal(c.opened, '')
+  // A season with no day in between: nothing is compared across it.
+  const gap = [l[0], role('26', { Cycle: 'Summer 2026', 'Opened on': '2024-12-02' })]
+  A.equal(R.seasons(house, [house, ...gap], ['Summer 2028', 'Summer 2027', 'Summer 2026'])[0].moved, null)
+})
+test('a fact leads back to the page it is from, through what it was worked out from', () => {
+  const src = (quote) => ({ url: job(10007), quote, at: '2026-12-20', by: 'watcher' }),
+    r = role('28', { Deadline: '2027-01-08', Location: 'New York, NY' }, { Deadline: src('Apply by January 8, 2027.'), Location: src('') }),
+    all = [house, r],
+    p = (x, n) => R.proof(x, n, all, '2026-12-24')
+  A.deepEqual([p(r, 'Deadline').kind, p(r, 'Deadline').quote], ['stated', 'Apply by January 8, 2027.'])
+  A.equal(p(r, 'Location').kind, 'page')
+  A.equal(p(r, 'Region').kind, 'none', 'nothing is claimed for a value without a source')
+  const next = p(house, 'Next deadline')
+  A.equal(next.kind, 'worked')
+  A.deepEqual([next.from[0].record.id, next.from[0].kind], ['28', 'stated'])
+  const group = p(r, 'Firm group')
+  A.deepEqual([group.value, group.kind, group.from[0].name], ['Elite boutique', 'worked', 'Firm type'])
+})
+test('every type of firm is in one group, and the groups stand in the order of the list', () => {
+  const g = R.schema.firmGroups
+  A.deepEqual(Object.keys(g).filter((k) => !R.schema.lists['Firm group'].includes(k)), [])
+  for (const t of R.schema.lists['Firm type']) A.ok(Object.values(g).flat().filter((x) => x === t).length <= 1, t)
+  A.equal(R.groupOf('Regional bank'), 'Middle market')
+  A.ok(R.rank(['a', 'b'], 'new') > R.rank(['a', 'b'], 'b'), 'a choice the page does not know yet comes last, not first')
+  // Banks first and trading last, the same in both lists, so that neither way of grouping puts a type out of its place.
+  A.deepEqual(R.schema.lists['Firm group'], ['Bulge bracket', 'Elite boutique', 'Middle market', 'Merchant bank', 'Private equity, credit and VC', 'Hedge fund', 'Asset and wealth management', 'Other', 'Trading and quant'])
+  A.deepEqual(R.schema.lists['Firm type'], R.schema.lists['Firm group'].flatMap((k) => g[k]))
+})
+test('a firm is found by each season it recruits for', () => {
+  const l = [role('a', {}), role('b', { Cycle: 'Full-time 2028' })]
+  A.equal(R.worked(house, 'Recruiting for', [house, ...l], '2026-12-24').value, 'Summer 2028; Full-time 2028')
+})
+test('numbers written as text sort as numbers, and the same place by name', () => {
+  const s = (id, School, rank) => ({ id, type: 'school', values: { School, 'Placement rank': rank } })
+  const l = [s('4', 'Birch', ''), s('1', 'Oak', '10'), s('2', 'Elm', '9'), s('3', 'Ash', '')]
+  A.deepEqual(Query.run(l, { type: 'school', where: {}, sort: 'Placement rank' }).map((r) => r.values.School), ['Elm', 'Oak', 'Ash', 'Birch'])
+})
+
+test('events that are over come after those ahead, whatever they are grouped by', () => {
+  const Groups = new Function('Rules', 'Query', 'Kit', `${src('../js/groups.js')};return Groups`)(R, Query, { today: () => '2026-12-24', show: (v) => v }),
+    e = (id, School, Date) => ({ id, type: 'event', values: { Event: id, School, Date, Ends: Date } }),
+    l = [e('past', 'Ash', '2026-12-01'), e('next', 'Zinnia', '2027-01-10'), e('none', '', '2027-01-10')]
+  A.deepEqual(Groups.make('event', 'School', l, l).map((g) => g.key), ['Zinnia', 'over', ''])
+  A.deepEqual(Groups.make('event', 'Date', l, l).map((g) => g.key), ['2027-01', 'over'])
+})
+
+test('one event at several schools is one row, and says whose it is', () => {
+  const ev = (id, School, Event, more = {}) => ({ id, type: 'event', values: { Event, School, Date: '2027-01-12', Firm: 'Bank A', Time: '4 PM to 5 PM', ...more } }),
+    l = [
+      ev('1', 'North', 'Bank A Resume Workshop'),
+      ev('2', 'West', 'Bank A: Resume Workshop (virtual)', { Time: '2 PM to 3 PM MT' }),
+      ev('3', 'South', 'Bank A Resume Workshop', { Time: '16:00-17:00 ET', Organizer: 'Bank A' }),
+      ev('4', 'North', 'Bank A Resume Workshop', { Time: '7 PM to 8 PM' }), // another hour
+      ev('5', 'South', 'Meet the Team, Part 1'),
+      ev('6', 'North', 'Meet the Team, Part 2'),
+      ev('7', 'North', 'Spring Career Fair', { Firm: '' }),
+      ev('8', 'South', 'Spring Career Fair', { Firm: '' }), // no firm: each school has its own
+      ev('9', 'North', 'National Pitch', { 'Who may attend': 'Students at any college' }),
+      ev('10', 'North', 'Regional Final', { 'Who may attend': 'Students at some colleges', Colleges: 'North; East; South' }),
+    ],
+    ids = (o) => Query.run(l, { type: 'event', ...o }).map((r) => r.id).sort((a, b) => a - b).join(),
+    says = (i) => {
+      const x = Query.reach(l[i - 1], l)
+      return x && `${x.say}: ${x.at.map((e) => e.name).join()}`
+    }
+  A.equal(ids({}), '3,4,5,6,7,8,9,10')
+  A.equal(ids({ apart: true }), '1,2,3,4,5,6,7,8,9,10')
+  A.equal(ids({ where: { School: ['West'] } }), '3') // found by any school that lists it
+  A.equal(says(1), 'Multiple: North,South,West')
+  A.equal(says(9), 'Open: North')
+  A.equal(says(10), 'Multiple: North,East,South')
+  for (const i of [4, 5, 6, 7, 8]) A.equal(says(i), null)
 })

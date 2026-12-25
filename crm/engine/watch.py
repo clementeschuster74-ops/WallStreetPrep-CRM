@@ -8,8 +8,9 @@
 While the app is open it does this by itself, without a pause (keep): see `pace` for how often each board is read.
 
 What saves by itself: a program the firm's own board lists, its deadline, its places, and that it closed. Each change
-keeps its link, the old value and an undo. What waits for a person: anything found by search, any posting whose board
-does not say where it is, and any deadline the posting gives without a year or gives in two ways.
+keeps its link, the old value and an undo. A deadline given without a year, or in two ways, saves as the first day it
+can mean, and says so. Nothing waits for a person: what was found by search, and a posting that does not say where it is
+or whom it is for, lies aside under "Left out" in Updates.
 
 Closed needs the posting to be missing from every full read of a board for at least 20 minutes. A board that suddenly
 lists nothing has to do so for 6 hours. A board that cannot be read changes nothing at all.
@@ -32,9 +33,11 @@ import facts
 import intake
 import workbooks
 from intake import fold
-from store import DATA, HERE, OPENINGS, PUBLIC, SOURCES, Store, digest, load, locked, next_id, now, save
+from store import DATA, GUESS, HERE, OPENINGS, PUBLIC, SOURCES, Store, digest, load, locked, next_id, now, save
 
 EVERY, HOT, SLOW = 5 * 60, 60, 2.5 * 3600  # seconds between reads of a board: most, one that is about to open, one that said no lately
+FINISH = re.compile(r'\b(?:graduating|(?:expected|anticipated|planned) (?:to graduate|graduation)|graduation (?:date|year)|(?:will|to|must|who) graduate|graduate (?:in|by|between)|class of|on track to receive|(?:pursuing|enrolled)\b[^\n]{0,80}?\b(?:degree|bachelor|program|universit|college)\w*)\b(?=([^\n]{0,100}))', re.I)  # what a posting for students says before the year they finish
+WORKED = re.compile(r'(?<!0[-–])(?<!0 to )\b(?:[1-9]|one|two|three|four|five|six|seven|eight|nine|ten)\b\+?(?:\s*(?:[-–]|to|or)\s*\w+\+?)?\s+years?\b[^\n.]{0,60}\bexperience\b', re.I)  # what one for people with a job says. A firm's own history is longer
 SHARE, LATELY = 10, 7 * 86400  # no site is kept busy for more than a tenth of the time; how long a no is remembered
 AGAIN, EMPTY = 20 * 60, 6 * 3600  # seconds before one missing posting is believed, and a whole empty board
 BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
@@ -89,6 +92,11 @@ def pace(src, st, at, hot):
 
 
 # ---- Reading ----
+def for_students(text, cycle):
+    """Whether a page settles that a posting is for students: it names the year they finish, that season's or a later one, and asks for no years at work."""
+    return not WORKED.search(text) and any(int(y) >= int(cycle.split()[-1]) for m in FINISH.finditer(text) for y in re.findall(r'\b20\d\d\b', m[1]))
+
+
 def read(src, seen, sites, at):
     """(rows, problem). Each row is ready to compare: title, link, place, region, cycle, kind, opened, due."""
     client = boards.Client(sites)
@@ -124,10 +132,12 @@ def read(src, seen, sites, at):
                     place = f'{place}, {more["country"]}'.strip(', ')
                 day, words, sure = boards.deadline(more['text'], today)
                 due = min(filter(None, [more.get('due') or due, sure and day]), default='')  # when a page gives two, the earlier is safe
-                page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']),
+                page = dict(page=True, words=words if due and due == day else '', ends=src['provider'] == 'workday' and bool(due) and due == more.get('due') and due != day, maybe=[day, words] if day and not sure and not due else [], form=boards.not_yet(r['role'], more['text']),
                             facts=facts.facts(r['role'], more['text'], more.get('form') or (), boards.where(place, r['role'])[1]))
                 if not due:
                     page['past'] = boards.passed(more['text'], today)
+                if near and for_students(more['text'], program[0]):  # the title leaves it open, and its page settles it
+                    near = False
                 (jobs.add if boards.hires(r['role'], more['text']) else jobs.discard)(r['url'])
                 looked[r['url']] = done
             except (boards.Blocked, boards.HTTPError) as e:  # the site has had enough: the rest are asked for on a later run
@@ -243,7 +253,7 @@ class Book:
             if row.get('page') or row['due'] and not p.get('read'):
                 p['dues'] = {k: v for k, v in {**p.get('dues', {}), sid: row['due']}.items() if v and k in p['src']}
                 was, p['due'] = p['due'], min(p['dues'].values(), default='')
-                if row.get('page'):  # `maybe` is a deadline for a person to confirm, `form` says it takes no applications yet
+                if row.get('page'):  # `maybe` is a deadline that leaves something open, `form` says it takes no applications yet
                     p.update(read=p.get('read') or self.today, maybe=row['maybe'], form=row['form'])
                     if p['due'] == row['due']:
                         p.update(words=row['words'], ends=row['ends'])
@@ -278,17 +288,21 @@ class Book:
             if x.get(name) and x[name] < boards.first_day(r['values']['Cycle']):
                 x[name] = ''
         r['values'] = {k: v for k, v in r['values'].items() if v}
+        def day(p):
+            """The last day to apply. Without a sure one, the first day the posting can mean, unless that is most of a year away: then it is over."""
+            maybe = (p.get('maybe') or [''])[0]
+            return p['due'] or (maybe if self.today <= maybe <= (dt.date.fromisoformat(self.today) + dt.timedelta(270)).isoformat() else '')
         for p in r['postings']:  # an "anticipated" last day closes nothing while the firm still lists the posting
             if not p.get('closed') and p['due'] and p['due'] < self.today and boards.SOFT.search(p.get('words', '')):
                 p.setdefault('facts', {})['Announced last day'] = [p['due'], p['words'], self.at]
                 p.update(due='', dues={}, words='')
         up = [p for p in r['postings'] if not p.get('closed') and not (p['due'] and p['due'] < self.today)]
-        best = min(up, key=lambda p: (p['due'] or '9999', p['link'])) if up else None
+        best = min(up, key=lambda p: (day(p) or '9999', p['link'])) if up else None
         last = max(r['postings'], key=lambda p: (p.get('closed', ''), p['due']))
         form = up and all(p.get('form') for p in up) and up[0]['form']
         want = {'Status': 'Expected' if form else 'Opened' if up else 'Closed'}
         if up:
-            want.update({'Application link': best['link'], 'Deadline': best['due'], 'Location': '; '.join(dict.fromkeys(x for p in up for x in p['place'].split('; ') if x))[:300], 'Opened on': min((p['opened'] for p in up if p['opened']), default='')})
+            want.update({'Application link': best['link'], 'Deadline': day(best), 'Location': '; '.join(dict.fromkeys(x for p in up for x in p['place'].split('; ') if x))[:300], 'Opened on': min((p['opened'] for p in up if p['opened']), default='')})
         old, fresh = dict(r['values']), 'new' in r
         drop = r.pop('new', '')
         if len(up) == 1 and fold(up[0].get('title', '')) not in ('', fold(old['Program name'])):
@@ -327,7 +341,9 @@ class Book:
                     said = 'The last day it gave has passed, and the firm still lists it.' if 'Announced last day' in best.get('facts', {}) else 'The posting gives no deadline any more.'
                 elif field == 'Deadline' and best.get('ends'):  # some firms' last day is the day before this one
                     said = 'The day the firm’s board takes the posting down. Apply before it.'
-                quote = form if value == 'Expected' else best.get('words', '') if field == 'Deadline' and value else ''
+                elif field == 'Deadline' and not best['due']:
+                    said = GUESS
+                quote = form if value == 'Expected' else best['maybe'][1] if field == 'Deadline' and value and not best['due'] else best.get('words', '') if field == 'Deadline' and value else ''
                 self.note(r, field, old.get(field, ''), value, source, said, {'Status': '' if form else 'opened again' if old.get('Status') == 'Closed' else 'opened', 'Deadline': 'changed its deadline' if old.get('Deadline') and value else ''}.get(field, ''), quote)
         # What its postings say about themselves, where all that say it agree. Filling a blank is not news; a new answer is.
         for field in facts.FIELDS if any('facts' in p for p in up) else ():
@@ -341,10 +357,12 @@ class Book:
                 self.note(r, field, was, told[0][0], told[0][3], quote=told[0][1])
         if fresh:
             self.count['new'] += 1
+            if want.get('Deadline') and not best['due']:
+                self.note(r, 'Deadline', '', want['Deadline'], best['link'], GUESS, quote=best['maybe'][1])
             self.note(r, '', '', r['values']['Program name'], r['values'].get('Application link') or last['link'], drop=drop)
 
     def ask(self, src, row, why, by='watcher', how='job board', quote=''):
-        """A person decides this one."""
+        """Not sure enough to save. It lies aside."""
         id_ = digest('ask', row['link'])
         saved = any(p['link'] == row['link'] for r in self.programs for p in r['postings'])
         if saved or any(q['id'] == id_ for q in self.public['queue']):
@@ -358,18 +376,7 @@ class Book:
     def tidy(self):
         """A question the boards have since answered needs no person."""
         links = {p['link'] for r in self.programs for p in r['postings']}
-        known, kept = {q['id']: q for q in self.public['queue']}, [q for q in self.public['queue'] if q['kind'] == 'new' and q['url'] not in links and not (q['row'].get('Deadline') and q['row']['Deadline'] < self.today)]
-        for r in self.programs:
-            maybe = [(p['maybe'], p['link']) for p in r['postings'] if p.get('maybe') and not p.get('closed') and p['maybe'][0] >= self.today]
-            if r['values'].get('Deadline') or r['values']['Status'] == 'Closed' or not maybe:
-                continue
-            (day, words), link = min(maybe)
-            id_ = digest('deadline', r['id'], day)
-            if id_ not in known:
-                self.count['review'] += 1
-            kept.append(known.get(id_) or dict(id=id_, kind='change', type='program', record=r['id'], label=f'{r["values"]["Firm"]}, {r["values"]["Program name"]}', column='Deadline', old='', new=day, row={}, url=link, quote=words,
-                                               why='The posting gives this day, but it is not certain that it is the last day to apply, or of which year.', how='job board', by='watcher', state='open', found=self.at))
-        self.public['queue'] = kept
+        self.public['queue'] = [q for q in self.public['queue'] if q['kind'] == 'new' and q['url'] not in links and not (q['row'].get('Deadline') and q['row']['Deadline'] < self.today)]
 
 
 # ---- One run ----
@@ -459,9 +466,9 @@ def leads(found, data=DATA, at=None):
             row = why or dict(title=title, link=link, place=places, region=region, cycle=program[0], kind=program[1], due=due, opened=opened)
             if not why and any(r['values']['Firm'] == x['firm'] and r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(title) for r in book.programs):
                 why = 'saved already'
-            if not why and not book.ask({'firm': x['firm']}, row, 'Found by a web search, because the firm’s board could not be read. Open the link before you approve it.', how='search', quote=str(x.get('quote', ''))):
+            if not why and not book.ask({'firm': x['firm']}, row, 'Found by a web search, because the firm’s board could not be read.', how='search', quote=str(x.get('quote', ''))):
                 why = 'known already'
-            said.append((title, why or 'waiting for review'))
+            said.append((title, why or 'left aside'))
         save(data, PUBLIC, public)
     return said
 

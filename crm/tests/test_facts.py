@@ -24,6 +24,11 @@ class Facts(unittest.TestCase):
             ('You must be work authorized in the United States without the need for employer sponsorship.', 'No'),
             ('We offer visa sponsorship to interns who qualify.', 'Yes'),
             ('Visa sponsorship is decided on a case-by-case basis for applicants.', 'Case by case'),
+            ('We will not sponsor applicants for work visas for individuals who are not enrolled in, or do not graduate with, a degree in a STEM field of study.', 'Case by case'),
+            ('We will not sponsor applicants for work visas for individuals who are not enrolled in, or do not graduate with, a degree in a field of study that two departments consider to be a STEM field.', 'Case by case'),
+            ('We are unable to sponsor candidates who do not have unrestricted work authorization, and a bachelor’s degree is required.', 'No'),
+            ('We will not sponsor applicants for work visas; candidates that do not hold U.S. work authorization at graduation from their degree program are not eligible.', 'No'),
+            ('The firm will not sponsor work visas or take part in STEM OPT for this position.', 'No'),
             ('Will you now or in the future require sponsorship for employment visa status?', ''),
             ('We do not only advise financial sponsors; we hire applicants who like deals.', ''),
             ('We offer visa sponsorship to interns.\nWe cannot offer visa sponsorship to applicants for this role.', ''),
@@ -63,11 +68,14 @@ class Facts(unittest.TestCase):
             ('$110,000 — $110,000 USD', '$110,000 a year'),
             ('The base salary range for this role is $15,000 to $17,000 per month.', '$15,000 to $17,000 a month'),
             ('We have advised on over $100 billion of deals and pay well.', ''),
+            ('Salary: $2,115.38 / week', '$2,115.38 a week'),
+            ('Salary: $2,115.38', ''),
+            ('Salary: $6,000 in total for the summer', '$6,000 in all'),
             ('Interns get a $5,000 sign-on bonus on top of their pay.', ''),
         ])
 
     def test_review_tests_and_time(self):
-        self.check('Review type', [('Applications will be reviewed on a rolling basis.', 'Rolling'), ('Application deadline: Rolling basis', 'Rolling'), ('We keep the ball rolling.', '')])
+        self.check('Review type', [('Applications will be reviewed on a rolling basis.', 'Rolling'), ('Application deadline: Rolling basis', 'Rolling'), ('We review applications on a non-rolling basis.', 'Fixed window'), ('Applications are not reviewed on a rolling basis.', 'Fixed window'), ('We do not have a deadline and we review on a rolling basis.', 'Rolling'), ('We keep the ball rolling.', '')])
         self.check('Test provider', [('You will receive a link to our pre-interview assessment, Suited.', 'Suited'), ('A video interview powered by HireVue.', 'HireVue'), ('Methods suited to industrial businesses, and a test of character.', '')])
         self.check('Online test', [('You must complete the Suited assessment.', 'Required'), ('We run vendor risk assessments.', '')])
         self.check('Deadline time', [('The application deadline is January 3 at 11:59 PM PST.', '11:59 PM PST'), ('Coffee is at 9 AM.', '')])

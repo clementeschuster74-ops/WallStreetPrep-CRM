@@ -69,7 +69,7 @@ for (const [w, h, scheme] of [
       bad = new Set()
     try {
       await p.goto('file://' + path.join(ui, 'preview.html'))
-      await p.waitForSelector('.homecard .item')
+      await p.waitForSelector('.homecard a.item')
       const look = async (name) => {
         await p.waitForTimeout(120)
         for (const x of await p.evaluate(
@@ -124,6 +124,17 @@ for (const [w, h, scheme] of [
         await p.evaluate((l) => App.openList('program', { look: l }), l)
         await look(l)
       }
+      await p.evaluate(() => App.openList('program'))
+      for (const id of await p.locator('.popwrap > .btn:visible').evaluateAll((l) => l.map((e) => e.id))) {
+        await p.click('#' + id)
+        await look('the menu ' + id)
+        await p.keyboard.press('Escape')
+      }
+      await p.evaluate(() => App.go('ask'))
+      await p.click('.talkbar')
+      await look('past chats')
+      await p.keyboard.press('Escape')
+      await p.evaluate(() => App.openList('program'))
       await p.keyboard.press('n')
       await look('add')
       await p.keyboard.press('Escape')
@@ -135,8 +146,12 @@ for (const [w, h, scheme] of [
         await p.waitForSelector('td.title a')
         await p.click('td.title a')
         await look('beside a list')
-        await p.click('.askbtn')
+        await p.keyboard.press('a')
+        await p.waitForSelector('#peek .chat')
         await look('assistant')
+        await p.keyboard.press('Escape')
+        await p.click('[data-do=fold]')
+        await look('the menu folded')
       }
     } finally {
       await b.close()

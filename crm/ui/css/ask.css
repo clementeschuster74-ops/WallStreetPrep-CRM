@@ -1,4 +1,4 @@
-/* Ask: the conversations on the left, the conversation in the middle, and the same conversation beside another screen.
+/* Ask: the conversation, the past ones in a menu at the top right, and the same conversation beside another screen.
    Every size, corner and color comes from the top of app.css. */
 
 /* The page takes the height there is, and only the log and the list of conversations scroll. */
@@ -10,8 +10,6 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template: minmax(0, 1fr) / 240px minmax(0, 1fr);
 }
 .head:has(+ .askpage) {
   flex-wrap: nowrap;
@@ -26,25 +24,33 @@
   flex: none;
 }
 
-/* The conversations */
+/* Past chats: a menu under its button, over the page */
 .chats {
+  position: absolute;
+  top: 4px;
+  right: 16px;
+  z-index: 40;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--line);
+  width: min(340px, calc(100% - 24px));
+  max-height: min(520px, calc(100% - 24px));
+  border-radius: var(--R);
   background: var(--page);
+  box-shadow: var(--float);
+  animation: rise-in 0.12s var(--ease);
 }
 .chats-top {
   display: grid;
   gap: 8px;
-  padding: 16px 12px 8px;
+  padding: 12px 12px 4px;
 }
 .chats-top input:not(:hover, :focus) {
   border-color: var(--line-2);
 }
 .chats-list {
-  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0 12px 16px;
+  padding: 0 12px 12px;
 }
 .chats-list > :is(p, .btn) {
   margin: 8px;
@@ -111,6 +117,14 @@
   height: 100%;
   min-height: 0;
 }
+.logframe {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+}
 /* Its own height is the measure for the newest turn below. Room for a scroll bar is kept on both sides, so it stays centered. */
 .chatlog {
   flex: 1;
@@ -121,7 +135,7 @@
 .messages,
 .composer,
 .greet,
-.talk > .asks {
+.opening > .asks {
   width: 100%;
   max-width: 768px;
   margin-inline: auto;
@@ -191,20 +205,14 @@ button.work {
 button.work:hover {
   color: var(--strong);
 }
+.work .icon {
+  transition: rotate 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+}
 .work[aria-expanded='true'] .icon {
   rotate: 90deg;
 }
 .work .clock {
   font-variant-numeric: tabular-nums;
-}
-.spin {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--line-2);
-  border-top-color: var(--brand);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
 }
 .how {
   display: grid;
@@ -478,7 +486,7 @@ button.work:hover {
   margin-top: 4px;
 }
 
-/* In the bar: what the question is about, who answers, and the way to the end of the answer. composer.css draws the bar. */
+/* In the bar: what the question is about, and the way to the end of the answer. composer.css draws the bar. */
 .about {
   display: inline-flex;
   align-items: center;
@@ -500,57 +508,6 @@ button.work:hover {
 .about .iconbtn {
   color: inherit;
 }
-/* Its place is kept, so nothing beside it moves. */
-.further.off {
-  visibility: hidden;
-}
-/* Both words lie in one place, as wide as the longer one. */
-.either {
-  display: grid;
-  justify-items: end;
-}
-.either > * {
-  grid-area: 1 / 1;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.either > [aria-hidden='true'] {
-  visibility: hidden;
-}
-/* It stands off the bar as its other menus do, at the end it opens from. */
-.composer .popwrap {
-  position: static;
-}
-.composer .pop {
-  inset: auto 0 calc(100% + 8px) auto;
-  width: 300px;
-  border-radius: var(--R-menu);
-  cursor: default;
-}
-.answerers {
-  padding: 8px;
-}
-.answerers dt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--strong);
-  font-weight: 500;
-}
-.answerers dt .icon + .icon,
-.answerers dt .icon:last-child:not(:first-child) {
-  margin-left: auto;
-  color: var(--brand);
-}
-.answerers dd {
-  margin: 0;
-  padding-left: 24px;
-  color: var(--muted);
-}
-.answerers dd + dt {
-  margin-top: 12px;
-}
 .earlier button {
   display: block;
   width: 100%;
@@ -562,19 +519,6 @@ button.work:hover {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* A narrow bar keeps what the question is about and leaves out words. The line under it says who answers. */
-@container (max-width: 472px) {
-  .rest,
-  .answerer {
-    display: none;
-  }
-}
-@container (max-width: 340px) {
-  .popwrap:has(.either),
-  .btn > .down {
-    display: none;
-  }
-}
 .fine {
   margin-top: auto;
   padding: 8px 16px;
@@ -582,37 +526,50 @@ button.work:hover {
   text-align: center;
 }
 
-/* A new conversation: a greeting, the box, and questions that the records can answer. The box keeps the room it has and grows
-   over what is under it. */
-.begin {
+/* A new conversation: a greeting and questions that the records can answer, over the bar. The bar stands where it stays. */
+.opening {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
 }
-.begin .greet {
+.opening > .greet {
   margin-top: auto;
   padding-block: 24px 20px;
   font-size: var(--t-big);
   line-height: 28px;
   text-align: center;
 }
-.begin .composer {
-  z-index: 3;
-  flex: none;
-  height: calc(88px + var(--h));
-  padding-top: 0;
-}
-.begin .composer textarea {
-  min-height: 48px;
-}
-.begin .composer .pop {
-  inset-block: calc(100% + 8px) auto;
-}
-/* Each question has 12px of its own above its words, so it stands as far under the box as the greeting stands over it. */
-.begin > .asks {
+.opening > .asks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin-bottom: auto;
-  padding-block: 12px;
+  padding-bottom: 24px;
 }
-.begin > .fine {
-  margin-top: 0;
+.opening .asks li {
+  border: 0;
+}
+.opening .asks button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  height: 100%;
+  padding: 11px calc(var(--in) - 1px); /* with its border, in line with the bar */
+  border: 1px solid var(--line);
+  border-radius: var(--R);
+}
+.opening .asks button:hover {
+  border-color: var(--line-2);
+}
+.opening .asks span {
+  font-weight: 500;
+}
+.opening .asks small {
+  grid-column: 2;
+  text-align: start;
 }
 
 /* Beside another screen: the same, in a narrow column */
@@ -727,29 +684,7 @@ dialog.memory {
   overflow-wrap: anywhere;
 }
 
-/* Narrower windows: the conversations open over the page */
-.talkbar {
-  display: none;
-}
-@media (max-width: 1099px) {
-  .askpage {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .chats {
-    display: none;
-  }
-  .showing .chats {
-    display: flex;
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 5;
-    width: min(300px, 86vw);
-    box-shadow: var(--float);
-  }
-  .talkbar {
-    display: inline-flex;
-  }
-}
+/* Narrower windows */
 @media (max-width: 1023px) {
   #main:has(> .askpage) {
     height: calc(100dvh - 52px);
@@ -762,7 +697,7 @@ dialog.memory {
   }
   .composer,
   .greet,
-  .talk > .asks {
+  .opening > .asks {
     padding-inline: 12px;
   }
   .asks button {
@@ -776,6 +711,13 @@ dialog.memory {
     flex: 1 0 100%;
     padding-left: 32px;
     text-align: start;
+  }
+  .opening > .asks {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .opening .asks .tile-icon + span + small {
+    padding-left: 0;
   }
   .outage {
     flex-wrap: wrap;
@@ -793,6 +735,10 @@ dialog.memory {
 }
 @media (max-width: 479px) {
   .head:has(+ .askpage) :is(.word, .crumb, .slash) {
+    display: none;
+  }
+  /* The name of the page stays. What a new chat is, its icon says. */
+  .head:has(+ .askpage) .btn[data-do='asknew'] > span {
     display: none;
   }
 }

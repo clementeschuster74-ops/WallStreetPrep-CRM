@@ -14,7 +14,7 @@ from collections import Counter
 
 import intake
 from intake import Refused, TYPES, fold
-from store import DATA, FIELDS, OWN, PRIVATE, PUBLIC, Store, digest, load, locked, save, view
+from store import DATA, FIELDS, OWN, PRIVATE, PUBLIC, Store, digest, load, locked, renames, save, view
 
 FILE, BY, PICTURES = 'workbooks.json', 'XLSX', ('.png', '.jpg', '.webp', '.svg')
 
@@ -73,36 +73,56 @@ def look_at(rows):
 
 def export(store, out=DATA):
     """Writes each record and field that the workbooks gave, with the value it has now. No history, nothing removed, nothing waiting.
-    A value that a person gave since is left out; a record they renamed goes under the workbook's name. So does nothing that only they added."""
+    A value that a person gave since is left out; a record they renamed goes under the workbook's name. So does nothing that only they added.
+    Of two records that became one, each value still belongs to the record it was given for: what a person wrote on either stays here."""
     own, public, seen = load(store.private, OWN), {r['id']: r for r in load(store.data, PUBLIC)['records']}, store.view()
     page, at = {r['id']: r for r in seen['records']}, {x['id']: x['record'] for x in seen['activity']}  # at: where a line's record is by now
-    left, made, sets, theirs, gave = dict(names_and_contacts=0, added_by_people=0), {}, {}, set(), {}
-    lines = [(x, page[at[x['id']]]) for x in own['activity'] if not x.get('undone') and not x.get('undoes') and at.get(x['id']) in page]
-    for x, r in lines:
+    left, made, sets, theirs, gave, followed = dict(names_and_contacts=0, added_by_people=0), {}, {}, set(), {}, set()
+    was = {x['id']: x['was'] for x in seen['activity'] if x.get('was')}  # the record a line was for, when that became part of another
+    joins = [x for x in own['activity'] if x.get('into') and not x.get('undone')]
+    named_anew, parts = {y['id'] for x in joins for y in renames(x, own)}, {}
+    lines = [(x, page[at[x['id']]], was.get(x['id'], at[x['id']])) for x in own['activity'] if not x.get('undone') and not x.get('undoes') and not x.get('into') and at.get(x['id']) in page]
+    lines.sort(key=lambda l: l[2] != l[1]['id'])  # what the record that stayed was given comes first
+    for x, r, i in lines:
         mine = BY in x['by'].split(', ')
         for k, v in (x['values'] if x['field'] == '' and x.get('values') else {x['field']: x['value']}).items():
-            (theirs.discard if mine else theirs.add)((r['id'], k))
+            if x['id'] in named_anew:  # nobody's answer: what it names has another name now, and clean() finds that
+                followed.add((i, k))
+                continue
+            (theirs.discard if mine else theirs.add)((i, k))
             if mine:
-                gave.setdefault(r['id'], {})[k] = v
+                gave.setdefault(i, {})[k] = v
+                if i != r['id'] and i not in public:
+                    parts.setdefault(r['id'], {}).setdefault(k, v)
         if mine and x['field'] == '':
             made[r['id']] = {}
-    plain = lambda r: {**public.get(r['id'], {'values': {}})['values'], **gave.get(r['id'], {})}  # without what people said
+    plain = lambda r: {**parts.get(r['id'], {}), **public.get(r['id'], {'values': {}})['values'], **gave.get(r['id'], {})}  # without what people said
     ours = {i: dict(r, values=plain(r)) for i, r in page.items() if i in public or i in made}
     named = {(r['type'], fold(intake.title_of(r))) for r in ours.values()}
     only_theirs = {(r['type'], fold(intake.title_of(r))) for i, r in page.items() if i not in ours} - named
+    kept = {}  # {what names a record that became part of another: the one that stayed}
+    for x in joins:
+        r = ours.get(at.get(x['id']))
+        if r:
+            up = TYPES[r['type']].get('parent')
+            kept[x['record']] = kept[r['type'], fold(r['values'].get(up)) if up else '', fold(x['old'])] = r
 
     def private(text):
         left['names_and_contacts'] += (bad := bool(text and intake.person(text)))
         return bad
 
-    def clean(type_, values):
+    def clean(type_, values, of):
         """Without a value that reaches someone, or names what only people added. None when the record makes no sense without it."""
-        out = {}
+        out, named_by = {}, {**of, **values}
         for k, v in values.items():
             f = intake.field_of(type_, k)
             if not f or not v:
                 continue
-            r = ours.get(v) if f['kind'] == 'ref' else None
+            r = (ours.get(v) or kept.get(v)) if f['kind'] == 'ref' else None
+            if f['kind'] == 'ref' and not r:
+                up = TYPES[f['to']].get('parent')
+                stayed = kept.get((f['to'], fold(named_by.get(up)) if up else '', fold(v)))
+                v = intake.title_of(stayed) if stayed else v
             if private(v) or f['kind'] == 'ref' and not r and (v in page or (f['to'], fold(v)) in only_theirs):
                 if f.get('need') or k in TYPES[type_]['same'][:2]:
                     return None
@@ -110,23 +130,33 @@ def export(store, out=DATA):
             out[k] = {'of': name_of(r['type'], r['values'])} if r else v  # a record that is named by its number is written out by name
         return out
     made = {}
-    for x, r in lines:
+    for x, r, i in lines:
         if BY not in x['by'].split(', '):
             left['added_by_people'] += 1
             continue
         new = x['field'] == '' and bool(x.get('values'))
         needed = {*name_of(r['type'], r['values']), *(f['name'] for f in TYPES[r['type']]['fields'] if f.get('need'))}
-        now = {k: gave[r['id']][k] if (r['id'], k) in theirs else r['values'].get(k, '') for k in (x['values'] if new else [x['field']]) if (r['id'], k) not in theirs or new and k in needed}
-        now = published(r, now)
+        now = {k: gave[i][k] if (i, k) in theirs or (i, k) in followed or i != r['id'] or not gave[i][k] else r['values'].get(k, '') for k in (x['values'] if new else [x['field']]) if (i, k) not in theirs or new and k in needed}
+        now = published(r if i == r['id'] else dict(r, values=gave[i]), now)
         same = now == (x['values'] if new else {x['field']: x['value']})
         base = dict(type=r['type'], at=x['at'], **{k: x[k] for k in ('source', 'quote') if x.get(k) and (same or new and k == 'source') and not ELSEWHERE.search(x[k]) and not private(x[k])})
-        if new:
+        if i != r['id'] and i in public:  # a copy that starts has that record of the updater's by itself
+            if now:
+                sets[i, x['field']] = dict(base, of=name_of(r['type'], public[i]['values']), values=now)
+        elif i != r['id'] and r['id'] in public and r['id'] not in made:  # it filled blanks of the updater's record
+            for k, v in now.items():
+                if v and r['values'].get(k) == v and not public[r['id']]['values'].get(k):
+                    sets[r['id'], k] = dict(base, of=name_of(r['type'], public[r['id']]['values']), values={k: v})
+        elif i != r['id'] and r['id'] in made:
+            to = made[r['id']]['values']
+            to.update({k: v for k, v in now.items() if v and not to.get(k) and not (r['id'] in gave and (r['id'], k) in theirs)})
+        elif new:
             made[r['id']] = dict(base, values=now)
         elif r['id'] in made:
             made[r['id']]['values'].update(now)
         elif r['id'] in public and now:
             sets[r['id'], x['field']] = dict(base, of=name_of(r['type'], public[r['id']]['values']), values=now)
-    rows = [y for r in [*made.values(), *sets.values()] if (y := dict(r, values=clean(r['type'], r['values'])))['values']]
+    rows = [y for r in [*made.values(), *sets.values()] if (y := dict(r, values=clean(r['type'], r['values'], r.get('of', {}))))['values']]
     with locked(store.private):  # this copy has them all, and never brings them in again
         own = load(store.private, OWN)
         own['brought'] = sorted({*own.get('brought', ()), *map(mark, rows)})
@@ -173,13 +203,18 @@ def bring_in(store):
         own, public = load(store.private, OWN), load(store.data, PUBLIC)
         page, wrote, done = view(public, own), [], own.setdefault('brought', [])
         at = {x['id']: x['record'] for x in page['activity']}  # a record that the updater has too goes by its number
-        lines = [(x, at.get(x['id'], x['record'])) for x in own['activity'] if not x.get('undoes')]
+        was = {x['id']: x['was'] for x in page['activity'] if x.get('was')}
+        lines = [(x, at.get(x['id'], x['record'])) for x in own['activity'] if not x.get('undoes') and not x.get('into')]
         ours = {i for x, i in lines if x['field'] == '' and x.get('values')}
         gone = intake.Saved([dict(type=x['type'], values=x['values']) for x, _ in lines if x.get('undone') and BY in x['by'].split(', ') and x['field'] == '' and x.get('values')])
+        # What a person joined with another, or took out, does not come back either. What names the first names the one that stayed.
+        first = {**{r['id']: r for r in public['records']}, **{x['record']: x for x in own['activity'] if x['field'] == '' and x.get('values')}}
+        ended = [x for x in own['activity'] if x['field'] == '' and x.get('values') is None and not x.get('undoes') and not x.get('undone') and x['record'] in first]
+        away = intake.Saved([dict(id=at.get(x['id']) if x.get('into') else '', type=first[x['record']]['type'], values=first[x['record']]['values']) for x in ended])
         saved, before = {r['id']: r for r in page['records']}, {}  # before: what a record was called until someone renamed it
         for x in reversed(own['activity']):
             r = before.get(at.get(x['id']), [saved.get(at.get(x['id']))])[-1]
-            if r and x['field'] in TYPES[r['type']]['same']:
+            if r and x['id'] not in was and x['field'] in TYPES[r['type']]['same']:
                 before.setdefault(r['id'], []).append(dict(r, values={**r['values'], x['field']: x['old']}))
         before = intake.Saved([r for rs in before.values() for r in rs])
 
@@ -192,6 +227,10 @@ def bring_in(store):
             if head and n.isdigit():
                 last[head] = max(last.get(head, 0), int(n))
 
+        def stayed(type_, values):
+            r = away.find(type_, values)
+            return r and saved.get(r['id'])
+
         def named(type_, values):
             """The values as they are written here, or None while a record they name is not here yet."""
             out = {}
@@ -200,10 +239,15 @@ def bring_in(store):
                 if not f:
                     continue
                 if isinstance(v, dict):
-                    r = find(f['to'], v['of'])
+                    r = find(f['to'], v['of']) or stayed(f['to'], v['of'])
                     if not r:
                         return None
                     v = r['id']
+                elif f['kind'] == 'ref' and v:
+                    to = TYPES[f['to']]
+                    name = {to['title']: v, **({to['parent']: values.get(to['parent'])} if to.get('parent') else {})}
+                    r = not find(f['to'], name) and stayed(f['to'], name)
+                    v = intake.title_of(r) if r else v
                 out[k] = v
             return out
         waiting = todo
@@ -217,7 +261,7 @@ def bring_in(store):
                     later.append(row)
                     continue
                 found = find(row['type'], row.get('of') or values)
-                if not found and gone.find(row['type'], row.get('of') or values):  # someone took it out here
+                if not found and (gone.find(row['type'], row.get('of') or values) or away.find(row['type'], row.get('of') or values)):  # someone took it out here
                     done.append(mark(row))
                     continue
                 if 'of' in row and not found:

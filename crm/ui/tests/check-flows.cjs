@@ -21,7 +21,9 @@ describe('flows', { concurrency: 4 }, () => {
     await browser.close()
     web.close()
   })
-  const flow = (name, hash, run, o = {}) =>
+  /* What the Internships page shows first. */
+const coming = (r) => r.type === 'program' && r.values.Cycle === 'Summer 2028' // the season the list starts on
+const flow = (name, hash, run, o = {}) =>
     test(name, async () => {
       const c = await browser.newContext({
           viewport: { width: o.w || 1440, height: o.h || 900 },
@@ -36,7 +38,6 @@ describe('flows', { concurrency: 4 }, () => {
       try {
         await p.addInitScript(() => {
           try {
-            localStorage.setItem('crm-me', '"AB"')
           } catch {}
         })
         await p.goto(URL_ + '#' + hash)
@@ -266,6 +267,42 @@ describe('flows', { concurrency: 4 }, () => {
     A.equal(await p.locator('.tracker tbody tr').count(), was)
   })
 
+  flow('tracker: role and area side by side; under a firm internships before full-time jobs, and investment banking first', 'home', async (p) => {
+    const firm = await p.evaluate(() => {
+      const l = App.D.records.filter((r) => r.type === 'program').slice(0, 5),
+        area = ['Sales and trading', 'Investment banking: M&A and coverage', 'Investment banking: M&A and coverage', '', 'Investment banking: M&A and coverage'],
+        firm = App.D.records.find((r) => r.type === 'firm').values.Firm
+      l.forEach((r, i) => Object.assign(r.values, { Firm: firm, Status: i === 4 ? 'Closed' : 'Opened', Deadline: '', Cycle: i === 1 ? 'Full-time 2028' : 'Summer 2028', Track: area[i], Division: i === 3 ? 'Healthcare' : '', 'Graduating class': 'December 2028 to June 2029' }))
+      App.take({ ...App.D, records: App.D.records.filter((r) => r.type !== 'program' || l.includes(r)) })
+      App.openList('program', { look: 'tracker', where: {} })
+      return firm
+    })
+    A.deepEqual(await p.locator('.tracker thead th').allInnerTexts().then((l) => l.map((x) => x.trim())), ['Star', 'Firm', 'Programs', 'Program', 'Role', 'Area', 'Opening', 'Closes', 'Sponsors', 'Location', 'Class year'])
+    await p.locator(`.tracker tr:has-text("${firm}") [data-do=trackopen]`).click()
+    const say = (n) => p.locator(`.tracker td[data-l="${n}"]`).allInnerTexts().then((l) => l.filter((x) => x !== '–'))
+    A.deepEqual(await say('Role'), ['Intern', 'Intern', 'Intern', 'Intern', 'Full-time'])
+    A.deepEqual(await say('Area'), ['IB', 'Sales and trading', 'Healthcare', 'IB', 'IB']) // the closed one after the open ones
+    A.equal((await say('Class year'))[0], 'Dec ’28–Jun ’29')
+  })
+  flow('tracker: a past summer stands without full-time jobs, says the day it opened, and the American program speaks for its firm', 'home', async (p) => {
+    const firm = await p.evaluate(() => {
+      const l = App.D.records.filter((r) => r.type === 'program').slice(0, 4),
+        firm = App.D.records.find((r) => r.type === 'firm').values.Firm,
+        set = [
+          { Cycle: 'Summer 2027', Region: 'UK', Status: 'Opened', Location: '' },
+          { Cycle: 'Summer 2027', Region: 'US', Status: 'Closed', 'Opened on': '2025-01-15', Location: 'New York, NY' },
+          { Cycle: 'Full-time 2027', Region: 'US', Status: 'Opened' },
+          { Cycle: 'Summer 2028', Region: 'US', Status: 'Opened' },
+        ]
+      l.forEach((r, i) => Object.assign(r.values, { Firm: firm, Deadline: '', 'Opened on': '', 'Program type': '', ...set[i] }))
+      App.take({ ...App.D, records: App.D.records.filter((r) => r.type !== 'program' || l.includes(r)) })
+      App.openList('program', { look: 'tracker', where: { Kind: ['Internship'], Cycle: ['Summer 2027'] } })
+      return firm
+    })
+    await p.locator(`.tracker tr:has-text("${firm}") [data-do=trackopen]`).click()
+    const say = (n) => p.locator(`.tracker tbody:has([data-do=trackopen]) tr:has(td.title a) td[data-l="${n}"]`).allInnerTexts().then((l) => l.slice(0, 2).map((x) => x.trim())) // its own two come first
+    A.deepEqual([await say('Role'), await say('Opening'), await say('Closes'), await say('Location')], [['Intern', 'Intern'], ['Jan 15 ’25', 'Open now'], ['Closed', '–'], ['New York, NY', 'UK']])
+  })
   flow('a posting is quoted, our own words about an application form are not', 'home', async (p) => {
     const id = await p.evaluate(() => {
       const r = App.D.records.find((r) => r.type === 'program')
@@ -280,9 +317,11 @@ describe('flows', { concurrency: 4 }, () => {
       return r.id
     })
     A.ok(id)
-    await p.waitForSelector('.ours:has-text("On the application form")')
-    await p.waitForSelector('q:has-text("The salary is")')
-    A.equal(await p.locator('q:has-text("application form")').count(), 0)
+    /* The mark after a value says where it came from, with the words of the page in quotation marks. */
+    const says = (f) => p.getAttribute(`[data-key="fact-${f}"] .origin`, 'aria-label')
+    A.match(await says('Pay'), /“The salary is \$110,000\.”/)
+    A.match(await says('Cover letter'), /On the application form: Cover Letter/)
+    A.doesNotMatch(await says('Cover letter'), /“/)
   })
 
   /* Adding */
@@ -409,9 +448,9 @@ describe('flows', { concurrency: 4 }, () => {
     await p.waitForSelector('.nest')
     const empty = await p.$$('.nest input[type=text]')
     for (const i of empty) if (!(await i.inputValue())) await i.fill('pinecrest.example')
-    const pick = async (v) => p.click(`.draft > .field label:text-is("${v}")`)
+    const pick = async (v) => p.click(`.draft .fields > .field label:text-is("${v}")`)
     await p.fill('[id$="-program-name"]', '2028 Summer Analyst')
-    await pick('Summer 2028')
+    await p.selectOption('.draft .fields > .field:has(> label:text-is("Cycle")) select', 'Summer 2028')
     await pick('US')
     await pick('Expected')
     const f = p.locator('.nest .pick label').first()
@@ -449,7 +488,7 @@ describe('flows', { concurrency: 4 }, () => {
       await p.keyboard.press('Enter')
       await toast('Location saved')
       A.equal((await v()).values.Location, 'Dublin')
-      A.equal((await v()).from.Location.by, 'AB')
+      A.equal((await v()).from.Location.by, 'you')
       await undo()
       await toast('Undone')
       A.equal((await v()).values.Location, was)
@@ -466,7 +505,7 @@ describe('flows', { concurrency: 4 }, () => {
     await p.waitForSelector('#peek', { state: 'hidden', timeout: 2000 }) // it closes by going back, which takes a moment
   })
   flow('filter, save as a view, find it again after a reload', 'programs', async (p) => {
-    await p.click('#f-firm-type')
+    await p.click('#ff-firm-group')
     await p.click('.pop label:has-text("Bulge bracket")')
     await p.keyboard.press('Escape')
     const n = await p.locator('tbody tr:not(.grouphead, .more)').count()
@@ -478,6 +517,157 @@ describe('flows', { concurrency: 4 }, () => {
     await p.reload()
     await p.waitForSelector('.tabs button:has-text("London season")')
     A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), n)
+  })
+  /* A filter is judged by what is in the rows it leaves, and by its count of them. */
+  const left = (p, f) =>
+    p
+      .locator('.grid tbody tr[data-key^="tr-"]')
+      .evaluateAll((l, f) => l.map((e) => App.rec(e.dataset.key.slice(3)).values[f]), f)
+  flow('programs of one firm, found by typing part of its name', 'programs', async (p, { data }) => {
+    const n = (await data()).records.filter((r) => coming(r) && r.values.Firm === 'Quayside Markets').length,
+      all = (await data()).records.filter(coming).length
+    await p.click('#ff-firm')
+    await p.fill('#ff-firm-find', 'quay')
+    const one = p.locator('#ff-firm-pop .checks label')
+    await p.waitForFunction(() => document.querySelectorAll('#ff-firm-pop .checks label').length === 1)
+    A.equal(await one.count(), 1)
+    A.equal(await one.locator('.count').textContent(), String(n))
+    await one.click()
+    A.deepEqual(await left(p, 'Firm'), Array(n).fill('Quayside Markets'))
+    await p.keyboard.press('Escape')
+    A.equal(await p.locator('#ff-firm-pop').count(), 0)
+    A.equal(await p.getAttribute('#ff-firm', 'aria-label'), 'Firm: Quayside Markets')
+    A.equal(await p.textContent('.howmany'), String(n))
+    await p.click('.filterbar [data-do=clear]')
+    A.equal(await p.textContent('.howmany'), String(all))
+    A.equal(await p.getAttribute('#ff-firm', 'aria-label'), 'Firm')
+  })
+  flow('discovery programs are a tab beside the internships, and full-time jobs come last in the list', 'programs', async (p) => {
+    await p.evaluate(() => {
+      App.D.records.filter((r) => r.type === 'program').forEach((r, i) => (r.values.Cycle = ['Early insight', 'Spring 2027', 'Full-time 2027'][i] || 'Summer 2028'))
+      App.take({ ...App.D, records: [...App.D.records] })
+      App.openList('program')
+    })
+    const on = () => p.getAttribute('.viewbar .tabs [aria-pressed=true]', 'data-name'),
+      n = async () => +(await p.textContent('.howmany'))
+    const all = await p.evaluate(() => App.D.records.filter((r) => r.type === 'program').length)
+    A.deepEqual([await on(), await n()], ['All', all - 3])
+    A.equal(await p.textContent('.filterbar .some').catch(() => ''), '')
+    await p.click('.viewbar [data-name="Discovery programs"]')
+    A.deepEqual([await on(), await n()], ['Discovery programs', 2])
+    /* Narrowed, it is still that tab, and so it is after the filters are cleared. */
+    await p.click('.head .seg button:has-text("Early insight")')
+    A.deepEqual([await on(), await n()], ['Discovery programs', 1])
+    /* Full-time jobs are no tab. Their heading stays in sight under the internships, and brings them up. */
+    A.equal(await p.locator('.footpart').count(), 0)
+    await p.click('.viewbar [data-name="All"]') // the season of one kind is not carried to another
+    A.deepEqual([await on(), await n()], ['All', all - 3])
+    A.equal(await p.locator('.viewbar [data-name="Full-time"]').count(), 0)
+    A.ok(await p.locator('.footpart [data-do=tofoot]').isVisible())
+    await p.click('.footpart [data-do=tofoot]')
+    A.equal(await p.locator('.footpart tr[data-key^="tr-"]').count(), 1)
+    await p.click('.viewbar [data-name="Discovery programs"]')
+    await p.fill('#q', 'zzz')
+    await p.click('.body [data-do=clear]')
+    A.deepEqual([await on(), await n()], ['Discovery programs', 2])
+  })
+  flow('no form asks for initials, and a change is saved as yours', 'programs', async (p) => {
+    const ask = () => p.locator('label:has-text("initials"), input[data-in=me]').count()
+    await p.click('.viewbar + * .title a, .grid .title a')
+    await p.click('[data-do=addtype]').catch(() => {})
+    A.equal(await ask(), 0)
+    A.equal(await p.evaluate(() => App.S.me), 'you')
+    A.equal(await p.evaluate(() => App.by('you, watcher')), 'you, the job board check')
+    await p.evaluate(() => (App.D.names = { MO: 'Maya Ortiz' }))
+    A.equal(await p.evaluate(() => App.by('MO')), 'Maya Ortiz')
+  })
+  flow('the Add window shows a whole new record without scrolling, and so does its list of kinds', 'programs', async (p) => {
+    await p.setViewportSize({ width: 1230, height: 720 })
+    for (const t of await p.evaluate(() => Object.keys(App.T))) {
+      await p.evaluate((type) => App.openAdd({ type }), t)
+      A.ok(await p.locator('dialog .under').evaluate((e) => e.scrollHeight <= e.clientHeight), t)
+    }
+    await p.click('#astypes')
+    A.ok(await p.locator('#astypes-pop').evaluate((e) => e.scrollHeight <= e.clientHeight && e.getBoundingClientRect().bottom < innerHeight))
+  })
+  flow('a list opened for every program holds them all, and Clear all brings the usual ones', 'programs', async (p) => {
+    const count = (where) => p.evaluate((where) => Query.run(App.D.records, { type: 'program', where: where || App.S.lists.program.where }).length, where)
+    await p.evaluate(() => App.openList('program', { where: {}, sort: 'Deadline' }))
+    A.equal(await count(), await count({}))
+    await p.evaluate(() => App.acts.clear())
+    A.ok((await count()) < (await count({})))
+  })
+  flow('Clear all in Compare seasons keeps the seasons side by side', 'programs', async (p) => {
+    const heads = () => p.locator('thead th').allTextContents()
+    await p.evaluate(() => App.acts.look({ dataset: { to: 'compare' } }))
+    const was = await heads()
+    await p.evaluate(() => ((App.S.lists.program.where.Region = ['US']), App.render()))
+    await p.click('.filterbar [data-do=clear]')
+    A.deepEqual(await heads(), was)
+  })
+  flow('no table scrolls sideways, in a list or on a record', 'programs', async (p) => {
+    const over = () => p.locator('.tablewrap, .boxed-grid, .tabbed, .belongs > .tabs').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.className))
+    for (const width of [1512, 1230, 1024]) {
+      await p.setViewportSize({ width, height: 780 })
+      for (const t of await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))) {
+        await p.evaluate((t) => App.openList(t), t)
+        A.deepEqual(await over(), [], `${t} at ${width}`)
+        await p.evaluate((t) => App.go(App.D.records.find((r) => r.type === t).id), t)
+        await p.waitForSelector('.record')
+        A.deepEqual(await over(), [], `a ${t} at ${width}`)
+      }
+      await p.evaluate(() => App.openList('program', { look: 'compare' }))
+      A.deepEqual(await over(), [], `the seasons at ${width}`)
+      await p.evaluate(() => App.openList('program', { look: 'tracker' }))
+      A.deepEqual(await over(), [], `the tracker at ${width}`)
+    }
+  })
+  flow('a city written several ways is one choice, and a program in two cities is under both', 'home', async (p) => {
+    await p.evaluate(() => {
+      const l = App.D.records.filter((r) => r.type === 'program'),
+        at = ['Boston', 'Boston, MA', 'Chicago, IL; Boston, MA', 'Chicago']
+      l.forEach((r, i) => (r.values.Location = at[i] || 'London'))
+      App.take({ ...App.D, records: [...App.D.records] })
+      App.openList('program')
+    })
+    await p.click('#ff-location')
+    const city = (name) => p.locator('#ff-location-pop .checks label', { hasText: name })
+    A.deepEqual(await p.locator('#ff-location-pop .checks .fit').allTextContents(), [
+      'London',
+      'Boston, MA',
+      'Chicago, IL',
+    ])
+    A.equal(await city('Boston').locator('.count').textContent(), '3')
+    await city('Boston').click()
+    A.deepEqual((await left(p, 'Location')).sort(), ['Boston', 'Boston, MA', 'Chicago, IL; Boston, MA'])
+    await city('Boston').click()
+    await city('Chicago').click()
+    A.deepEqual((await left(p, 'Location')).sort(), ['Chicago', 'Chicago, IL; Boston, MA'])
+  })
+  flow('programs that close between two days, or from one day on', 'programs', async (p, { data }) => {
+    const due = (await data()).records
+        .filter(coming)
+        .map((r) => r.values.Deadline)
+        .filter(Boolean),
+      day = (n) => p.evaluate((n) => Kit.plus(Kit.today(), n), n),
+      [now, week, from, to] = [await day(0), await day(7), await day(10), await day(20)],
+      within = due.filter((d) => d >= from && d <= to).sort()
+    A.ok(within.length > 1 && within.length < due.length && due.some((d) => d > to))
+    await p.click('#ff-deadline')
+    await p.getByLabel('From', { exact: true }).fill(from)
+    A.deepEqual((await left(p, 'Deadline')).sort(), due.filter((d) => d >= from).sort())
+    await p.getByLabel('To', { exact: true }).fill(to)
+    A.deepEqual((await left(p, 'Deadline')).sort(), within)
+    A.equal(
+      await p.getAttribute('#ff-deadline', 'aria-label'),
+      'Deadline: ' + (await p.evaluate(([a, b]) => `${Kit.day(a)} to ${Kit.day(b)}`, [from, to])),
+    )
+    /* A ready-made span takes the place of the two days, and Clear takes either away. */
+    await p.click('#ff-deadline-pop label:has-text("Next 7 days")')
+    A.equal(await p.getByLabel('From', { exact: true }).inputValue(), '')
+    A.deepEqual((await left(p, 'Deadline')).sort(), due.filter((d) => d >= now && d <= week).sort())
+    await p.click('#ff-deadline-pop [data-do=unfilter]')
+    A.equal(await p.textContent('.howmany'), String((await data()).records.filter(coming).length))
   })
   flow('several rows at once, and back', 'programs', async (p, { data, toast, undo }) => {
     const s = async () =>
@@ -494,6 +684,7 @@ describe('flows', { concurrency: 4 }, () => {
     A.equal(await s(), was)
   })
   flow('a card dragged on the board opens the change', 'programs', async (p, { data }) => {
+    await p.click('#look')
     await p.click('[data-to=board]')
     await p.dragAndDrop('.col[data-drop=Expected] .card >> nth=0', '.col[data-drop=Opened]', {
       targetPosition: { x: 100, y: 20 },
@@ -507,7 +698,7 @@ describe('flows', { concurrency: 4 }, () => {
     )
   })
   flow('columns can be chosen, sorted, and rows starred', 'firms', async (p) => {
-    await p.click('#cols')
+    await p.click('#display')
     await p.click('.pop label:has-text("Office rule")')
     await p.keyboard.press('Escape')
     await p.waitForSelector('th:has-text("Office rule")')
@@ -518,6 +709,7 @@ describe('flows', { concurrency: 4 }, () => {
     A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), 1)
   })
   flow('practice: answer, look, next', 'questions', async (p) => {
+    await p.click('#look')
     await p.click('[data-to=cards]')
     const q = await p.textContent('#practiceq')
     await p.click('[data-do=reveal]')
@@ -528,6 +720,21 @@ describe('flows', { concurrency: 4 }, () => {
   })
 
   /* Updates and blanks */
+  flow('with nothing to decide, Updates opens on what was saved, and what was left out can still be added', 'updates', async (p) => {
+    const tabs = () => p.locator('.viewbar [data-do=utab]').allInnerTexts()
+    A.match((await tabs()).join(), /Saved.*Job boards.*Left out.*Needs you/s)
+    await p.evaluate(() => {
+      const q = App.D.queue.find((x) => x.kind === 'new')
+      App.take({ ...App.D, queue: [], aside: [q] })
+      App.S.updates.tab = ''
+      App.render()
+    })
+    A.deepEqual((await tabs()).map((t) => t.replace(/\s+/g, ' ')), ['Saved', 'What’s missing', 'Job boards', 'Left out 1'])
+    A.equal(await p.getAttribute('.viewbar [aria-pressed=true]', 'data-name'), 'done')
+    A.equal(await p.locator('#nav .badge').count(), 0)
+    await p.click('.viewbar [data-name=aside]')
+    A.equal(await p.locator('.decide [data-do=yes]').count(), 1)
+  })
   flow('two answers for one field: choosing one settles both', 'updates', async (p, { data, toast }) => {
     A.equal((await p.textContent('#nav .badge')).trim(), '5 waiting')
     await p.click('.choices.many [data-do=yes] >> nth=0')
@@ -553,6 +760,15 @@ describe('flows', { concurrency: 4 }, () => {
       (await data()).records.find((r) => r.values.Club === 'Carrow Investment Group').values['Takes new members'],
       'Fall',
     )
+  })
+  flow('Updates tells what a person edited from what was saved automatically', 'updates', async (p) => {
+    const by = ['watcher', 'AI', 'CAL', 'XLSX', 'CRM, AI', 'you', 'AI, you']
+    const seen = await p.evaluate((l) => l.filter(App.byHand), by)
+    A.deepEqual(seen, ['you', 'AI, you'])
+    await p.click('.tabs button:has-text("Saved")')
+    await p.click('.seg button:has-text("Edited by hand")')
+    const l = await p.evaluate(() => App.D.activity.filter((a) => App.byHand(a.by)).length)
+    A.equal(!!(await p.locator('.day').count()), !!l)
   })
   flow(
     'a new program found on its own is added, or left out for good',
@@ -733,24 +949,25 @@ describe('flows', { concurrency: 4 }, () => {
     A.equal(new Set(names).size, names.length)
     const due = await p.textContent('[data-key=hc-due] .count')
     await p.click('[data-key=hc-due] footer a')
-    await p.waitForSelector('.head h1:has-text("Programs")')
-    A.match(await p.textContent('.strip'), new RegExp(`^${due} program`))
+    await p.waitForSelector('.head h1:has-text("Internships")')
+    A.equal(await p.textContent('.howmany'), due)
     await p.goBack()
     const many = p.locator('[data-key=hc-due] .item[data-firm]').first(),
       n = parseInt(await many.locator('.grow small').textContent())
     await many.click()
-    await p.waitForSelector('.head h1:has-text("Programs")')
-    A.match(await p.textContent('.strip'), new RegExp(`^${n} program`))
+    await p.waitForSelector('.head h1:has-text("Internships")')
+    A.equal(await p.textContent('.howmany'), String(n))
   })
   flow('groups fold, one or all, and stay folded', 'programs', async (p) => {
-    const rows = p.locator('.grid tbody tr:not(.grouphead)'),
+    const rows = p.locator('.grid tbody:not(.footpart) tr:not(.grouphead, .more)'),
       all = await rows.count(),
       first = p.locator('.grouphead button').first()
     await first.click()
     A.ok((await rows.count()) < all)
     await p.reload()
-    await p.waitForSelector('.grouphead')
+    await p.waitForSelector('#main:not([aria-busy]) .grouphead')
     A.equal(await first.getAttribute('aria-expanded'), 'false')
+    await p.click('#by')
     await p.click('.foldall')
     A.equal(await rows.count(), 0)
     A.equal(await p.textContent('.foldall'), 'Expand all')
@@ -761,52 +978,70 @@ describe('flows', { concurrency: 4 }, () => {
     A.equal(await p.locator('[data-key=hc-due] ul').count(), 0)
     A.equal(await p.locator('.homecard ul').count(), 5)
   })
-  flow(
-    'the narrow menu shows the round logo, every page with its name, and moves nothing in the page',
-    'home',
-    async (p) => {
-      await p.setViewportSize({ width: 1512, height: 861 })
-      const icons = await p.$$eval('#nav .links svg path', (l) => l.map((e) => e.getAttribute('d')))
-      A.equal(new Set(icons).size, icons.length, 'two pages share an icon')
-      const page = () =>
-          p.$$eval('#main .head h1, #main .welcome h2, #main .homecard', (l) =>
-            l.map((e) => Math.round(e.getBoundingClientRect().top)),
-          ),
-        before = await page()
-      await p.click('[data-do=fold]')
-      A.deepEqual(await page(), before)
-      const logo = await p.locator('#nav .brand').boundingBox()
-      A.deepEqual([logo.width, logo.height, logo.x + 14], [28, 28, 42])
-      A.equal(await p.evaluate(() => document.querySelector('#main').getBoundingClientRect().left), 84)
-      A.deepEqual(
-        await p.evaluate(() => {
-          const m = document.querySelector('.side-mid'),
-            cut = [...m.querySelectorAll('a')].filter((a) => a.getClientRects().length && a.scrollWidth > a.clientWidth)
-          return [m.scrollHeight - m.clientHeight, cut.length]
+  flow('the narrow menu shows the round logo and the icons, each where it was, with the button beside the logo', 'home', async (p) => {
+    await p.setViewportSize({ width: 1512, height: 861 })
+    const icons = await p.$$eval('#nav .links svg path', (l) => l.map((e) => e.getAttribute('d')))
+    A.equal(new Set(icons).size, icons.length, 'two pages share an icon')
+    /* The middle of every icon, and the top of what is on the page. */
+    const spots = () =>
+        p.evaluate(() => {
+          const at = (e) => e.getBoundingClientRect(),
+            mid = (b) => [b.left + b.width / 2, b.top + b.height / 2].map(Math.round).join()
+          return [
+            ...[...document.querySelectorAll('#nav .find .icon, #nav .links .tile-icon')].map((e) => mid(at(e))),
+            ...[...document.querySelectorAll('#main .head h1, #main .welcome h2, #main .homecard')].map((e) =>
+              Math.round(at(e).top),
+            ),
+          ]
         }),
-        [0, 0],
-        'every page fits, whole',
-      )
-      A.deepEqual(
-        await p.$$eval('#nav :is(.links span:not(.sr), .find span)', (l) =>
-          l.filter((e) => !e.closest('.keys, .kept') && e.getBoundingClientRect().height < 11).map((e) => e.innerText),
-        ),
-        [],
-        'a name is not shown',
-      )
-      /* The one control there without a name says what it is, beside it. */
-      const button = p.locator('#nav [data-do=fold]')
+      main = () => p.evaluate(() => document.querySelector('#main').getBoundingClientRect().left),
+      before = await spots(),
+      button = p.locator('#nav [data-do=fold]'),
+      logo = p.locator('#nav .brand img').first(),
+      wide = await logo.boundingBox()
+    await button.click()
+    await p.mouse.move(700, 500)
+    A.deepEqual(await spots(), before)
+    A.equal(await main(), 68)
+    /* The round mark of the logo stays where it is and as large, without the words after it. The button is right beside it. */
+    const mark = await logo.boundingBox(),
+      at = await button.boundingBox()
+    A.deepEqual([mark.x, mark.y, mark.height], [wide.x, wide.y, wide.height])
+    A.ok(mark.width <= mark.height, 'the logo is cut to its circle')
+    A.ok(at.x >= mark.x + mark.width && at.x - mark.x - mark.width < 12 && at.x + at.width <= 68)
+    A.ok(Math.abs(at.y + at.height / 2 - mark.y - mark.height / 2) < 2)
+    A.equal(await p.locator('.side-mid').evaluate((e) => e.scrollHeight - e.clientHeight), 0, 'every page fits')
+    A.equal(
+      await p.$$eval(
+        '#nav :is(.links > b, .links a, .links button, .find)',
+        (l) => l.filter((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).overflow === 'visible').length,
+      ),
+      0,
+      'something is cut or runs out of the menu',
+    )
+    /* Each has a name still: for a screen reader, and beside it when it is pointed at. */
+    const nameless = [],
+      untold = []
+    for (const e of await p.locator('#nav :is(.links a, .links button, .find)').all()) {
+      if (!(await e.isVisible())) continue
+      const name = await e.evaluate((e) => (e.querySelector('span:not(.tile-icon, .sr)') || e).textContent.trim())
+      if (!(await e.ariaSnapshot()).includes(name)) nameless.push(name)
       await p.mouse.move(700, 500)
-      await button.hover()
-      A.equal(await p.textContent('#tip'), 'Widen the menu')
-      const [at, tip] = [await button.boundingBox(), await p.locator('#tip').boundingBox()]
-      A.ok(tip.x >= at.x + at.width && Math.abs(tip.y + tip.height / 2 - at.y - at.height / 2) < 2)
-      await p.keyboard.press('Escape')
-      A.equal(await p.isVisible('#tip'), false)
-      await button.click()
-      A.equal(await p.evaluate(() => document.querySelector('#main').getBoundingClientRect().left), 224)
-    },
-  )
+      await e.hover()
+      if (!(await p.isVisible('#tip')) || !(await p.textContent('#tip')).startsWith(name)) untold.push(name)
+    }
+    A.deepEqual([nameless, untold], [[], []], 'without a name; with none shown beside it')
+    await p.mouse.move(700, 500)
+    await button.hover()
+    A.equal(await p.textContent('#tip'), 'Widen the menu')
+    const tip = await p.locator('#tip').boundingBox()
+    A.ok(tip.x >= at.x + at.width && Math.abs(tip.y + tip.height / 2 - at.y - at.height / 2) < 2)
+    await p.keyboard.press('Escape')
+    A.equal(await p.isVisible('#tip'), false)
+    await button.click()
+    A.equal(await main(), 224)
+    A.deepEqual(await spots(), before)
+  })
   /* What the updater can hand over: many openings on one day, and a deadline that passed since */
   const program = (n, v) => ({
     id: 'PRG-9' + String(n).padStart(3, '0'),
@@ -838,7 +1073,8 @@ describe('flows', { concurrency: 4 }, () => {
     await one.click()
     await p.waitForSelector('table.grid')
     A.equal(await p.locator('table.grid tbody tr:not(.grouphead, .more)').count(), 12)
-    A.match(await p.textContent('.chips'), /Pell River Capital/)
+    A.equal(await p.getAttribute('#ff-firm', 'aria-label'), 'Firm: Pell River Capital')
+    A.equal(await p.getAttribute('#f-more', 'aria-label'), 'More filters, 1 in use') // the day they opened
   })
   flow('a program past its deadline is closed on every screen', 'home', async (p) => {
     const n = () =>

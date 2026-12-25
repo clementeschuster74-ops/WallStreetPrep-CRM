@@ -5,7 +5,8 @@ const Groups = (() => {
   const ORDER = [4, 1, 3, 8, 0, 5, 2, 7, 6, 9] // the tints of css/app.css, set so that neighbors in a list differ and a firm type is not mistaken for another kind of tag
   const tint = (f, v) => {
     const l = f?.kind === 'list' && R.schema.lists[f.list]
-    return l ? ORDER[(Math.max(0, l.indexOf(v)) + (f.list === 'Firm type' ? 0 : 4)) % TINTS] : 6
+    if (f?.list === 'Standing' && l.includes(v)) return [0, 5, 3, 9][l.indexOf(v)] ?? 9 // the lowest is gray
+    return l ? ORDER[(Math.max(0, l.indexOf(v)) + (/^Firm (type|group)$/.test(f.list) ? 0 : 4)) % TINTS] : 6
   }
   const monday = (v) => Kit.plus(v, -((new Date(v + 'T00:00:00Z').getUTCDay() + 6) % 7)),
     short = (v) => Kit.show(v, { month: 'short', day: 'numeric' })
@@ -40,6 +41,8 @@ const Groups = (() => {
   function place(r, f, v, type) {
     if (f.name === 'Deadline') return week(r, v)
     if (!v) return { key: '', label: `${R.label(f)} not recorded`, sort: '~', tint: 9 }
+    /* What is over comes after what is ahead, all together. '}' sorts after every letter, and before the '~' of what is not recorded. */
+    if (type === 'event' && (r.values.Ends || v) < Kit.today()) return { key: 'over', label: 'Already over', sort: '}', tint: 9 }
     if (f.kind === 'date')
       return {
         key: v.slice(0, 7),
@@ -50,7 +53,7 @@ const Groups = (() => {
       }
     if (f.kind === 'ref') return { key: v, label: v, sort: v.toLowerCase(), ref: true }
     const l = f.kind === 'list' && R.schema.lists[f.list]
-    return { key: v, label: v, sort: l ? String(l.indexOf(v)).padStart(3, '0') : v.toLowerCase(), tint: tint(f, v) }
+    return { key: v, label: v, sort: l ? R.rank(l, v) : v.toLowerCase(), tint: tint(f, v) }
   }
   /* What rows of this kind can be put under. */
   const choices = (type) => {
@@ -63,7 +66,7 @@ const Groups = (() => {
           f.kind === 'list' ||
           (f.kind === 'ref' && f.name === t.parent),
       ),
-      ...(t.worked || []).filter((w) => w.show === 'field').map((w) => Query.column(type, w.name)),
+      ...(t.worked || []).filter((w) => ['field', 'group'].includes(w.show)).map((w) => Query.column(type, w.name)),
     ]
   }
   function make(type, by, rows, records) {

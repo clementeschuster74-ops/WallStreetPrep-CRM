@@ -1,7 +1,8 @@
-/* The bar to write a question in, on the assistant's page and in its panel.
-   Adapted from the input bar of DeepSeek Harness, https://github.com/deepseek-ai/deepseek-harness, version 0.3.0-rc.5
-   (packages dsh-client-ui-conversation and dsh-client-ui-input-trigger). Theirs is React; this is the same bar by hand, with
-   the CRM's own menus, colors and icons. This notice has to stay with it:
+/* The bar to write a question in, on the assistant's page and in its panel, and how an answer moves while it is on its way.
+   Adapted from DeepSeek Harness, https://github.com/deepseek-ai/deepseek-harness, version 0.3.0-rc.5
+   (packages dsh-client-ui-conversation, dsh-client-ui-input-trigger, StateDot and TextShimmer of dsh-client-ui-primitives, and the marks beside a conversation
+   and the button to its end of dsh-client-ui-chat).
+   Theirs is React; this is the same by hand, with the CRM's own menus, colors and icons. This notice has to stay with it:
 
    MIT License
 
@@ -130,28 +131,37 @@
   height: 16px;
   fill: currentColor;
 }
-/* The quiet choices in the bar: words and a small arrow */
-.composer .btn {
-  gap: 4px;
-  padding: 5px 8px;
-  white-space: nowrap;
-}
-.composer .btn .down {
-  width: 14px;
-  height: 14px;
-}
-
 /* The menu that "/", "@" and the plus open, as wide as the bar and over what is there */
 .composer-menu {
   position: absolute;
   inset: auto 0 calc(100% + 8px);
   z-index: 40;
-  overflow-y: auto;
-  padding: 8px;
+  overflow: hidden;
   border-radius: var(--R-menu);
   background: var(--page);
   box-shadow: var(--float);
   cursor: default;
+}
+.composer-lines {
+  position: relative;
+  overflow-y: auto;
+  padding: 8px;
+}
+/* The search of the plus, on the edge that the lines under it have */
+.composer-menu .searchbox {
+  border-bottom: 1px solid var(--line);
+}
+.composer-menu .searchbox > .icon {
+  left: 18px;
+}
+.composer-menu .searchbox input {
+  height: 48px;
+  padding: 0 16px 0 48px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
 }
 /* Longer than its room: it ends on a whole line, and an arrow under that says there is more. */
 .composer-more {
@@ -163,16 +173,13 @@
   margin: 0 -8px -8px;
   background: var(--page);
 }
-.composer-menu.long > .composer-more {
+.composer-lines.long > .composer-more {
   display: grid;
 }
-.composer-menu.end > .composer-more .icon {
+.composer-lines.end > .composer-more .icon {
   visibility: hidden;
 }
-.begin .composer-menu {
-  inset: calc(100% + 8px) 0 auto;
-}
-.composer-menu > button {
+.composer-lines > button {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -183,10 +190,10 @@
   color: var(--strong);
   scroll-margin-block: 40px 24px;
 }
-.composer-menu > [aria-selected='true'] {
+.composer-lines > [aria-selected='true'] {
   background: var(--hover);
 }
-.composer-menu > button > :first-child {
+.composer-lines > button > :first-child {
   flex: none;
   width: 20px;
 }
@@ -212,10 +219,10 @@
   padding: 8px 8px 4px;
   color: var(--muted);
 }
-.composer-menu > button + .composer-group {
+.composer-lines > button + .composer-group {
   margin-top: 4px;
 }
-.composer-menu > p {
+.composer-lines > p {
   padding: 8px;
   color: var(--muted);
 }
@@ -229,7 +236,7 @@
   }
 }
 @container (max-width: 480px) {
-  .composer-menu > button {
+  .composer-lines > button {
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 0 12px;
@@ -246,7 +253,320 @@
   }
 }
 @media (pointer: coarse) {
-  .composer-menu > button {
+  .composer-lines > button {
     min-height: var(--h);
+  }
+}
+
+/* ---- Motion ----
+   A ring whose arc opens and closes while it turns. Each half of the ring turns inside a window of its own, so only transforms move. */
+.ring {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--brand);
+}
+.ring::before,
+.ring i::before {
+  content: '';
+  position: absolute;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.ring::before {
+  inset: 1px;
+  opacity: 0.2;
+}
+.ring > span {
+  position: absolute;
+  inset: 0;
+  animation: ring-turn 1.5s linear infinite;
+}
+.ring i {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  overflow: hidden;
+}
+.ring i:last-child {
+  right: 0;
+}
+.ring i::before {
+  top: 1px;
+  width: 14px;
+  height: 14px;
+}
+.ring i:first-child::before {
+  left: 1px;
+  border-color: currentColor transparent transparent currentColor;
+  rotate: 81deg;
+  animation: ring-left 1.5s ease-in-out infinite;
+}
+.ring i:last-child::before {
+  right: 1px;
+  border-color: currentColor currentColor transparent transparent;
+  rotate: -81deg;
+  animation: ring-right 1.5s ease-in-out infinite;
+}
+@keyframes ring-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes ring-left {
+  0%,
+  100% {
+    rotate: 99deg;
+  }
+  50% {
+    rotate: 62.5deg;
+  }
+}
+@keyframes ring-right {
+  0%,
+  100% {
+    rotate: -99deg;
+  }
+  50% {
+    rotate: -62.5deg;
+  }
+}
+/* A light that passes over words: a window moves one way and the words in it the other, so each letter stays where it is. */
+.shimmer {
+  position: relative;
+  display: inline-grid;
+  max-width: 100%;
+  animation: rise-in 0.14s var(--ease);
+}
+.shimmer > span {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--strong);
+  mask-image: linear-gradient(105deg, transparent 0%, var(--ink) 40% 60%, transparent 100%);
+  translate: -100%;
+  animation: sweep 1.5s steps(48, end) 0.3s infinite;
+}
+.shimmer > span::after {
+  content: attr(data-text);
+  display: block;
+  translate: 100%;
+  animation: sweep-back 1.5s steps(48, end) 0.3s infinite;
+}
+@keyframes sweep {
+  0% {
+    translate: -100%;
+  }
+  66.67%,
+  100% {
+    translate: 100%;
+  }
+}
+@keyframes sweep-back {
+  0% {
+    translate: 100%;
+  }
+  66.67%,
+  100% {
+    translate: -100%;
+  }
+}
+/* What arrives comes up a little and fades in, one part after another. It takes its room at once, so nothing under it moves. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+.fresh > :not(.work, .said),
+.fresh > .said > *,
+.greet,
+.begin .asks li {
+  animation: rise-in 0.32s var(--ease) backwards;
+}
+.fresh > .said > :nth-child(2),
+.begin .asks li:nth-child(1) {
+  animation-delay: 0.06s;
+}
+.fresh > .said > :nth-child(3),
+.fresh > .answer-table,
+.begin .asks li:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.fresh > .said > :nth-child(n + 4),
+.fresh > :is(.acts, .offer),
+.begin .asks li:nth-child(3) {
+  animation-delay: 0.18s;
+}
+.fresh > :is(.asktools, .asks),
+.begin .asks li:nth-child(4) {
+  animation-delay: 0.24s;
+}
+.composer-menu {
+  animation: rise-in 0.12s var(--ease);
+}
+/* The round button over the end of the log, while there is more below. */
+.further {
+  position: absolute;
+  right: max(24px, calc((100% - 720px) / 2));
+  bottom: 12px;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  width: var(--h);
+  height: var(--h);
+  border-radius: 50%;
+  background: var(--page);
+  color: var(--strong);
+  box-shadow: var(--float);
+  transition:
+    opacity 0.16s ease,
+    visibility 0.16s;
+}
+.further:hover {
+  background: var(--soft);
+}
+.further.off {
+  opacity: 0;
+  visibility: hidden;
+}
+/* A mark for each question, at the left of the log. The one being read is the long one. */
+.rail {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  width: 28px;
+  max-height: calc(100% - 64px);
+  translate: 0 -50%;
+}
+.rail button {
+  flex: 0 1 12px;
+  min-height: 0;
+  height: 12px;
+  border-radius: var(--r);
+}
+.rail button::before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 2px;
+  border-radius: var(--r);
+  background: var(--edge);
+  scale: 0.6 1;
+  transform-origin: left;
+  transition:
+    scale 0.14s ease,
+    background-color 0.14s ease;
+}
+.rail button:is(:hover, :focus-visible)::before {
+  scale: 0.9 1;
+  background: var(--muted);
+}
+.rail button[aria-current='true']::before {
+  scale: 1;
+  background: var(--strong);
+}
+.ahead {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 8px);
+  display: none;
+  gap: 4px;
+  width: 300px;
+  padding: 8px 12px;
+  border-radius: var(--R);
+  background: var(--page);
+  color: var(--ink);
+  text-align: start;
+  box-shadow: var(--float);
+  translate: 0 -50%;
+  pointer-events: none;
+  animation: ahead-in 0.12s ease-out;
+}
+.rail button:is(:hover, :focus-visible) .ahead {
+  display: grid;
+}
+.ahead > * {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ahead > span {
+  -webkit-line-clamp: 3;
+  color: var(--muted);
+}
+@keyframes ahead-in {
+  from {
+    opacity: 0;
+    translate: -4px -50%;
+  }
+}
+/* No room beside the words, or no pointer: no marks. */
+@container (max-width: 860px) {
+  .rail {
+    display: none;
+  }
+}
+/* What it did opens to its height, so what is under it slides. */
+.how {
+  interpolate-size: allow-keywords;
+  height: auto;
+  overflow: clip;
+  transition:
+    height 0.16s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.16s ease;
+  @starting-style {
+    height: 0;
+    opacity: 0;
+  }
+}
+.asktools .at {
+  align-self: center;
+  padding-inline: 8px;
+}
+/* On the start page the bar keeps its room and grows up over the cards, so what is above it stays. */
+.begin .composer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(72px + var(--h));
+}
+.begin .composer-card {
+  flex: none;
+}
+@media (max-width: 759px) {
+  .composer-card {
+    gap: 4px;
+    padding-top: 4px;
+  }
+  .composer-card > textarea {
+    min-height: 40px;
+    padding-block: 8px;
+  }
+}
+/* While an answer is on its way, the button that stops it wears the ring. */
+.composer-round.stop {
+  position: relative;
+}
+.composer-round.stop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid transparent;
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: ring-turn 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer > span {
+    display: none;
   }
 }

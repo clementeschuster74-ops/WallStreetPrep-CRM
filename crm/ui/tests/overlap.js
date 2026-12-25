@@ -4,7 +4,7 @@
 const look = () => {
   const out = new Set(),
     LAYER =
-      '#peek, #nav, #top, #bar, #toast, #tip, #preview, dialog, .pop, .head, .viewbar, thead, .bulk, .composer, .composer-menu, .composer-more, .showing .chats',
+      '#peek, #nav, #top, #bar, #toast, #tip, #preview, dialog, .pop, .head, .viewbar, thead, .footpart .grouphead, .bulk, .composer, .composer-menu, .composer-more, .chats, .further, .rail',
     box = (a, b) => ({
       left: Math.max(a.left, b.left),
       right: Math.min(a.right, b.right),
@@ -24,6 +24,7 @@ const look = () => {
   const window_ = (e, text) => {
     if (e.closest('.sr, script, style, option, [hidden]')) return
     if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return
+    if (text && getComputedStyle(e).color === 'rgba(0, 0, 0, 0)') return // a heading of the narrow menu, which shows as a line
     let clip = { left: 0, top: -1e5, right: innerWidth, bottom: 1e5 }
     for (let p = text ? e : e.parentElement; p && p !== document.body; p = p.parentElement) {
       const s = getComputedStyle(p)

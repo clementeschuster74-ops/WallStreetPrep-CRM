@@ -231,7 +231,8 @@ def detail(src, url, client):
     if kind == 'greenhouse':
         info = client.json(f'https://boards-api.greenhouse.io/v1/boards/{src["board"]}/jobs/{ident}?questions=true')
         form = [(plain(q.get('label')), bool(q.get('required')), [f.get('type') for f in q.get('fields') or []]) for q in info.get('questions') or []]
-        return {'text': plain(info.get('content')), 'due': feeds.iso_day(info.get('application_deadline')), 'form': form}
+        lands = {o.get('name') for o in info.get('offices') or []} & {'United States', 'Canada', 'United Kingdom'}
+        return {'text': plain(info.get('content')), 'due': feeds.iso_day(info.get('application_deadline')), 'form': form, 'country': lands.pop() if len(lands) == 1 else ''}
     if kind == 'oracle':
         info = client.json(f'https://{src["host"]}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22{ident}%22,siteNumber={src["site"]}')['items'][0]
         due, opened = last_day(info.get('ExternalPostedEndDate')), feeds.iso_day(info.get('ExternalPostedStartDate'))
@@ -263,6 +264,7 @@ _SOME = r"(?:[\w’'()-]+ ){0,8}?"
 DEADLINE = re.compile(rf"\b(?:deadline|posting end date|clos(?:(?:ing|e) date|es?|ing)|(?:appl(?:y|ied|ications?)|submit(?:ted)?|submissions?) {_SOME}(?:by|before|until|no later than|due|(?:accepted|open) through))\b(?P<gap>:?\s{{0,3}}|[^.\n]{{0,60}}?)\b{_DAY}", re.I)
 ANOTHER = re.compile(r'\b(?:transcripts?|offers?|references?|recommendations?|documents?|assessments?|tests?|visa|register|registration|enrol\w*|respond|responses?|housing)\b', re.I)  # a deadline, but maybe not the one to apply
 NOT_THAT = re.compile(r'\b(?:start|begin|graduat|commenc|interview|event|session|scholarship)\w*', re.I)
+EVE = re.compile(r'\buntil [^.\n]{0,24}\bthe day (?:prior to|before) the (?:application )?(?:deadline|closing date|end date)\b', re.I)
 WEEKDAY = re.compile(r'\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? (?:the )?$', re.I)
 SOFT = re.compile(r'\b(?:anticipated|expected|estimated|approximate(?:ly)?|tentative(?:ly)?)\b', re.I)  # a guess at the last day, not a promise
 FORM = re.compile(r'\bnot (?:a|an) (?:formal |official )?application\b', re.I)  # it takes no applications yet, and says so
@@ -282,11 +284,16 @@ def not_yet(title, text):
     return sentence(text, m.start(), m.end()) if m else title if FORM_TITLE.search(title) else ''
 
 
+def eve(value, text):
+    """Some pages print one date and take applications until the day before it, and say so beside it."""
+    return (dt.date.fromisoformat(value) - dt.timedelta(1)).isoformat() if value and EVE.search(text) else value
+
+
 def passed(text, today):
     """(day, the page's own words) of the last day it gave, when that is over and within a year. The posting may still be listed."""
     out = ('', '')
     for m in DEADLINE.finditer(text):
-        value = intake.read_date(m['day'].replace('.', ''))[0]
+        value = eve(intake.read_date(m['day'].replace('.', ''))[0], text)
         if value and f'{int(today[:4]) - 1}{today[4:]}' < value < today and value > out[0] and not NOT_THAT.search(m['gap']) and not ANOTHER.search(sentence(text, m.start(), m.end())):
             out = value, sentence(text, m.start(), m.end())
     return out
@@ -312,7 +319,8 @@ def deadline(text, today):
             value = fits[0] if len(fits) == 1 else min((v for y in (0, 1) if (v := intake.read_date(f'{given}, {int(today[:4]) + y}')[0]) >= today), default='')
         elif not value:  # 1/3/2027 on a US board
             value = feeds.us_day(given)
-        if value:
+        value = eve(value, text)
+        if value and value >= today:
             sure, words = not wrong, sentence(text, m.start(), m.end())
             other = ANOTHER.search(text[max(text.rfind('\n', 0, m.start()) + 1, m.start() - 25):m.end()])
             kept = doubts if other else found
@@ -321,6 +329,8 @@ def deadline(text, today):
     if not found:
         return '', '', False
     day, words, sure = found[min(found)]
+    late = EVE.search(text)
+    words = f'{words[:180]} … {sentence(text, late.start(), late.end())}'[:300] if late else words
     return day, words, sure and len(found) == 1
 
 
@@ -328,7 +338,7 @@ def deadline(text, today):
 I = re.I
 INSIGHT = re.compile(r'\binsights? (?:days?|week|program(?:me)?|event|series|session)s?\b|\bearly insights?\b|\bdiscovery (?:days?|program(?:me)?|series)\b|\b(?:sophomore|freshman|first[- ]year)s? (?:program(?:me)?|insight|summit|series|day|leadership)\b|\bspring (?:insight|week|program(?:me)?)\b', I)
 OTHER = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|(?<!rising )senior|experienced|lateral|attorney|legal|counsel|recruit\w*|talent|consultant|operations|compliance|technology(?!,? (?:(?:&|and) )?media| investment banking)|software|engineer\w*|it|data|marketing|hr|hospitality|conference|graphic|facilities|accounting|controller|audit|business development|business transformation|continuous improvement|coordinator|public relations|human (?:capital|resources)|business analytics|design|client services|shadow|mba|phd)\b', I)
-BANKS = ('Bulge bracket', 'Elite boutique', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique')
+BANKS = ('Bulge bracket', 'Elite boutique', 'Merchant bank', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique')
 NOT_BANKING = re.compile(r'\b(?:wealth|asset management|research|trading|strats?|quant\w*)\b', I)  # other teams at a bank, the work itself at a fund
 NOT_NEAR = re.compile(r'\b(?:associate|vice president|vp|director|md|principal|senior|experienced|lateral|attorney|counsel|mba|phd|wealth|asset management|operations|software|engineer\w*|technology|audit|marketing|research|trading)\b', I)
 SUMMER = re.compile(r'\bsummer\b', I)
@@ -343,8 +353,10 @@ WORDING = re.compile(r'\bcampus recruiting\b|\bemerging talent\b', I)
 
 
 def years(kind):
-    """The years the Cycle choices have for "Summer", "Full-time" or "Spring". A new season is a new choice, nothing else."""
-    return sorted(c.split()[-1] for c in intake.SCHEMA['lists']['Cycle'] if re.fullmatch(rf'{kind} 20\d\d', c))
+    """The years the Cycle choices have for "Summer", "Full-time" or "Spring". A new season is a new choice, nothing else.
+    From the season before the one students apply for now (`now` in schema.json): older ones are there for old records only."""
+    first = int(intake.TYPES['program']['now'].split()[-1]) - 1
+    return sorted(y for c in intake.SCHEMA['lists']['Cycle'] if re.fullmatch(rf'{kind} 20\d\d', c) and int(y := c.split()[-1]) >= first)
 
 
 def covering(title):

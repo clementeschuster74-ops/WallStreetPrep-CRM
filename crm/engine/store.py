@@ -25,9 +25,9 @@ from intake import Refused, TYPES, field_of, name_of, title_of
 
 HERE = Path(__file__).resolve().parents[1]
 DATA, PRIVATE = HERE / 'data', HERE / 'private'
-PUBLIC, OWN, SOURCES, OPENINGS, FIELDS, ASK, PEOPLE, MINE = 'crm.json', 'own.json', 'sources.json', 'openings.json', 'schema.json', 'ask.json', 'people.json', 'mine.json'
+PUBLIC, OWN, SOURCES, OPENINGS, FIELDS, ASK, PEOPLE, MINE, CAMPUS, PAGES = 'crm.json', 'own.json', 'sources.json', 'openings.json', 'schema.json', 'ask.json', 'people.json', 'mine.json', 'campus.json', 'pages.json'
 EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}, OPENINGS: [], PEOPLE: {'version': 1, 'people': []}, FIELDS: {'version': 1, 'changes': []},
-         ASK: {'version': 1, 'threads': [], 'memory': []}, MINE: {}}
+         ASK: {'version': 1, 'threads': [], 'memory': []}, MINE: {}, CAMPUS: {'seen': {}, 'read': {}, 'at': ''}, PAGES: {'read': {}, 'at': ''}}
 
 # Ask sends what it reads to OpenAI. What these letters sign stays out of it: XLSX is the load of the original workbooks.
 KEPT_FROM_ASK = set(filter(None, os.environ.get('CRM_KEPT_FROM_ASK', 'XLSX').split(',')))
@@ -79,6 +79,20 @@ def next_id(type_, records, own=False):
     return f'{head}{last + 1:0{t["digits"]}d}'
 
 
+GUESS = 'The posting does not say this in full, a year for example. This is the first day it can mean.'  # why a day was saved that no posting states
+
+
+def unsure(r):
+    """Whether a program's Deadline is only the first day that its posting can mean."""
+    day, posts = r['values'].get('Deadline'), r.get('postings', ())
+    return bool(day) and not any(p.get('due') == day for p in posts) and any((p.get('maybe') or [''])[0] == day for p in posts)
+
+
+def renames(merge, own):
+    """The lines that made what named one record name the other, when the two became one."""
+    return [y for y in own['activity'] if y['field'] and (y.get('with') == merge['id'] or 'with' not in y and (y['at'], y['old'], y['value']) == (merge['at'], merge['old'], merge['value']))]
+
+
 # ---- What the page sees ----
 def view(public, own, sources=None, openings=()):
     records = copy.deepcopy(public['records'])
@@ -89,8 +103,13 @@ def view(public, own, sources=None, openings=()):
             for field, (value, quote, at) in p.pop('facts', {}).items():
                 if r['values'].get(field) == value:
                     stated.setdefault((r['id'], field), dict(value=value, url=p['link'], quote=quote, at=at, by='watcher'))
+    guessed = {r['id'] for r in records if r['type'] == 'program' and unsure(r)}
+    for i in guessed:
+        if own['decided'].get(digest('deadline', i, by[i]['values']['Deadline'])) == 'rejected':  # a person said no to that day before
+            del by[i]['values']['Deadline']
     undone = {x['undoes'] for x in own['activity'] if x.get('undoes') and not x.get('undone')}
-    mine, clashes, same, learned, saved = {}, [], {}, [], intake.Saved(records)
+    mine, clashes, same, joined, learned, saved = {}, {}, {}, set(), [], intake.Saved(records)
+    against = {}  # {a line of the updater: the clash it makes with a person's answer}
     for x in own['activity']:  # oldest first
         if x.get('undone'):
             continue
@@ -104,7 +123,7 @@ def view(public, own, sources=None, openings=()):
                         theirs = twin['values'].get(k, '')
                         if k == 'Status' and theirs:
                             continue
-                        if theirs and not intake.equal(r['type'], k, v, theirs) and field_of(r['type'], k)['kind'] in ('date', 'list'):
+                        if theirs and not intake.equal(r['type'], k, v, theirs) and field_of(r['type'], k)['kind'] in ('date', 'list') and not (k == 'Deadline' and twin['id'] in guessed):
                             found = next((a for a in reversed(public['activity']) if a['record'] == twin['id'] and a['field'] in ('', k)), None)
                             learned.append(dict(found, id=digest(twin['id'], k, theirs), field=k, value=theirs, quote='') if found else {})
                         twin['values'][k] = v
@@ -115,15 +134,33 @@ def view(public, own, sources=None, openings=()):
                     records.append(r)
                 by[x['record']] = r
                 saved.put(r)
-            elif x['record'] in by:  # a record the updater added and a person took out
+            elif x.get('into') in by and x['record'] in by and by[x['into']] is not by[x['record']]:  # two records of one thing: the other's history, and what only it had, go to the one that stays
+                kept, gone = by[x['into']], by[x['record']]
+                saved.drop(gone)
+                records.remove(gone)
+                for k, v in x['fills'].items():
+                    kept['values'][k] = kept['values'].get(k) or v
+                for i in [i for i, r in by.items() if r is gone]:
+                    by[i], same[i] = kept, kept['id']
+                    joined.add(i)
+                saved.put(kept)
+            elif x['record'] in by and not x.get('into'):  # a record the updater added and a person took out
                 saved.drop(by[x['record']])
                 records.remove(by.pop(x['record']))
         elif x['record'] in by:
-            by[x['record']]['values'][x['field']] = x['value']
+            r = by[x['record']]
+            if x['field'] == 'Status' and x['by'] == 'WEB' and r.get('postings'):  # the page check closed it, and since then a board lists it: the board knows better, and has a link that works
+                up = next((p['link'] for p in r['postings'] if not p.get('closed')), '')
+                found = next((a['at'] for a in reversed(public['activity']) if a['record'] == r['id'] and a['field'] in ('', 'Status')), x['at'])
+                r.setdefault('from', {})['Status'] = dict(url=up or r['postings'][0]['link'], quote='', at=found, by='watcher')
+                if up:
+                    r['values']['Application link'], r['from']['Application link'] = up, r['from']['Status']
+                continue
+            r['values'][x['field']] = x['value']
             saved.put(by[x['record']])
             mine[x['record'], x['field']] = x
     for (id_, field), s in stated.items():
-        if id_ not in by:  # someone took the record out
+        if id_ not in by or id_ in joined and by[id_]['values'].get(field) != s['value']:  # someone took the record out, or it became part of one that says something else
             continue
         if (id_, field) in mine:
             v = by[id_]['values']
@@ -132,21 +169,36 @@ def view(public, own, sources=None, openings=()):
             by[id_].setdefault('from', {})[field] = {k: v for k, v in s.items() if k != 'value'}
     for x in [*filter(None, learned), *public['activity']]:  # what the updater learned after a person gave their own answer
         his = mine.get((x['record'], x['field']))
-        if his and x['record'] in by and not his.get('undoes') and x['at'] > his['at']:
-            clashes = [c for c in clashes if (c['record'], c['column']) != (x['record'], x['field'])]
+        if his and x['record'] in by and x['record'] not in joined and not his.get('undoes') and x['at'] > his['at']:
+            against[x['id']] = digest('clash', x['id'], his['id'])
+            if x['field'] == 'Deadline' and x.get('why') == GUESS:  # no answer to what a person read there
+                continue
+            clashes.pop((x['record'], x['field']), None)
             if x['value'] in ('', his['value']):  # it agrees, or says nothing any more
                 continue
-            clashes.append(dict(id=digest('clash', x['id'], his['id']), kind='change', type=by[x['record']]['type'], record=x['record'], label=x['label'], column=x['field'], old=his['value'], new=x['value'],
+            clashes[x['record'], x['field']] = (dict(id=against[x['id']], line=x['id'], kind='change', type=by[x['record']]['type'], record=x['record'], label=x['label'], column=x['field'], old=his['value'], new=x['value'],
                                 url=x['source'], quote=x['quote'], why=f'{his["by"].capitalize() if his["by"] == "you" else his["by"]} saved another answer on {his["at"][:10]}. The firm’s board now says this.', by='watcher', state='open', found=x['at']))
-    queue = [dict(q, state=own['decided'].get(q['id'], q['state'])) for q in [*public['queue'], *clashes]] + own['queue']
-    activity = [dict({k: v for k, v in x.items() if k not in ('values', 'type', 'finds')}, undone=bool(x.get('undone')) or x['id'] in undone) for x in [*public['activity'], *own['activity']]]
+    for (id_, field), c in clashes.items():  # the firm's own page changed after that: its newer answer is shown, and taking it back brings the person's again
+        if own['decided'].get(c['id']) != 'rejected':
+            by[id_]['values'][field] = c['new']
+            by[id_].setdefault('from', {})[field] = dict(url=c['url'], quote=c['quote'], at=c['found'], by='watcher')
+    # Nobody has to answer the updater. What it could not be sure of lies aside, to be looked at or not.
+    aside = [q for q in public['queue'] if own['decided'].get(q['id'], q['state']) == 'open']
+    queue = own['queue']
+    lines = {x['id'] for x in public['activity']}  # what a posting says about itself has no line of its own: it gets one here, to be taken back by
+    shown = [dict(id=c['line'], at=c['found'], by='watcher', record=c['record'], label=c['label'], field=c['column'], old=c['old'], value=c['new'], source=c['url'], quote=c['quote']) for c in clashes.values() if c['line'] not in lines]
+    activity = [dict({k: v for k, v in x.items() if k not in ('values', 'type', 'finds', 'with')}, undone=bool(x.get('undone')) or x['id'] in undone or own['decided'].get(against.get(x['id'])) == 'rejected', **({'clash': against[x['id']]} if x['id'] in against else {}))
+                for x in [*public['activity'], *shown, *own['activity']]]
     for x in activity:
-        x['record'] = same.get(x['record'], x['record'])
+        if x['record'] in joined:
+            x['was'] = x['record']  # the page tells what each of two records that became one had, and from where
+        while x['record'] in same:
+            x['record'] = same[x['record']]
     activity.reverse()  # so that of two changes in the same second, the later one still comes first
     activity.sort(key=lambda x: x['at'], reverse=True)
     values = lambda x: by.get(x['record'], {}).get('values', {})
     drops = [dict(at=x['at'], what=x['drop'], firm=values(x).get('Firm', ''), title=values(x).get('Program name', x['label']), link=x['source'], due=values(x).get('Deadline', ''), record=x['record']) for x in activity if x.get('drop') and not x['undone']]
-    out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], activity=activity, drops=drops[:200], openings=list(openings))
+    out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], aside=aside, activity=activity, drops=drops[:200], openings=list(openings))
     if sources is not None:
         out.update(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed', 'unread')}) for k, s in sources['sources'].items()])
     return out
@@ -290,7 +342,8 @@ class Store:
         if answer not in ('approved', 'rejected'):
             raise Refused('Approve it or say no.')
         with self.change() as (own, seen):
-            q = next((q for q in seen()['queue'] if q['id'] == id_), None)
+            page = seen()
+            q = next((q for q in (*page['queue'], *page['aside']) if q['id'] == id_), None)
             if not q:
                 raise Refused('That one was already decided.')
             if url:
@@ -332,7 +385,7 @@ class Store:
                 raise Refused(f'It still needs: {", ".join(missing)}.')
             if t.get('needsOneOf') and not any(row.get(n) for n in t['needsOneOf']):
                 raise Refused(f'Add one of these: {", ".join(t["needsOneOf"])}.')
-            same = intake.twin(q['type'], row, records)
+            same = intake.twin(q['type'], row, records, near=not finds and bool({'AI', 'CAL'} & set(by.split(', '))))  # a person was shown the one that is close, and said it is another
             if same:
                 raise Refused(f'{name_of(same)} is saved already.')
             record = next_id(q['type'], [*records, *({'id': x['record']} for x in own['activity'])], own=True)
@@ -348,6 +401,42 @@ class Store:
         q['state'] = 'applied'
         return record
 
+    def merge(self, keep, drop, by='you', why='', source='', also=None):
+        """Two records of one thing become one. The one that stays keeps what it says, and its blanks are filled from the other.
+        `also`: more to fill in, like a former name. What names the other one names this one from now on. One undo brings both back."""
+        with self.change() as (own, seen):
+            page = seen()['records']
+            one, two = (next((r for r in page if r['id'] == i), None) for i in (keep, drop))
+            if not one or not two or one is two or one['type'] != two['type']:
+                raise Refused('Those are not two records of one kind.')
+            t, today, now_ = TYPES[one['type']], self.clock()[:10], self.clock()
+            fills = {k: v for k, v in {**two['values'], **(also or {})}.items() if v and not one['values'].get(k) and k not in ('Verification', 'Checked on')}  # how the other one was checked says nothing about this one
+            for k, v in fills.items():
+                good, wrong = intake.check(one['type'], k, v, today)
+                if wrong or good != v:
+                    raise Refused(f'{k}: {wrong or "it is not written the way it is saved here."}')
+            hidden = lambda i: [y['by'] for y in own['activity'] if y['record'] == i and y['field'] == '']
+            signed = ', '.join(dict.fromkeys(s for part in (by, *(hidden(drop) if fills else ())) for s in part.split(', ')))  # what came from the workbooks stays marked so
+            old, new = title_of(two), title_of(one)
+            id_ = digest('merge', keep, drop, now_, len(own['activity']))
+            own['activity'].append(dict(id=id_, at=now_, by=signed, source=source, quote='', label=new, record=drop, into=keep, type=one['type'], field='', old=old, value=new, fills=fills, **({'why': why} if why else {})))
+            for r in page:  # what names the one that goes, by its number or by its name
+                near = not t.get('parent') or r['values'].get(t['parent']) == two['values'].get(t['parent'])  # else a club of that name at another school
+                for f in TYPES[r['type']]['fields']:
+                    said = r['values'].get(f['name'])
+                    if f['kind'] == 'ref' and f['to'] == one['type'] and said and (said == drop or near and said == old != new):
+                        own['activity'].append(dict(id=digest(r['id'], f['name'], now_, len(own['activity'])), at=now_, by=by, source='', quote='', label=name_of(r), record=r['id'], field=f['name'], old=said, value=keep if said == drop else new, **{'with': id_}))
+        return keep
+
+    def take_out(self, id_, by='you', why='', source=''):
+        """A record that stands for nothing of its own goes, such as a firm's general line once each of its postings is saved. One undo brings it back."""
+        with self.change() as (own, seen):
+            r = next((r for r in seen()['records'] if r['id'] == id_), None)
+            if not r:
+                raise Refused('That record is not saved.')
+            own['activity'].append(dict(id=digest('out', id_, self.clock(), len(own['activity'])), at=self.clock(), by=by, source=source, quote='', label=name_of(r), record=id_, type=r['type'], field='', old=title_of(r), value='', **({'why': why} if why else {})))
+        return id_
+
     def undo(self, id_):
         """Takes back one change, whoever made it. The line stays and is marked."""
         with self.change() as (own, seen):
@@ -355,17 +444,22 @@ class Store:
             x = next((x for x in rows if x['id'] == id_), None)
             if not x or x['undone']:
                 raise Refused('That was already undone.')
-            newer = [y for y in rows if y['record'] == x['record'] and not y['undone'] and y['at'] >= x['at'] and y['id'] != id_ and not y.get('undoes') and (y['field'] == x['field'] or not x['field'])]
-            if any(y['at'] > x['at'] or rows.index(y) < rows.index(x) for y in newer):
+            if x.get('was') and not x.get('into'):
+                raise Refused('That belongs to a record that became part of this one. Undo “Joined with” first.')
+            newer = [y for y in rows if y['record'] == x['record'] and not (y.get('was') and not y.get('into')) and not y['undone'] and y['at'] >= x['at'] and y['id'] != id_ and not y.get('undoes') and (y['field'] == x['field'] or not x['field'])]
+            if not x.get('into') and any(y['at'] > x['at'] or rows.index(y) < rows.index(x) for y in newer):
                 raise Refused('Something newer was saved there. Undo that first.')
             mine = next((y for y in own['activity'] if y['id'] == id_), None)
             if mine:
-                mine.update(undone=True, **({'undid': self.who} if self.who else {}))
+                for y in (mine, *(renames(mine, own) if mine.get('into') else ())):
+                    y.update(undone=True, **({'undid': self.who} if self.who else {}))
                 for find in mine.get('finds', []):  # it waits for an answer again
                     own['decided'].pop(find, None)
                     for q in own['queue']:
                         if q['id'] == find:
                             q['state'] = 'open'
+            elif x.get('clash'):  # a person's own answer is under it, and shows again
+                own['decided'][x['clash']] = 'rejected'
             else:
                 own['activity'].append(dict(id=digest('undo', id_, self.clock()), undoes=id_, at=self.clock(), by=self.who or 'you', record=x['record'], label=x['label'], field=x['field'], old=x['value'], value=x['old'], source='', quote=''))
         return [dict(id=id_, result='undone', record=x['record'])]

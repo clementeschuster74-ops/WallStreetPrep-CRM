@@ -31,9 +31,33 @@ window.PreviewData = (() => {
   const rec = (id) => D.records.find((r) => r.id === id),
     now = () => new Date().toISOString(),
     id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  /* What is missing, in the shape engine/gaps.py gives it. */
+  const gaps = () => {
+    const of = (type) => D.records.filter((r) => r.type === type),
+      far = (type) =>
+        of(type)
+          .slice(0, 5)
+          .map((r, i) => ({
+            record: r.id,
+            name: R.titleOf(r),
+            done: 10 - (i % 4),
+            of: 10,
+            missing: [
+              { what: 'A link to apply for every current program', records: of('program').slice(0, 2).map((x) => x.id) },
+              { what: 'What it says about visa sponsorship', records: [] },
+              { what: 'The interview steps, each with its source', records: [] },
+            ].slice(0, i % 4),
+          })),
+      open = of('program').filter((r) => r.values.Status === 'Opened' && !r.values['Application link'])
+    return {
+      firms: far('firm'),
+      schools: far('school'),
+      checks: [{ what: 'Open programs with no link to apply', count: open.length, records: open.map((r) => r.id) }],
+    }
+  }
   const out = (results) => {
     keep()
-    return { results, data: { ...copy({ ...D, ask: undefined, schema: undefined }), logos: SAMPLE.logos } }
+    return { results, data: { ...copy({ ...D, ask: undefined, schema: undefined }), logos: SAMPLE.logos, gaps: gaps() } }
   }
   function log(r, field, old, value, by, source, quote) {
     const a = {
@@ -94,7 +118,7 @@ window.PreviewData = (() => {
     can: { read: true, file: true, schema: true, ask: true, check: true },
     async load() {
       await wait(120)
-      return { ...copy(D), logos: SAMPLE.logos }
+      return { ...copy(D), logos: SAMPLE.logos, gaps: gaps() }
     },
     async add(items, { approve } = {}) {
       await wait(220)

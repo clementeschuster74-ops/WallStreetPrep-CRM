@@ -4,22 +4,23 @@ Plain HTML, CSS and JavaScript. No framework and no build step. The server serve
 `schema.json` is one level up, at `crm/schema.json`. `preview.html` is the whole thing in one file on invented
 records. `python3 crm/ui/build.py` makes it; it is not in git.
 
-| Where                                | What                                                                                                                                                     |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema.json`                        | Every kind of record, its fields, lists, columns, filters and ready-made views. The one file to change for new fields                                    |
-| `js/kit.js`                          | Safe markup, drawing without losing the cursor, dates, icons                                                                                             |
-| `js/rules.js`                        | What a good value is, and what a pasted text is about. No screen code. `crm/engine/intake.py` repeats the checks                                         |
-| `js/query.js`                        | One way to filter and sort, shared by lists, saved views and Ask                                                                                         |
-| `js/groups.js`                       | How a list splits into groups, and which tint each value has                                                                                             |
-| `js/data.js`                         | Every call to the server. Nothing else in here talks to it                                                                                               |
-| `js/app.js`                          | The frame: addresses, clicks, keys, menus, messages, undo                                                                                                |
-| `js/form.js`                         | The boxes for each kind of field, shared by Add, editing and Fill in blanks                                                                              |
-| `js/screens/`                        | One file for each screen                                                                                                                                 |
-| `css/app.css`                        | The one set of values, at the top, then the shared pieces                                                                                                |
-| `css/ask.css`                        | The assistant's page and its panel, made from those values                                                                                               |
-| `js/composer.js`, `css/composer.css` | The bar to write a question in, on the assistant's page and in its panel. Adapted from DeepSeek Harness (MIT): the notice at the top of both files stays |
-| `preview/`                           | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                                                    |
-| `tests/`                             | See below                                                                                                                                                |
+| Where                                | What                                                                                                                                                                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema.json`                        | Every kind of record, its fields, lists, columns, filters and ready-made views. The one file to change for new fields                                                                                    |
+| `js/kit.js`                          | Safe markup, drawing without losing the cursor, dates, icons                                                                                                                                             |
+| `js/rules.js`                        | What a good value is, and what a pasted text is about. No screen code. `crm/engine/intake.py` repeats the checks                                                                                         |
+| `js/query.js`                        | One way to filter and sort, shared by lists, saved views and Ask: what a filter's value means, and the cities in a place                                                                                 |
+| `js/groups.js`                       | How a list splits into groups, and which tint each value has                                                                                                                                             |
+| `js/shape.js`                        | What a page shows while its records load: its own outline from the last time, with gray bars in place of every record's words. Only widths are kept in the browser, never the words |
+| `js/data.js`                         | Every call to the server. Nothing else in here talks to it                                                                                                                                               |
+| `js/app.js`                          | The frame: addresses, clicks, keys, menus, messages, undo                                                                                                                                                |
+| `js/form.js`                         | The boxes for each kind of field, shared by Add, editing and Fill in blanks                                                                                                                              |
+| `js/screens/`                        | One file for each screen                                                                                                                                                                                 |
+| `css/app.css`                        | The one set of values, at the top, then the shared pieces                                                                                                                                                |
+| `css/ask.css`                        | The assistant's page, its menu of past chats and its panel, made from those values                                                                                                                       |
+| `js/composer.js`, `css/composer.css` | The bar to write a question in, on the assistant's page and in its panel, and how an answer moves while it is on its way. Adapted from DeepSeek Harness (MIT): the notice at the top of both files stays |
+| `preview/`                           | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                                                                                                    |
+| `tests/`                             | See below                                                                                                                                                                                                |
 
 ## How it stays consistent
 
@@ -28,8 +29,8 @@ Every size, corner and color is a value at the top of `css/app.css`. Nothing els
 
 | Value                                                        | What it is for                                                                                                                          |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--r` 4px, `--R` 8px                                         | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in and `--R-menu` for its menus, and nothing else |
-| `--h` 32px (44px on touch), `--bar` 48px                     | Height of every control, then of the bar at the top of a screen                                                                         |
+| `--r` 6px, `--R` 10px                                        | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in and `--R-menu` for its menus, and nothing else |
+| `--h` 32px (44px on touch), `--bar` 52px, `--row` 40px       | Height of every control, of the bar at the top of a screen, and of a row of a table                                                     |
 | `--t` 13px, `--t-read` 15px, `--t-big` 20px, `--t-s` 11px    | Type: the app, text to read, one headline, the small print of the menu                                                                  |
 | `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                                                                       |
 | `--brand`                                                    | The one main button on a screen, links and what is chosen                                                                               |
@@ -37,15 +38,74 @@ Every size, corner and color is a value at the top of `css/app.css`. Nothing els
 
 Shared pieces, so that a new screen looks like the others:
 
-| Piece                                                                   | What it draws                                                              |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `App.head({mark, title, after, acts})`                                  | The bar at the top: name on the left, actions on the right                 |
-| `App.place(name)`, `App.tabs(label, list)`                              | The bar of a screen from its line in `PLACES`, and the tabs under it       |
-| `App.grid(type, rows, by)`                                              | A table of records, with groups and colored tags                           |
-| `App.mark(record)`, `App.tile(type)`                                    | A firm's logo or first letter, and a kind's colored icon                   |
-| `App.star(record)`                                                      | The shortlist star, always first in its row                                |
-| `App.offers.push(...)`                                                  | An action people can find by name in Search. Every new action belongs here |
-| `.btn`, `.btn.main`, `.btn.quiet`, `.iconbtn`, `.seg`, `.pill`, `.tabs` | The only buttons, switches, tags and tabs                                  |
+| Piece                                                                   | What it draws                                                                                        |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `App.head({mark, title, after, acts})`                                  | The bar at the top: name on the left, actions on the right. Ask is not among them: it is in the menu |
+| `App.place(name)`, `App.tabs(label, list)`                              | The bar of a screen from its line in `PLACES`, and the tabs under it                                 |
+| `App.grid(type, rows, by)`                                              | A table of records, with groups and colored tags                                                     |
+| `App.mark(record)`, `App.tile(type)`                                    | A firm's logo or first letter, and a kind's colored icon                                             |
+| `App.star(record)`                                                      | The shortlist star, always first in its row                                                          |
+| `App.offers.push(...)`                                                  | An action people can find by name in Search. Every new action belongs here                           |
+| `.btn`, `.btn.main`, `.btn.quiet`, `.iconbtn`, `.seg`, `.pill`, `.tabs` | The only buttons, switches, tags and tabs                                                            |
+
+## A list
+
+Three rows stand over the records, each of one height:
+
+1. The page's bar: name, how many, the seasons, a search box, the layout, a "⋯" menu to import, copy and download, and
+   Add.
+2. `.viewbar`: the ready-made and saved views as tabs, then Group and Display, which holds the order and the columns.
+3. `.filterbar`: a button for each common filter, then More, and "Clear all" while something is filtered.
+
+The buttons come from `filters` of a kind in `schema.json`. The first six have a button of their own, with the ID `ff-`
+and the field's name (`ff-visa-sponsorship`), and the others are under More (`f-more`), which can also take a list
+described in words. So put the filters people use most first. The season has its place beside the name and is not
+counted. In a narrow window only More stays, and it holds them all. A button keeps its width: the number of choices in
+use takes the place of its arrow.
+
+A filter shows how many records each choice would leave, with a box to find one when there are more than eight.
+An event of several schools is one row. Each school's own record stays, and `Query.reach` joins those with the same firm, day, start and nearly the
+same name. Its University cell says "Open" when "Who may attend" is "Students at any college", and "Multiple" otherwise, with how many schools. It opens
+to the schools that list it, or to those named in "Colleges". Grouped by University, each school's record shows under its school.
+
+Everything goes through `js/query.js`:
+
+- **A choice**: any of the ones ticked. `''` is blank and `'any'` is filled in.
+- **A firm or university**: its name, however it was typed in the record.
+- **A place** (`Location` and `HQ`): each of its cities, written one way. "New York" and "New York, NY" are one, and
+  "Boston, MA; Chicago, IL" is found under both.
+- **A date**: one span at a time. `'next 14 days'` or `'last 14 days'`, or the days in From and To, kept as
+  `'2027-01-01..2027-01-31'`. Either end can be left out.
+
+## A record
+
+Beside a list a record opens in the panel, with its parts under Details, Related, Sources and Activity. On a page of its own it
+fits one screen: what it is on top, its details, the next steps beside them, and what belongs to it in one card with
+tabs, which scrolls inside. A narrower or lower window scrolls the page instead.
+
+The main button opens the page where one applies. `Rules.linkKind` tells a posting from a page about the program and from a
+careers page, and the button says which of the three it opens. A firm's button opens its best open posting
+(`Rules.openPostings`: US, internship, newest season, investment banking, soonest deadline), and all of them are listed under
+it. `lead` in `schema.json` is what people look for first: those fields come first, and the first three of a program show even
+when nobody knows them.
+
+**Sources** follows each fact back. `Rules.proof` says whether it was quoted from a page, taken from one, typed in by a person or
+worked out, and gives what a worked-out one rests on, each with its own source, down to a page. The mark after a value opens
+it there. A fact without a page says so.
+
+The pencil of a value opens the same editor everywhere: a small box over the page, under that value. A value says where
+it came from only when that is not where most of the record came from; that is said once, under the details.
+
+## Ask's page
+
+The bar to write in is always at the bottom, and answers fill the room above it. A new chat starts with a greeting and
+four question cards (`.opening`), each worked out from the records, so they can be answered without the assistant too.
+
+At the top right are Memory, New chat and the clock (`.talkbar`), which opens past chats (`.chats`): a menu over the
+page with a search box, where a chat can also be renamed or deleted. Escape or a click beside it closes it.
+
+Ask is in the menu, not in the bar of other pages. The key A opens the assistant beside the page, and so does
+"Ask about this" under a record in the panel. With no room beside the page, it opens on its own page.
 
 ## Nothing moves
 
@@ -53,9 +113,10 @@ A thing on the screen moves only when the person moved it. `tests/check-still.cj
 column before and after each action, and fails on a shift of a pixel. What keeps it so:
 
 - A column's width comes from its field, never from what is in it: `widthOf` in `js/screens/list.js`, `COLS` in the tracker.
-- A row holds two lines at most, and a mark such as `App.lock` sits at the end of them, not under them. `App.fit(text)` ends a longer text after a whole word and shows the rest on hover;
-  `App.several(text)` turns a long list of places into the first one and "and 5 more".
-- The bar, the tabs, the filters and the line under them each have one height and never wrap.
+- A row of a table holds one line, and a mark such as `App.lock` sits at the end of it, not under it. `App.fit(text)`
+  ends a longer text where the room ends and shows the rest on hover; `App.several(text)` turns a long list of places
+  into the first one and "and 5 more".
+- The bar, the views and the filters each have one height and never wrap.
 - An open record and the assistant lie over the page, on every screen. Messages float. Neither pushes anything.
 - A new question goes to the top of the conversation and stays there while its answer fills in below. The page never follows
   the words down by itself; the arrow beside Send does.
@@ -67,27 +128,43 @@ column before and after each action, and fails on a shift of a pixel. What keeps
 - A changed row stays where it is until the list is sorted, filtered or opened again. `App.was(record)` gives the record as it
   was when the list was laid out; use it for whatever sorts or groups a table.
 - The pencil of a cell has room of its own at the end of it, so it covers no text when it shows.
-- A button that comes and goes keeps its place while it is away, as "Clear filters" does.
+- A button that comes and goes keeps its place while it is away, as the arrow beside Send does, or comes last in its
+  row, as "Clear all" does.
 
 Text, icons, buttons and tags never lie over each other; `tests/overlap.js` finds it. `tests/check-text.cjs` fills every kind of record with the longest values there are.
 
 Home is a welcome, what to add, and cards of one size. Each card is an entry in `CARDS` in `js/screens/home.js`: its rows, its
 lines, where the rest is, and what it says when it is empty. A card shows five lines at most, one for each firm. No charts.
 
-Whatever has a heading folds: `App.foldHead(id, face)` draws the heading, `App.isShut(id)` says whether it is folded, and
-`App.foldAll()` is the button for all of them. What a person folds stays folded in their browser.
+Whatever has a heading folds: `App.foldHead(id, face)` draws the heading, `App.isShut(id)` says whether it is folded,
+and `App.foldAll()` is the button for all of them; in a list it is in the Group menu. What a person folds stays folded
+in their browser.
 
-The menu on the left copies the original Wall Street Prep Recruiting: 224px wide, or 84px with the round logo alone and each
-name under its icon. Every page in it has an icon of its own (`icon` in `schema.json`, drawn in `js/kit.js`), and all of them
-fit a window 860px high. In a lower window the middle scrolls.
+The menu on the left copies the original Wall Street Prep Recruiting: 224px wide, or 68px with the icons alone
+(`body.folded`). The icons stand in the same places either way, so changing the width moves none of them, and a heading
+becomes a line. A name shows when its icon is pointed at. The round logo at the top is then the button that widens the
+menu. Every page in it has an icon of its own (`icon` in `schema.json`, drawn in `js/kit.js`). In a low window the
+middle scrolls. Adding has no button there: lists and Home have their own, and so does the bar at the bottom of a phone.
+The key N adds from anywhere.
 
-Looks of a list (List, Tracker, Timeline, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
-The tracker's columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
-order comes from `Rules.season`.
+The evidence log (`#evidence`) is not in the menu. Its page still works for whoever has the address.
 
-In `schema.json`, beside fields and views: `groups` is the menu on the left (`"menu": false` keeps a group out of it), `by` is
-how a kind's table is grouped at first, `tags` are fields drawn as colored tags, `worked` are columns worked out from other
-records, and `seasons` is the field behind the season switch.
+Looks of a list (List, Tracker, Timeline, Compare seasons, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
+The tracker has what decides whether and when to apply, and must fit the window. Its columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
+order comes from `Rules.season`. In the Tracker a firm's American program speaks for it, and full-time jobs show with the season
+being recruited for, never with a past one. Compare seasons (`js/screens/compare.js`) puts the last three summers side by side, or the full-time
+years: when each opened and closed, and how many days the newest moved against the one before. `Rules.seasons` picks the dates: a bank's
+investment banking program speaks for it, and what opens after the June before a summer is a late extra and is left out.
+
+Firms stand by how much they matter to students: banks first (bulge bracket, elite boutique, middle market, merchant), then private equity, credit and
+VC, hedge funds, asset and wealth management, and trading and quant firms last. `firmGroups` in `schema.json` says which types of firm are in which, and
+the list `Firm group` in which order.
+
+In `schema.json`, beside fields and views: `groups` is the menu on the left (`"menu": false` keeps a group out of it),
+`by` is how a kind's table is grouped at first (`under` when that is a worked column), `now` is the season it starts on, `tags` are fields drawn as colored tags, `filters` are the filters in
+order (the first six get a button), `worked` are columns worked out from other records, and `seasons` is the field
+behind the season switch. `base` is what a list shows with no filter: Internships shows that `Kind`, and discovery programs
+are a tab beside it. A view with `foot` is no tab: full-time jobs come last in the same table, under a heading that stays in sight. The kind comes from the season (`programKind` in `rules.js`).
 
 ## To add something
 
@@ -106,13 +183,16 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 `/api/file` as in `crm/README.md`. A part whose call answers 404 is hidden, or says so:
 
 - `/api/check {}` gives `{data}` as it is now.
+- `campusAt` in the data: when the universities' calendars were last read. The foot of the menu says it.
 - `logos: {"FRM-001": "/logos/..."}` in the data: a record's picture, by ID. A record without one shows that of its firm or university, then its first letters. Pictures are square, with their own background, and are drawn 20px wide in a list: trim the empty edge, and leave out one that can't be read at that size.
 - `/api/mine {stars, views}` keeps a person's shortlist and saved views. Without it they stay in the browser.
 - `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
-- `/api/people`: `GET` gives `{people: [{id, email, by, role, been}], me}`. `POST` takes `{email, by, role}`, `{id, by?, role?}` or `{id, gone: true}`.
+- `/api/people`: `GET` gives `{people: [{id, email, by, name, role, been}], me}`. `POST` takes `{email, role}`, `{id, role?}` or `{id, gone: true}`.
 - `/api/schema` takes one of `{type, field: {name, kind, ...}}`, `{list, term}`, `{list, terms: [...]}` or `{type, make: {...}}`, and gives `{schema}`.
-- `/api/ask`: `GET` gives `{threads: [{id, title, at, messages}], memory: [{id, text}]}`. `POST {thread?, text, about?, from?}` answers with
-  one JSON object on each line, as it goes. `from: n` asks again: message n of the conversation and what follows make way for this question once its answer is saved.
+- `/api/ask`: `GET` gives `{by, threads: [{id, title, at, messages}], memory: [{id, text}]}`; `by` is who answers:
+  `codex`, `claude`, `deepseek` or `off`. `POST {thread?, text, about?, from?}` answers with one JSON object on each
+  line, as it goes. `from: n` asks again: message n of the conversation and what follows make way for this question once
+  its answer is saved.
 
   | Part                                                     | What it does                                                                                        |
   | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -154,8 +234,11 @@ Format before you commit: `npx prettier --write crm/ui`, from the top of the rep
 ## Good to know
 
 - Saves at once: a person's addition with an official page behind it, and anything typed about questions and material. Everything
-  else goes to Updates. Every save can be undone.
+  else a person adds waits in Updates, under "Needs you". That tab is there only while something waits. Every save can be undone.
 - A pasted posting changes a saved program only when its link or its title matches. Otherwise it is a new program.
 - A question holds one firm. If two firms ask it, the first stays.
 - Files are kept, not read. Only text and CSV files are read for their contents.
 - `Rules.messages` and `Rules.unpack` still make and read the pasted messages of the first add-info design. No screen uses them.
+
+An open tab takes a new version of the page by itself: the server says which one it serves (`edition` in `engine/server.py`), and the
+tab opens again on the way to another screen, unless something typed or unfinished would be lost (`nothingToLose` in `js/app.js`).

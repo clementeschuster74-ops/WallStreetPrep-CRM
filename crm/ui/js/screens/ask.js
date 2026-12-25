@@ -13,7 +13,7 @@
     text: '',
     about: '',
     now: null, // the question being answered: {thread, reply, panel, fresh, since}
-    side: false, // the conversations, open over a narrow window
+    side: false, // the menu of past chats, open under its button
     find: '', // the words in their search box
     named: null, // the one being renamed: {id, text}
     edit: null, // the question being changed: {thread, i, text}
@@ -29,6 +29,7 @@
       const r = await Data.ask.load()
       A.threads = r.threads || []
       A.memory = r.memory || []
+      A.by = r.by || 'codex'
       A.loaded = true
       A.trouble = ''
     } catch (e) {
@@ -94,7 +95,7 @@
     const kept = t.messages.slice(0, from),
       lost = kept.filter((m) => m.lost).length * 2, // questions that never reached the server are only on this page
       mine = { who: 'you', at: new Date().toISOString(), text: q, about },
-      reply = { who: 'ask', at: mine.at, text: '', steps: [], live: true, lost: true }
+      reply = { who: 'ask', by: A.by, at: mine.at, text: '', steps: [], live: true, lost: true, fresh: true }
     t.messages = [...kept, mine, reply]
     A.now = { thread: t, reply, fresh: !t.id, panel, since: Date.now() }
     if (panel) S.chat.thread = t.id
@@ -184,12 +185,16 @@
     e.scrollTop = was ?? e.scrollTop + last.getBoundingClientRect().top - e.getBoundingClientRect().top
     sight()
   }
-  /* Whether more of the answer is below. The button has a place of its own beside Send, so it moves nothing. */
+  /* Whether more of the answer is below: a round button over the log says so. And which question is being read: its mark on the
+     rail is the long one. Both lie over the page, so they move nothing. */
   const more = (e) => e.scrollHeight - e.clientHeight - e.scrollTop > 48
   function sight() {
     for (const e of document.querySelectorAll('.chatlog')) {
       const b = e.parentElement.querySelector('.further')
       if (b) b.classList.toggle('off', !more(e))
+      const at = e.getBoundingClientRect().top + 96,
+        now = [...e.querySelectorAll('.turn')].findLastIndex((x) => x.getBoundingClientRect().top <= at)
+      e.parentElement.querySelectorAll('.rail button').forEach((x, i) => x.setAttribute('aria-current', i === Math.max(0, now)))
     }
   }
   document.addEventListener(
@@ -285,7 +290,7 @@
   const reason = (m) => (back(m) ? `The assistant is back ${when(back(m))}` : WHY[why(m)] || WHY.failed)
   /* The last thing it said tells whether it is out now. */
   const out = () => {
-    const m = A.threads.flatMap((t) => t.messages).filter((m) => m.who === 'ask' && !m.live && !m.stopped)
+    const m = A.threads.flatMap((t) => t.messages).filter((m) => m.who === 'ask' && !m.live && !m.stopped && (m.lost || (m.by || 'codex') === A.by)) // another assistant's troubles are not this one's
     const last = m.reduce((a, b) => (!a || b.at > a.at ? b : a), null)
     return last && (back(last) || ['signin', 'missing', 'off'].includes(why(last))) ? last : null
   }
@@ -310,7 +315,8 @@
           r.values['Opened on'] >= Kit.plus(Kit.today(), -7),
       ),
       cities = {},
-      wait = App.decisions().length
+      wait = App.decisions().length,
+      events = Query.run(D.records, { type: 'event', where: { Date: ['next 30 days'] } }).length
     for (const r of open)
       for (const c of new Set((r.values.Location || '').split(/;\s*| and /).map(cityOf)))
         if (c) cities[c] = (cities[c] || 0) + 1
@@ -326,7 +332,9 @@
         q: 'What opened this week?',
         fact: opened.length ? plural(opened.length, 'program') : 'No programs',
       },
-      { tile: 'updates', q: 'What waits in Updates?', fact: wait ? plural(wait, 'decision') : 'Nothing waits' },
+      wait
+        ? { tile: 'updates', q: 'What waits in Updates?', fact: plural(wait, 'decision') }
+        : { tile: 'event', q: 'Which campus events are in the next 30 days?', fact: plural(events, 'event') },
       city
         ? { tile: 'firm', q: `Which open programs are in ${city}?`, fact: plural(n, 'program') }
         : { tile: 'clock', q: 'What changed this week?', fact: '' },
@@ -345,7 +353,7 @@
     return (out() ? l.slice(1) : l).map((q) => ({ q }))
   }
   const asks = (list, name) =>
-    html`<ul class="asks" aria-label="${name}">${list.map((x) => html`<li><button data-do="asknext" data-q="${x.q}">${x.tile ? App.tile(x.tile) : icon('right')}<span>${x.q}</span>${x.fact ? html`<small>${x.fact}</small>` : ''}</button></li>`)}</ul>`
+    html`<ul class="asks" aria-label="${name}">${list.map((x) => html`<li><button data-do="asknext" data-q="${x.q}">${x.tile ? App.tile(x.tile) : icon('right')}<span>${D.loaded ? x.q : Shape.bar(184)}</span>${D.loaded ? (x.fact ? html`<small>${x.fact}</small>` : '') : html`<small>${Shape.bar(104)}</small>`}</button></li>`)}</ul>`
 
   /* ---- What Ask sends back, one drawing for each part. A new kind of part is one line in PARTS. ---- */
   /* Records as a table: what it is, where it stands, when, and the page behind it. Columns keep their width whatever is in them. */
@@ -388,7 +396,7 @@
         ${what.map((id) => html`<div class="group"><a href="#${id}" data-do="open" data-id="${id}"><b>${App.rec(id) ? R.nameOf(App.rec(id)) : 'A record that is gone'}</b></a><table class="mini-table diff"><thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">New</th></tr></thead><tbody>${m.items.filter((x) => x.record === id).map((x) => html`<tr><td>${x.field}</td><td>${x.old ? html`<s>${say(x, x.old)}</s>` : html`<span class="blank">Blank</span>`}</td><td><ins>${say(x, x.value)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${m.items.filter((x) => x.kind === 'new').map((x) => html`<div class="group"><b>New ${T[x.type].one}</b><table class="mini-table diff"><tbody>${Object.entries(x.values).map(([k, v]) => html`<tr><th scope="row">${k}</th><td><ins>${App.plain(R.fieldOf(x.type, k), v)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${[...new Set(m.items.map((x) => x.source).filter((u) => Kit.link(u)))].map((u) => html`<p class="hint">From <a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a></p>`)}
-        ${left.length ? html`<div class="acts">${App.who('offer-me')}<button class="btn main" data-do="takeoffer" data-i="${i}">Save ${left.length > 1 ? `all ${left.length}` : 'the change'}</button><button class="btn" data-do="dropoffer" data-i="${i}">Leave as is</button></div>` : done.length && !m.undone ? html`<div class="acts"><button class="btn" data-do="undooffer" data-i="${i}">${icon('undo')}Undo</button></div>` : ''}</section>`
+        ${left.length ? html`<div class="acts"><button class="btn main" data-do="takeoffer" data-i="${i}">Save ${left.length > 1 ? `all ${left.length}` : 'the change'}</button><button class="btn" data-do="dropoffer" data-i="${i}">Leave as is</button></div>` : done.length && !m.undone ? html`<div class="acts"><button class="btn" data-do="undooffer" data-i="${i}">${icon('undo')}Undo</button></div>` : ''}</section>`
     },
     forgotten: (m) => html`<p class="mem">${icon('memory')}<span>Forgot: ${m.forgotten.join('. ')}</span></p>`,
     remembered: (m) => html`<p class="mem">${icon('memory')}<span>Remembered: ${m.remembered.text}</span></p>`,
@@ -407,9 +415,9 @@
   }
   function work(m, asked, k) {
     if (m.live)
-      return html`<p class="work live"><i class="spin"></i><span class="clock">${spent(Date.now() - A.now.since)}</span><span>${m.steps?.at(-1) || 'Looking through your records'}</span></p>`
+      return html`<p class="work live">${App.composer.ring()}${App.composer.shimmer(m.steps?.at(-1) || 'Thinking')}<span class="clock">${spent(Date.now() - A.now.since)}</span></p>`
     if (m.plain)
-      return html`<p class="work">${icon('table')}<span>Answered from your records, without the assistant</span></p>`
+      return html`<p class="work">${icon('check')}<span>Looked up in your records</span></p>`
     if (m.error) return ''
     const took = Date.parse(m.at) - Date.parse(asked.at),
       open = A.open['how' + k],
@@ -429,12 +437,17 @@
   const trouble = (m, i, last) =>
     html`<section class="outage" role="status">${icon('clock')}<div><h3>${why(m) ? `${reason(m)}.` : 'That question got no answer.'}</h3><p>${told(m)}${last ? ' These can be answered from your records now.' : ''}</p></div>${last ? html`<button class="btn" data-do="askagain" data-i="${i}">${icon('refresh')}Try again</button>` : ''}</section>`
   const tools = (l) => html`<div class="asktools">${l}</div>`
+  /* After a copy the button is a check for a moment. */
+  let copied = '',
+    copiedFor
+  const copyTool = (k, i, name) =>
+    copied === k ? tool('askcopy', i, 'check', 'Copied') : tool('askcopy', i, 'copy', name)
   const tool = (what, i, sign, name) =>
     html`<button class="iconbtn" data-do="${what}" data-i="${i}" aria-label="${name}">${icon(sign)}</button>`
   function question(t, m, i) {
     if (A.edit?.thread === t && A.edit.i === i)
       return html`<form class="you editing" data-form="askedit"><div class="askfield"><label class="sr" for="askedit">Your question</label><textarea id="askedit" rows="1" data-in="askedit">${A.edit.text}</textarea><div class="askrow"><button type="button" class="btn" data-do="askeditoff">Cancel</button><button class="btn main">Ask</button></div></div></form>`
-    return html`<div class="you">${m.about && App.rec(m.about) ? html`<small>About ${R.nameOf(App.rec(m.about))}</small>` : ''}<p>${m.text}</p>${tools(html`${tool('askcopy', i, 'copy', 'Copy the question')}${A.now ? '' : tool('askedit', i, 'edit', 'Edit the question')}`)}</div>`
+    return html`<div class="you">${m.about && App.rec(m.about) ? html`<small>About ${R.nameOf(App.rec(m.about))}</small>` : ''}<p>${m.text}</p>${tools(html`${m.at ? html`<small class="at">${Kit.clock(new Date(m.at))}</small>` : ''}${copyTool((t.id || 'now') + i, i, 'Copy the question')}${A.now ? '' : tool('askedit', i, 'edit', 'Edit the question')}`)}</div>`
   }
   /* An answer that ended with nothing in it, or that never came, says so like any other that failed. */
   const heard = (m) =>
@@ -451,14 +464,21 @@
               .filter((x) => x.q !== t.messages[i - 1].text)
               .slice(0, 3)
           : []
-    return html`<div class="them">${work(m, t.messages[i - 1], k)}${m.text ? html`<div class="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
-      ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text ? tool('askcopy', i, 'copy', 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
+    return html`<div class="them ${m.fresh ? 'fresh' : ''}">${work(m, t.messages[i - 1], k)}${m.text ? html`<div class="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
+      ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text ? copyTool(k, i, 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
       ${last && !m.live && next.length ? asks(next, 'Ask next') : ''}</div>`
   }
   function talk(t) {
     const turns = []
     t.messages.forEach((m, i) => (m.who === 'you' ? turns.push([i]) : turns.at(-1)?.push(i)))
     return html`<ol class="messages" aria-live="polite" aria-busy="${A.now?.thread === t}">${turns.map((l, n) => html`<li class="turn" data-key="${t.id || 'now'}-${l[0]}">${l.map((i) => (t.messages[i].who === 'you' ? question(t, t.messages[i], i) : answer(t, t.messages[i], i, n === turns.length - 1)))}${l.length === 1 ? answer(t, null, l[0] + 1, n === turns.length - 1) : ''}</li>`)}</ol>`
+  }
+
+  /* The log with what lies over it: the way to its end and, from two questions on, a mark for each at the left. Pointing at one
+     shows what was asked and how the answer starts. */
+  function framed(log, t) {
+    const l = t ? t.messages.map((m, i) => [m, t.messages[i + 1]]).filter(([m]) => m.who === 'you') : []
+    return html`<div class="logframe"><div class="chatlog">${log}</div>${l.length > 1 ? html`<nav class="rail" aria-label="Questions in this chat">${l.map(([m, a], i) => html`<button data-do="askgo" data-i="${i}" data-key="mark-${i}" aria-label="${m.text}" aria-current="false"><span class="ahead" aria-hidden="true"><b>${m.text}</b><span>${a?.live ? 'Working on it' : (a?.text || a?.error || '').replace(/\*\*|\[|\]\([^)\s]*\)/g, '').slice(0, 240)}</span></span></button>`)}</nav>` : ''}${t ? html`<button type="button" class="further off" data-do="askend" data-tip="To the end" aria-label="Go to the end of the answer">${icon('down')}</button>` : ''}</div>`
   }
 
   /* ---- The box ---- */
@@ -486,18 +506,22 @@
     },
     items: (id, kind, query) => {
       const panel = id === 'chatbox',
-        r = App.rec(boxed(id).about)
-      if (kind === '@') return found(query).map((x) => ({ ...x, run: () => attach(panel, x.id) }))
+        r = App.rec(boxed(id).about),
+        records = (q) => found(q).map((x) => ({ ...x, run: () => attach(panel, x.id) }))
+      if (kind === '@') return records(query)
+      const words = R.fold(query).split(' ').filter(Boolean),
+        fits = (x) => words.every((w) => (' ' + R.fold(x.name + ' ' + x.group)).includes(' ' + w))
       const first = r ? about(r) : starts(),
-        more = r ? [] : COMMON.filter((q) => !first.some((x) => x.q === q)).map((q) => ({ q })),
+        more = r ? [] : COMMON.filter((q) => !first.some((x) => x.q === q)).map((q) => ({ q, more: true })), // the plus shows these when they are searched for
         does = (group, l) =>
           l.filter(Boolean).map(([name, face, run, note]) => ({ group, name, face: App.tile(face), run, note }))
-      return [
+      const rest = [
         ...(A.now
           ? []
           : [...first, ...more].map((x) => ({
               group: r ? `Ask about ${R.titleOf(r)}` : 'Ask',
               name: x.q,
+              more: x.more,
               note: x.fact,
               face: App.tile(x.tile || (r ? r.type : 'clock')),
               /* What was already written stays. */
@@ -523,20 +547,23 @@
           ['Memory', 'memory', () => App.show('memory')],
         ]),
       ]
+      if (kind === '/') return rest
+      if (!words.length)
+        return [...records('').slice(0, 4).map((x) => ({ ...x, group: 'Ask about a record' })), ...rest.filter((x) => !x.more)]
+      const l = [...records(query).map((x) => ({ ...x, group: 'Ask about a record' })), ...rest.filter(fits)]
+      /* What is not saved yet can be added from here, with its name filled in. */
+      return l.length || D.readOnly
+        ? l
+        : ['firm', 'program', 'school', 'club', 'event']
+            .filter((k) => T[k])
+            .map((k) => ({
+              group: `Nothing saved as “${query.trim()}”. Add it as`,
+              name: `A new ${T[k].one}`,
+              face: App.tile(k),
+              run: () => App.openAdd({ type: k, raw: { [T[k].title]: query.trim() } }),
+            }))
     },
   })
-  /* Who answers now. It takes the same room either way. */
-  const who = (id) => {
-    const o = out(),
-      face = (i, name, off) =>
-        html`<span aria-hidden="${!!off}">${icon(i)}<span class="answerer">${name}</span>${icon('down', 'down')}</span>`
-    return App.menu(
-      id + '-who',
-      html`<span class="either">${face('ask', 'Assistant', o)}${face('table', 'Records', !o)}</span>`,
-      html`<dl class="answerers"><dt>${icon('ask')}Assistant${o ? '' : icon('check')}</dt><dd>${o ? `${reason(o)}.` : 'Answers now. It reads your saved records, and nothing changes until you confirm.'}</dd><dt>${icon('table')}Records${o ? icon('check') : ''}</dt><dd>${o ? 'Answer now. They cover' : 'Answer when the assistant is out. They cover'} what closes, what opened, what is where and what is still blank.</dd></dl>`,
-      { cls: 'quiet', label: o ? 'Your records answer now' : 'The assistant answers now' },
-    )
-  }
   function composer(panel, asked) {
     const id = panel ? 'chatbox' : 'askbox',
       r = App.rec(boxed(id).about)
@@ -544,17 +571,17 @@
       id,
       form: panel ? 'chat' : 'ask',
       busy: !!A.now,
-      hint: `${asked ? 'Ask a follow-up' : 'Ask a question or say what to change'}, / for common questions, @ for a record`,
-      brief: `${asked ? 'Ask a follow-up' : 'Ask a question'}, or type / or @`,
+      hint: asked ? 'Ask a follow-up' : 'Ask a question or say what to change',
+      brief: asked ? 'Ask a follow-up' : 'Ask a question',
       tools: r
         ? html`<span class="about" data-key="about">${App.mark(r)}<span title="${R.nameOf(r)}">${R.titleOf(r)}</span><button type="button" class="iconbtn" data-do="noabout" aria-label="Not about this">${icon('close')}</button></span>`
-        : html`<button type="button" class="btn quiet" data-key="whole" data-do="composermenu" data-kind="@" aria-haspopup="listbox">${icon('file')}<span>About<span class="rest"> a record</span></span>${icon('down', 'down')}</button>`,
-      side: html`${asked ? html`<button type="button" class="composer-round further off" data-do="askend" aria-label="Go to the end of the answer">${icon('down')}</button>` : ''}${who(id)}`,
+        : '',
     })
   }
+  /* One line under the bar: where answers come from, or since when the assistant is out and what still works. */
   const fine = () => {
     const o = out()
-    return html`<p class="fine">${Data.preview ? 'Preview: simple rules answer here. The assistant answers in the app.' : o ? `${reason(o)}. ${back(o) ? 'Until then, answers' : 'Answers'} come straight from your records.` : 'Answers come from your saved records. Nothing changes until you confirm.'}</p>`
+    return html`<p class="fine">${Data.preview ? 'Preview: simple rules answer here. The assistant answers in the app.' : o ? `${reason(o)}. Questions about dates, places and blanks still get an answer.` : 'Answers come from your saved records. Nothing changes until you confirm.'}</p>`
   }
 
   /* ---- Beside another screen ---- */
@@ -564,7 +591,7 @@
       t = beside(),
       before = byDay().slice(0, 8)
     return html`<div class="chat"><header class="head">${S.peek ? html`<button class="iconbtn" data-do="unpeek" aria-label="Back to the record">${icon('left')}</button>` : ''}<h2 tabindex="-1">Assistant</h2><div class="acts">${t ? html`<button class="iconbtn" data-do="chatnew" aria-label="Start a new conversation">${icon('plus')}</button><a class="iconbtn" href="#ask-${t.id}" aria-label="Open this conversation on its own page">${icon('out')}</a>` : before.length ? App.menu('chatpast', icon('clock'), html`<ul class="earlier">${before.map((x) => html`<li><button data-do="chatopen" data-id="${x.id}" title="${x.title}">${x.title}</button></li>`)}</ul>`, { cls: 'quiet', label: 'Earlier conversations' }) : ''}<button class="iconbtn" data-do="chatoff" aria-label="Close">${icon('close')}</button></div></header>
-      <div class="chatlog">${t ? talk(t) : html`<div class="hello"><h3>${r ? `Ask about ${R.titleOf(r)}` : 'What do you want to know?'}</h3>${asks(r ? about(r) : starts(), 'Questions to start with')}</div>`}</div>${composer(true, !!t)}${fine()}</div>`
+      ${framed(t ? talk(t) : html`<div class="hello"><h3>${r ? `Ask about ${R.titleOf(r)}` : 'What do you want to know?'}</h3>${asks(r ? about(r) : starts(), 'Questions to start with')}</div>`, t)}${composer(true, !!t)}${fine()}</div>`
   }
 
   /* ---- The page ---- */
@@ -583,7 +610,7 @@
   const line = (t) =>
     A.named?.id === t.id
       ? html`<li data-key="th-${t.id}"><form data-form="askname"><label class="sr" for="askname">Name of the conversation</label><input id="askname" type="text" data-in="askname" value="${A.named.text}" maxlength="120" autocomplete="off"></form></li>`
-      : html`<li data-key="th-${t.id}"><a href="#ask-${t.id}" title="${t.title}" aria-current="${S.at.arg === t.id ? 'page' : 'false'}">${t.title}</a><span class="asktools">${Data.can.rename === false ? '' : html`<button class="iconbtn" data-do="askname" data-id="${t.id}" aria-label="Rename ${t.title}">${icon('edit')}</button>`}<button class="iconbtn" data-do="dropthread" data-id="${t.id}" aria-label="Delete ${t.title}">${icon('trash')}</button></span></li>`
+      : html`<li data-key="th-${t.id}"><a href="#ask-${t.id}" title="${t.title}" aria-current="${S.at.arg === t.id ? 'page' : 'false'}">${t.title}</a><span class="asktools">${Data.can.rename === false ? '' : html`<button class="iconbtn" data-do="askname" data-id="${t.id}" data-tip="Rename" aria-label="Rename ${t.title}">${icon('edit')}</button>`}<button class="iconbtn" data-do="dropthread" data-id="${t.id}" data-tip="Delete" aria-label="Delete ${t.title}">${icon('trash')}</button></span></li>`
   function past() {
     const words = R.fold(A.find).split(' ').filter(Boolean),
       hit = (t) => {
@@ -591,8 +618,8 @@
         return words.every((w) => all.includes(w))
       },
       groups = Map.groupBy(byDay().filter(hit), (t) => since(t.at))
-    return html`<div class="chats-top"><button class="btn" data-do="asknew">${icon('plus')}New conversation</button><label class="searchbox">${icon('search')}<span class="sr">Search conversations</span><input type="search" id="askpast" data-in="askpast" value="${A.find}" placeholder="Search" autocomplete="off"></label></div>
-      <div class="chats-list">${A.trouble ? html`<p class="hint">${A.trouble}</p><button class="btn" data-do="askload">${icon('refresh')}Try again</button>` : groups.size ? [...groups].map(([name, l]) => html`<section data-key="tg-${name}"><h2>${name}</h2><ul>${l.map(line)}</ul></section>`) : A.loaded ? html`<p class="hint">${words.length ? 'No conversation has those words.' : 'Your conversations stay here, so you can pick one up again.'}</p>` : ''}</div>`
+    return html`<div class="chats-top"><label class="searchbox">${icon('search')}<span class="sr">Search chats</span><input type="search" id="askpast" data-in="askpast" value="${A.find}" placeholder="Search chats" autocomplete="off"></label></div>
+      <div class="chats-list">${A.trouble ? html`<p class="hint">${A.trouble}</p><button class="btn" data-do="askload">${icon('refresh')}Try again</button>` : groups.size ? [...groups].map(([name, l]) => html`<section data-key="tg-${name}"><h2>${name}</h2><ul>${l.map(line)}</ul></section>`) : A.loaded ? html`<p class="hint">${words.length ? 'No chat has those words.' : 'Your chats are kept here, so you can pick one up again.'}</p>` : ''}</div>`
   }
   function draw(arg) {
     const t = thread(),
@@ -602,12 +629,12 @@
       name = App.firstName()
     const bar = App.place('ask', {
       ...(t && { crumb: ['ask', 'Ask'], title: html`<span title="${t.title}">${t.title}</span>` }),
-      acts: html`<button class="btn talkbar" data-do="side" aria-label="Conversations" aria-expanded="${A.side}">${icon('clock')}<span class="word">Conversations</span></button><button class="btn" data-do="memories" aria-label="Memory">${icon('memory')}<span class="word">Memory</span>${App.count(A.memory.filter((m) => !m.gone).length, 10)}</button>`,
+      acts: html`<button class="iconbtn" data-do="memories" aria-label="Memory" data-tip="What it remembers">${icon('memory')}</button><button class="btn quiet" data-do="asknew" aria-label="New chat">${icon('write')}<span>New chat</span></button><button class="btn quiet talkbar ${A.side ? 'on' : ''}" data-do="side" aria-label="Past chats" aria-haspopup="dialog" aria-expanded="${A.side}">${icon('history')}<span>Past chats</span></button>`,
     })
     if (!Data.can.ask)
       return html`${bar}<div class="page">${App.empty('Ask is not connected yet', 'It needs the CRM’s own server. Everything else here works without it.')}</div>`
-    return html`${bar}<div class="askpage ${A.side ? 'showing' : ''}"><aside class="chats" aria-label="Conversations">${past()}</aside>
-      <section class="talk ${begin ? 'begin' : ''}" aria-label="Conversation">${begin ? html`<h2 class="greet">${name ? `Hello, ${name}. What do you want to know?` : 'What do you want to know?'}</h2>` : html`<div class="chatlog">${gone ? App.empty('That conversation is gone', 'It was deleted, or it belongs to another person.', html`<button class="btn" data-do="asknew">Start a new one</button>`) : t ? talk(t) : ''}</div>`}${composer(false, !!t)}${begin ? asks(starts(), 'Questions to start with') : ''}${fine()}</section></div>`
+    return html`${bar}<div class="askpage">${A.side ? html`<div class="chats" role="dialog" aria-label="Past chats">${past()}</div>` : ''}
+      <section class="talk ${begin ? 'begin' : ''}" aria-label="Conversation">${begin ? html`<div class="opening"><h2 class="greet">${name ? `Hello, ${name}. What do you want to know?` : 'What do you want to know?'}</h2>${asks(starts(), 'Questions to start with')}</div>` : framed(gone ? App.empty('That conversation is gone', 'It was deleted, or it belongs to another person.', html`<button class="btn" data-do="asknew">Start a new one</button>`) : t ? talk(t) : '', t)}${composer(false, !!t)}${fine()}</section></div>`
   }
   screen('ask', draw, {
     enter: () => {
@@ -638,7 +665,7 @@
       e.style.setProperty('--kept', (e.offsetWidth - e.clientWidth) / 2 + 'px')
     sight()
     /* Once what was opened is drawn: the log at its place, the box ready to type in. */
-    if (A.entered && box() && (A.loaded || !S.at.arg)) {
+    if (D.loaded && A.entered && box() && (A.loaded || !S.at.arg)) {
       A.entered = false
       setTimeout(() => {
         settle()
@@ -734,6 +761,11 @@
         if (['askbox', 'chatbox', 'askedit'].includes(id) && !e.shiftKey) done(() => e.target.form.requestSubmit())
       } else if (e.key === 'Escape') {
         if (id === 'askedit') done(editOff)
+        /* Twice, one after the other, stops the answer. */ else if (A.now && log() && !document.querySelector('.composer-menu')) {
+          if (e.timeStamp - (A.esc || -1e4) < 800) stopper?.abort()
+          A.esc = e.timeStamp
+          done(() => {})
+        }
         else if (id === 'askname') done(nameOff)
         else if (A.side && S.at.name === 'ask' && !S.dialog) done(() => App.acts.side())
       }
@@ -744,9 +776,12 @@
     if (e.target.id === 'askname' && A.named && e.target.isConnected) nameIt()
   })
   document.addEventListener('click', (e) => {
-    if (A.side && !e.target.closest('.chats, .talkbar, #toast')) App.acts.side()
+    if (!A.side || e.composedPath().some((x) => x.matches?.('.chats, .talkbar, #toast'))) return
+    A.side = false
+    render()
   })
-  const inPanel = (e) => !!e.closest('.chat'),
+  const glide = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'),
+    inPanel = (e) => !!e.closest('.chat'),
     here = (e) => (inPanel(e) ? beside() : thread()),
     said = (e) => here(e).messages[+e.dataset.i]
   function attach(panel, id) {
@@ -769,11 +804,16 @@
     asknext: (e) => send(e.dataset.q, { panel: inPanel(e) }),
     askstop: () => stopper?.abort(),
     askload: load,
+    askgo: (e) => {
+      const l = e.closest('.logframe').querySelector('.chatlog'),
+        turn = l.querySelectorAll('.turn')[+e.dataset.i]
+      l.scrollTo({ top: l.scrollTop + turn.getBoundingClientRect().top - l.getBoundingClientRect().top, behavior: glide() })
+    },
     askend: (e) => {
       const l = e.closest('.talk, .chat').querySelector('.chatlog')
       l.scrollTo({
         top: l.scrollHeight,
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        behavior: glide(),
       })
     },
     noabout: (e) => {
@@ -797,7 +837,7 @@
     chatoff: () => {
       S.chat = null
       render()
-      document.querySelector('[data-do=chat]')?.focus()
+      document.querySelector('[data-do=askabout], #main h1')?.focus({ preventScroll: true })
     },
     chatnew: () => {
       Object.assign(S.chat, { fresh: true, thread: '' })
@@ -823,6 +863,13 @@
           say: m.who === 'you' ? 'Question copied.' : 'Answer copied.',
         },
       })
+      copied = (here(e).id || 'now') + e.dataset.i
+      render()
+      clearTimeout(copiedFor)
+      copiedFor = setTimeout(() => {
+        copied = ''
+        render()
+      }, 1500)
     },
     askedit: (e) => {
       const i = +e.dataset.i
@@ -849,7 +896,7 @@
     side: () => {
       A.side = !A.side
       render()
-      document.querySelector(A.side ? '.chats button' : '.talkbar')?.focus()
+      document.querySelector(A.side ? '#askpast' : '.talkbar')?.focus()
     },
     askname: (e) => {
       const t = A.threads.find((x) => x.id === e.dataset.id)
@@ -884,6 +931,7 @@
       A.threads = A.threads.filter((x) => x !== t)
       if (S.at.arg === t.id) App.go('ask')
       render()
+      if (document.activeElement === document.body) document.getElementById('askpast')?.focus()
       const gone = setTimeout(() => Data.ask.drop(t.id).catch((x) => App.toast(x.message)), 9000)
       App.toast('Conversation deleted.', 'Undo', () => {
         clearTimeout(gone)
@@ -892,7 +940,6 @@
       })
     },
     takeoffer: (e) => {
-      if (!App.signed('offer-me')) return render()
       const m = said(e),
         left = m.items.filter((x) => !x.saved)
       App.saveItems(

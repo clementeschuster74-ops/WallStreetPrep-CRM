@@ -17,7 +17,6 @@ async function open(hash = 'ask', w = 1512, h = 860) {
   p.setDefaultTimeout(6000)
   p.bad = []
   p.on('pageerror', (e) => p.bad.push(e.message))
-  await p.addInitScript(() => localStorage.setItem('crm-me', '"AB"'))
   await p.goto('file://' + path.join(__dirname, '../preview.html') + '#' + hash)
   await p.waitForSelector('#main h1:not([aria-busy] h1)')
   return p
@@ -54,6 +53,12 @@ const ask = async (p, q, box = '#askbox') => {
   await p.waitForSelector('.work.live')
 }
 const idle = (p) => p.waitForSelector('[data-do=askstop]', { state: 'detached' })
+/* The past chats are a menu under the clock at the top right. */
+const past = async (p) => {
+  await p.click('.talkbar')
+  await p.waitForSelector('.chats')
+  await p.waitForTimeout(60) // it comes up a little, also when motion is reduced
+}
 const LONG = {
   text: `Three of them need you first:\n\n1. **Quayside** closes first.\n2. [Its program](#PRG-0001) asks for a letter, and [this one](#PRG-9999) is gone.\n\n- one\n- two\n\n| Firm | Closes |\n|---|---|\n| Quayside Markets and Company International | 2027-01-20 |\n\n${'A longer sentence that fills the line and wraps onto the next one. '.repeat(12)}`,
 }
@@ -62,7 +67,7 @@ const places = (p) =>
     Object.fromEntries(
       [
         ...document.querySelectorAll(
-          '.head h1, .head .acts > *, .composer, .composer-card, .composer-tools > *, .composer-trailing > *, .about button, .send, .fine, .chats-top > *, .chats li, .turn:last-child .you p, .work',
+          '.head h1, .head .acts > *, .composer, .composer-card, .composer-tools > *, .composer-trailing > *, .about button, .send, .fine, .chats, .chats-top > *, .chats li, .turn:last-child .you p, .work',
         ),
       ].map((e, i) => {
         const b = e.getBoundingClientRect()
@@ -87,6 +92,7 @@ describe('ask', { concurrency: CPUS }, () => {
     await p.waitForSelector('.turn >> nth=1')
     await idle(p)
     A.ok(q.includes(await p.textContent('.turn:last-child .you p')))
+    await past(p)
     A.equal(await p.locator('.chats li').count(), 1)
     await close(p)
   })
@@ -95,6 +101,7 @@ describe('ask', { concurrency: CPUS }, () => {
     await byHand(p)
     for (const q of ['What closes this week?', 'And after that?']) {
       await ask(p, q)
+      if (q === 'And after that?') await past(p) // the menu of past chats, open over the answer, keeps its place too
       const was = await places(p),
         bad = [],
         still = async (what) => {
@@ -121,9 +128,14 @@ describe('ask', { concurrency: CPUS }, () => {
       A.ok(Math.abs(top) < 2, `the newest question is ${top} from the top`)
       A.ok(await p.isVisible('.further'))
     }
+    await p.keyboard.press('Escape')
     await p.click('.further')
-    await p.waitForTimeout(80)
-    A.ok(!(await p.isVisible('.further')))
+    await p.waitForFunction(() => getComputedStyle(document.querySelector('.further')).visibility === 'hidden')
+    A.equal(await p.locator('.rail button').count(), 2) // a mark for each question
+    await p.hover('.rail button >> nth=0')
+    A.match(await p.innerText('.rail button >> nth=0'), /What closes this week/)
+    await p.click('.rail button >> nth=0')
+    await p.waitForFunction(() => document.querySelector('.rail button').getAttribute('aria-current') === 'true')
     await close(p)
   })
   test('the words of an answer: lists, a table, links to what is saved, and nothing else', async () => {
@@ -178,7 +190,13 @@ describe('ask', { concurrency: CPUS }, () => {
     })
     await end(p)
     A.equal(await p.locator('.turn').count(), 1)
-    A.match(await p.textContent('.work'), /Answered from your records, without the assistant/)
+    A.match(await p.textContent('.work'), /Looked up in your records/)
+    /* Under the bar: that the assistant is out, until when, and what still gets an answer. */
+    await p.evaluate(() => {
+      PreviewData.preview = false
+      App.render()
+    })
+    A.match(await p.textContent('.fine'), /The assistant is back .*M\. Questions about .* still get an answer/)
     A.deepEqual(await p.evaluate(() => sent.map((s) => [s.text, s.from])), [
       ['Write me a plan', undefined],
       ['Write me a plan', 0],
@@ -275,6 +293,7 @@ describe('ask', { concurrency: CPUS }, () => {
       App.S.ask.threads.find((t) => t.id === 't1').at = new Date(Date.now() - 3 * 864e5).toISOString()
       App.render()
     })
+    await past(p)
     A.deepEqual(await p.locator('.chats h2').allTextContents(), ['Today', 'Previous 7 days'])
     await p.fill('#askpast', 'lemon')
     A.deepEqual(await p.locator('.chats li a').allTextContents(), ['First'])
@@ -291,6 +310,50 @@ describe('ask', { concurrency: CPUS }, () => {
     A.equal(await p.locator('.chats li').count(), 2)
     await p.click('.chats li a:text("Lemons")')
     await p.waitForSelector('.said:has-text("lemons")')
+    A.equal(await p.locator('.chats').count(), 0)
+    await close(p)
+  })
+  test('past chats with the keyboard alone: open, search, pick one, and Escape goes back to the button', async () => {
+    const p = await open(),
+      at = () => p.evaluate(() => document.activeElement.id || document.activeElement.getAttribute('data-do')),
+      shut = async () => {
+        A.equal(await p.locator('.chats').count(), 0)
+        A.equal(await p.getAttribute('.talkbar', 'aria-expanded'), 'false')
+      }
+    await byHand(p)
+    for (const [q, a] of [
+      ['First', 'About lemons'],
+      ['Second', 'About pears'],
+    ]) {
+      await p.click('[data-do=asknew]')
+      await p.waitForSelector('.begin')
+      await ask(p, q)
+      await say(p, { text: a })
+      await end(p)
+    }
+    await p.focus('.talkbar')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('[role=dialog][aria-label="Past chats"]')
+    A.equal(await p.getAttribute('.talkbar', 'aria-expanded'), 'true')
+    A.equal(await at(), 'askpast')
+    await p.keyboard.type('melon')
+    A.match(await p.textContent('.chats'), /No chat has those words/)
+    await p.keyboard.press('Escape')
+    await shut()
+    A.equal(await at(), 'side')
+    await p.keyboard.press('Enter')
+    await p.keyboard.press('ControlOrMeta+a')
+    await p.keyboard.type('lemon')
+    A.deepEqual(await p.locator('.chats li a').allTextContents(), ['First'])
+    await p.keyboard.press('Tab')
+    A.equal(await p.evaluate(() => document.activeElement.textContent), 'First')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.said:has-text("lemons")')
+    await shut()
+    /* A press anywhere else closes it too. */
+    await past(p)
+    await p.click('.chatlog', { position: { x: 20, y: 200 } })
+    await shut()
     await close(p)
   })
   test('it remembers, uses what it remembers, and forgets with a way back', async () => {
@@ -313,9 +376,10 @@ describe('ask', { concurrency: CPUS }, () => {
     await close(p)
   })
   test('a change is shown old beside new, saved when confirmed, and put back', async () => {
-    const p = await open('PRG-0004')
+    const p = await open('programs')
     const was = await p.evaluate(() => App.rec('PRG-0004').values.Location)
-    await p.click('.head [data-do=chat]')
+    await p.click('td.title [data-id="PRG-0004"]')
+    await p.click('#peek [data-do=askabout]')
     await p.waitForSelector('.about')
     await p.fill('#chatbox', 'Set the location to Boston')
     await p.keyboard.press('Enter')
@@ -341,6 +405,7 @@ describe('ask', { concurrency: CPUS }, () => {
     await end(p)
     const now = await places(p)
     for (const k in was) A.equal(now[k], was[k], k)
+    await p.waitForTimeout(400)
     A.deepEqual(await p.evaluate(look), [])
     A.ok(
       await p.evaluate(() => {
@@ -403,19 +468,54 @@ describe('ask', { concurrency: CPUS }, () => {
     A.equal(await lines().count(), 0)
     A.equal(await p.inputValue('#askbox'), '/close')
     await p.fill('#askbox', 'half a question')
-    await p.click('[data-do=composermenu][data-kind="/"]')
-    await lines().first().hover()
-    A.equal(await p.evaluate(() => document.activeElement.id), 'askbox')
-    await lines().first().click()
+    await p.click('[data-do=composermenu]')
+    A.equal(await p.evaluate(() => document.activeElement.id), 'askbox-find')
+    const line = p.locator('.composer-menu [role=option]', { hasText: first })
+    await line.hover()
+    A.equal(await p.evaluate(() => document.activeElement.id), 'askbox-find')
+    await line.click()
     await p.waitForSelector('.work.live')
     A.equal(await p.evaluate(() => sent[0].text), first)
     A.equal(await p.inputValue('#askbox'), 'half a question')
     await end(p)
-    await p.click('[data-do=composermenu][data-kind="@"]')
-    A.equal(await p.inputValue('#askbox'), 'half a question @')
-    await p.click('.chats-top')
+    await p.click('[data-do=composermenu]')
+    await p.click('.head h1')
     A.equal(await lines().count(), 0)
-    A.equal(await p.inputValue('#askbox'), 'half a question ')
+    A.equal(await p.inputValue('#askbox'), 'half a question')
+    await close(p)
+  })
+  test('the plus has one search: a record to ask about, a question, or a name to add', async () => {
+    const p = await open(),
+      lines = () => p.locator('.composer-menu [role=option]'),
+      tall = () => p.locator('.composer-menu').evaluate((e) => e.offsetHeight),
+      plus = () => p.click('[data-do=composermenu]')
+    await byHand(p)
+    await p.fill('#askbox', 'What is open here?')
+    await plus()
+    const was = await tall()
+    await p.keyboard.type('quayside')
+    A.match(await lines().first().innerText(), /Quayside/)
+    A.equal(await tall(), was)
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.about:has-text("Quayside")')
+    A.equal(await p.evaluate(() => document.activeElement.id), 'askbox')
+    A.equal(await p.inputValue('#askbox'), 'What is open here?')
+    A.equal(await p.evaluate(() => sent.length), 0)
+    await p.click('[data-do=noabout]')
+    await plus()
+    await p.keyboard.type('changed this')
+    A.match(await lines().first().innerText(), /What changed this week/)
+    await p.keyboard.press('Escape')
+    A.equal(await p.evaluate(() => document.activeElement.id), 'askbox')
+    await plus()
+    await plus()
+    A.equal(await lines().count(), 0)
+    await plus()
+    await p.keyboard.type('Zebra Peak')
+    A.match(await p.innerText('.composer-group'), /Nothing saved as “Zebra Peak”/)
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('dialog.add[open]')
+    A.equal(await p.evaluate(() => [...document.querySelectorAll('dialog.add input')].some((e) => e.value === 'Zebra Peak')), true)
     await close(p)
   })
   test('opening the menus and saying who answers move nothing', async () => {
@@ -434,8 +534,9 @@ describe('ask', { concurrency: CPUS }, () => {
           for (const k in was)
             if (now[k] !== was[k]) bad.push(`${hash}, ${what}: ${k} was at ${was[k]}, is at ${now[k]}`)
         }
-      for (const s of ['[data-kind="/"]', id + '-who']) {
-        await p.click('.composer ' + s)
+      for (const s of ['/', '@']) {
+        s === '/' ? await p.click('[data-do=composermenu]') : await p.locator(id).pressSequentially(s)
+        await p.waitForSelector('.composer-menu')
         await still(s)
         A.deepEqual(await p.evaluate(look), [])
         await p.keyboard.press('Escape')
@@ -445,8 +546,14 @@ describe('ask', { concurrency: CPUS }, () => {
         m.plain = { why: 'limit', back: new Date(Date.now() + 864e5).toISOString() }
         App.render()
       })
-      A.match(await p.getAttribute(id + '-who', 'aria-label'), /records/)
       await still('the assistant is out')
+      /* The line under the bar is where that is said. The preview says something else there. */
+      await p.evaluate(() => {
+        PreviewData.preview = false
+        App.render()
+      })
+      A.match(await p.textContent('.fine'), /The assistant is back/)
+      await still('the line under the bar')
       A.deepEqual(bad, [])
       await close(p)
     }
@@ -463,11 +570,17 @@ describe('ask', { concurrency: CPUS }, () => {
             (l) => l.flatMap((s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().left)),
             l,
           )
-      const at = await edges(['.composer-hint', '[data-do=composermenu][data-kind="/"]', '.asks .tile-icon'])
-      await p.click('[data-do=composermenu][data-kind="/"]')
+      /* The questions are cards: two in a row, or under each other when there is no room. Each column is on one edge. */
+      const icons = await edges(['.asks .tile-icon']),
+        two = w >= 760,
+        [near, far] = [0, 1].map((n) => icons.filter((_, i) => two && i % 2 === n))
+      A.equal(icons.length, 4)
+      A.equal(new Set(far).size, two ? 1 : 0)
+      const at = [...(await edges(['.composer-hint', '[data-do=composermenu]'])), ...(two ? near : icons)]
+      await p.click('[data-do=composermenu]')
       at.push(...(await edges(['.composer-menu .tile-icon'])))
       A.ok(
-        at.length > 8 && Math.max(...at) - Math.min(...at) < 1,
+        at.length > (two ? 6 : 8) && Math.max(...at) - Math.min(...at) < 1,
         `${w}: left edges at ${[...new Set(at.map(Math.round))]}`,
       )
       const cut = await p.evaluate(() => {
@@ -483,12 +596,13 @@ describe('ask', { concurrency: CPUS }, () => {
       await close(p)
     }
   })
-  test('a long question grows over what is under it and moves nothing', async () => {
+  test('a long question grows over what is above it and moves nothing', async () => {
     const p = await open(),
       spots = () =>
         p
-          .locator('.greet, .asks button, .fine, .chats-top > *')
+          .locator('.head .acts > *, .greet, .asks button, .fine, .composer-row')
           .evaluateAll((l) => l.map((e) => e.getBoundingClientRect().top))
+    await p.waitForTimeout(400) // the cards come up one after another
     const was = await spots()
     await p.fill('#askbox', 'one\ntwo\nthree\nfour\nfive\nsix')
     A.deepEqual(await spots(), was)
@@ -506,14 +620,15 @@ describe('ask', { concurrency: CPUS }, () => {
       const p = await open('ask', w, h),
         bad = [],
         see = async (what) => {
+          await p.waitForTimeout(400) // the parts of an answer come up one after another
           bad.push(...(await p.evaluate(look)).map((x) => `${what}: ${x}`))
           if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth))
             bad.push(`${what}: off the side`)
         }
       await see('start')
-      await p.click('.composer [data-kind="/"]')
+      await p.click('[data-do=composermenu]')
       await see('the menu')
-      await p.click('.composer [data-kind="/"]')
+      await p.click('[data-do=composermenu]')
       await byHand(p)
       const long =
         'What closes in the next two weeks at every firm in New York, London and Hong Kong that sponsors a visa?'
@@ -536,7 +651,7 @@ describe('ask', { concurrency: CPUS }, () => {
       })
       await end(p)
       await see('the limit')
-      if (w < 1100) await p.click('.talkbar')
+      await past(p)
       await see('conversations')
       await close(p)
       A.deepEqual(bad, [])

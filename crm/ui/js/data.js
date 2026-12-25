@@ -47,10 +47,16 @@ const Data =
     function tidy(data) {
       const from = new Map()
       for (const a of [...(data.activity || [])].reverse())
-        if (!a.undone && !a.undoes) {
+        if (!a.undone && !a.undoes && !a.into) {
           const x = { url: a.source || '', quote: a.quote || '', why: a.why || '', at: a.at, by: a.by }
-          if (!from.has(a.record)) from.set(a.record, {})
-          from.get(a.record)[a.field] = x
+          if (!from.has(a.was || a.record)) from.set(a.was || a.record, {})
+          from.get(a.was || a.record)[a.field] = x
+        } else if (a.into && !a.undone) {
+          /* Two records that became one: what was filled in has the source it had there. */
+          const had = from.get(a.was) || {},
+            to = from.get(a.into) || {}
+          for (const f of Object.keys(a.fills || {})) to[f] = had[f] || { ...(had[''] || {}), quote: '', why: '' }
+          from.set(a.into, to)
         }
       for (const r of data.records || []) {
         const own = from.get(r.id) || {}
@@ -58,7 +64,7 @@ const Data =
           ...Object.fromEntries(
             Object.keys(r.values)
               .filter((f) => own[f] || own[''])
-              .map((f) => [f, own[f] || { ...own[''], quote: '', why: '' }]),
+              .map((f) => [f, own[f] || { ...own[''], quote: '', why: '', whole: true }]),
           ),
           ...r.from,
         }

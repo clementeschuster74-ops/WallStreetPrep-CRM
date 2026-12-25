@@ -112,7 +112,7 @@ class Asked(unittest.TestCase):
         self.set('CRM_ASK=deepseek')
         self.assertIn('no key', self.ask('Draft an email')['error'])
         self.set('CRM_ASK=deepsek')
-        self.assertIn('codex, deepseek or off', self.ask('Draft an email')['error'])
+        self.assertIn('codex, claude, deepseek or off', self.ask('Draft an email')['error'])
 
     def test_look(self):
         rows = [dict(id='1', City='Boston, MA; New York, NY', Due='2027-01-05', Pay='90'), dict(id='2', City='Boston, MA', Pay='100'), dict(id='3', City='Reno, NV', Due='2027-03-01')]

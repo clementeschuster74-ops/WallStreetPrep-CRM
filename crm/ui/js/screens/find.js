@@ -55,8 +55,11 @@
     go('Home', 'home', 'home'),
     ...(Data.can.ask ? [go('Ask', 'ask', 'ask')] : []),
     go('Updates', 'updates', 'updates'),
-    ...Object.entries(T).map(([k, t]) => go(t.menu, App.iconOf(k), t.many)),
-    ['go', 'Deadline calendar', 'calendar', () => App.openList('program', { look: 'calendar' }), '', 'dates'],
+    ...Object.entries(T).map(([k, t]) => ['go', t.menu, App.iconOf(k), () => App.go(t.many), '', 'open show ' + t.many]),
+    ...(T.program?.views || [])
+      .filter((v) => v.name === 'Discovery programs')
+      .map((v) => ['go', v.name, 'program', () => App.openList('program', { where: { ...v.where } }), '', 'insight spring week sophomore']),
+    ['go', 'Deadline calendar', 'calendar', () => App.openList('program', { where: {}, look: 'calendar' }), '', 'dates'],
     go('Fill in blanks', 'fill', 'blanks'),
     ...Object.entries(S.saved).flatMap(([k, l]) =>
       T[k] ? l.map((v) => ['go', `${T[k].menu}: ${v.name}`, 'table', () => App.openView(k, v), '', 'view saved']) : [],

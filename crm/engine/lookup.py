@@ -28,7 +28,7 @@ KINDS = {
 }
 # Other words for a choice, or for several: {type: {words: (field, choices)}}
 IB, INTERN = 'Investment banking: M&A and coverage', ['Summer analyst', 'Sophomore program', 'Off-cycle']
-BANKS = ['Bulge bracket', 'Elite boutique', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique']
+BANKS = ['Bulge bracket', 'Elite boutique', 'Merchant bank', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique']
 BOUTIQUES = ['Elite boutique', 'Industry or regional boutique']
 SAYS = {
     'program': {
@@ -37,6 +37,7 @@ SAYS = {
         'private credit': ('Track', ['Leveraged finance and private credit']), 'asset management': ('Track', ['Asset management and hedge funds']), 'venture capital': ('Track', ['Venture capital and growth equity']),
         'growth equity': ('Track', ['Venture capital and growth equity']), 's and t': ('Track', ['Sales and trading']), 'pe': ('Track', ['Private equity']), 'internship': ('Program type', INTERN),
         'full time': ('Program type', ['Full-time analyst']), 'spring week': ('Program type', ['Spring week or insight']), 'insight week': ('Program type', ['Spring week or insight']),
+        'discovery': ('Cycle', [c for c in SCHEMA['lists']['Cycle'] if c.startswith(('Early insight', 'Spring'))]),
         'junior': ('Year of study', ['Penultimate year']), 'senior': ('Year of study', ['Final year']), 'freshman': ('Year of study', ['First year']), 'freshmen': ('Year of study', ['First year']), 'sophomore': ('Year of study', ['Second year']),
         'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'rolling basis': ('Review type', ['Rolling']),
     },

@@ -3,13 +3,14 @@
 Each question gets its own run of the Codex on this computer, with its own sign-in (`codex login`); no key is kept here.
 Codex sees a copy of the records in an empty folder it can only read. It cannot save: what it proposes is checked like
 anything a person types, and a person presses Save. Conversations and memory are in private/ask.json, never in git.
-DeepSeek can take the place of Codex (CRM_ASK, see `setting`); it gets the same copy, and deepseek.py says how it reads it.
+DeepSeek or Claude can take the place of Codex (CRM_ASK, see `setting`); each gets the same copy, and deepseek.py and claude.py say how it reads it.
 In the shared CRM each person has their own, Codex uses the key in CODEX_API_KEY, and its commands see nothing but that
 folder, so nobody can ask it for another person's conversations or for the key.
 
 When Codex cannot answer, lookup.py answers from the records on this machine. Such an answer is marked `plain`. It may hold
 records Codex must not see, so nothing marked `plain` is ever given to Codex.
 """
+import contextlib
 import datetime as dt
 import json
 import os
@@ -25,6 +26,7 @@ import uuid
 from collections import Counter
 from pathlib import Path
 
+import claude
 import deepseek
 import intake
 import lookup
@@ -80,12 +82,15 @@ resting = None  # the last Out of Codex with a known end: until then, what the r
 
 
 def setting(private, name):
-    """A setting of Ask: from the environment, or a line NAME=value in private/ask.env. CRM_ASK is codex, deepseek or off."""
+    """A setting of Ask: from the environment, or a line NAME=value in private/ask.env. CRM_ASK is codex, claude, deepseek or off."""
     path, kept = private / 'ask.env', {}
     if path.is_file():
         path.chmod(0o600)  # it may hold a key
         kept = {k.strip(): v for k, _, v in (line.partition('=') for line in path.read_text(encoding='utf-8').splitlines()) if v and not k.startswith('#')}
     return (os.environ.get(name) or kept.get(name, '')).strip()
+
+
+who = lambda private: setting(private, 'CRM_ASK').lower() or 'codex'  # who answers
 
 
 def new_id():
@@ -288,7 +293,8 @@ def codex(folder, asked, step, alive, shared=False):
                 try:
                     run.wait(2 if done else 0)
                 except subprocess.TimeoutExpired:
-                    os.killpg(run.pid, signal.SIGKILL)
+                    with contextlib.suppress(ProcessLookupError, PermissionError):  # it ended just now, which a Mac says as "not permitted"
+                        os.killpg(run.pid, signal.SIGKILL)
                     run.wait()
             run.stdout.close()
         if not done or not final:
@@ -304,6 +310,13 @@ def on_deepseek(store, records, asked, step, alive):
     try:
         return deepseek.run(records, asked, step, alive, key, ANSWER, setting(store.private, 'CRM_MODEL'), setting(store.private, 'CRM_DEEPSEEK_URL'), LONGEST)
     except deepseek.No as e:
+        raise Out(*e.args) from None
+
+
+def on_claude(store, records, asked, step, alive):
+    try:
+        return claude.run(records, asked, step, alive, ANSWER, setting(store.private, 'CRM_MODEL'), LONGEST)
+    except claude.No as e:
         raise Out(*e.args) from None
 
 
@@ -432,11 +445,13 @@ def answer(store, given, emit):
     held = False
     try:
         emit({'thread': {'id': thread['id'], 'title': thread['title']}})
-        by = setting(store.private, 'CRM_ASK').lower() or 'codex'
+        reply['by'] = by = who(store.private)
         if by == 'off':
             raise Out('off', 'Ask is switched off in this copy of the CRM. Whoever looks after the CRM can switch it on.')
-        if by not in ('codex', 'deepseek'):
-            raise Out('missing', f'CRM_ASK is set to “{by}”. It can be codex, deepseek or off.')
+        if by not in ('codex', 'claude', 'deepseek'):
+            raise Out('missing', f'CRM_ASK is set to “{by}”. It can be codex, claude, deepseek or off.')
+        if by == 'claude' and store.who:  # one person's own sign-in does not answer for others
+            raise Out('off', 'Claude answers only in a CRM that runs on your own computer. Whoever looks after this one can set CRM_ASK to codex or deepseek.')
         if by == 'codex' and resting and again is None and resting.back > dt.datetime.now().astimezone().isoformat() and (got := from_records(store, seen, question, about, thread))[0]:
             return give(plain=dict(why=resting.why, back=resting.back), **got[0])
         if seen['held'] and again is None and (got := from_records(store, seen, question, about, thread, True))[0]:
@@ -450,9 +465,9 @@ def answer(store, given, emit):
             folder = Path(tmp).resolve()
             (folder / 'records').mkdir()
             files = snapshot(folder / 'records', seen, kept) + ('\n- Not here: records loaded from the original workbooks. They are kept from you, so when something is missing, say that it may be among those' if seen['held'] else '')
-            asked = prompt(files, kept, thread, question, records.get(about), seen['schema']['types'], *([deepseek.READ] if by == 'deepseek' else []))
-            if by == 'deepseek':
-                final = on_deepseek(store, folder / 'records', asked, lambda name: give(step=step_of(name)), lambda: emit({}))
+            asked = prompt(files, kept, thread, question, records.get(about), seen['schema']['types'], *([deepseek.READ] if by == 'deepseek' else [claude.READ] if by == 'claude' else []))
+            if by != 'codex':
+                final = (on_claude if by == 'claude' else on_deepseek)(store, folder / 'records', asked, lambda name: give(step=step_of(name)), lambda: emit({}))
             else:
                 try:
                     final = codex(folder, asked, lambda s: give(step=s), lambda: emit({}), bool(store.who))
@@ -503,7 +518,12 @@ def answer(store, given, emit):
 # ---- python3 crm/engine/ask.py: can Ask work on this server, and is it kept to its own folder? ----
 def check(private):
     """What is wrong, in plain words, or ''."""
-    if setting(private, 'CRM_ASK').lower() == 'deepseek':  # it runs no commands
+    which = setting(private, 'CRM_ASK').lower()
+    if which == 'off':
+        return 'Ask is switched off (CRM_ASK=off).'
+    if which == 'claude':  # it reads the records with one tool of the CRM's own, and runs no commands
+        return '' if claude.find() else 'Claude Code is not on this computer. It comes from claude.com/claude-code.'
+    if which == 'deepseek':  # it runs no commands
         return '' if setting(private, 'DEEPSEEK_API_KEY') else 'DEEPSEEK_API_KEY is not set.'
     if not os.environ.get('CODEX_API_KEY'):
         return 'CODEX_API_KEY is not set.'

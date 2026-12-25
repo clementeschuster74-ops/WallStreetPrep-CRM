@@ -9,16 +9,16 @@
 :root {
   color-scheme: light dark;
   /* Corners. --r is every control, tag, chip and mark. --R is every box that holds them: 4px of padding keeps the two concentric. */
-  --r: 4px;
-  --R: 8px;
+  --r: 6px;
+  --R: 10px;
   --R-bar: 28px; /* the bar to write a question in, and nothing else */
   --R-menu: 16px; /* the menus of that bar: --R around their lines, and the 8px between */
   /* Heights. --h is every control; --bar is every header bar. */
   --h: 32px;
-  --bar: 48px;
-  /* Every row of a table: two lines of text. --side is where every screen's bar, tabs and page begin. */
+  --bar: 52px;
+  /* Every row of a table: one line of text. --side is where every screen's bar, tabs and page begin. */
   --row: 40px;
-  --side: 16px;
+  --side: 20px;
   --in: 16px; /* in the conversation: from the edge of the bar, a menu or a table to what is in it */
   /* Type: 13px for everything people read in rows, 15px for reading at length, 20px for a page's own headline or a number. */
   --t: 13px;
@@ -455,16 +455,6 @@ input[type='checkbox']:checked::after {
     appearance: auto;
   }
 }
-.short {
-  width: 72px !important;
-  text-transform: uppercase;
-}
-.who {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-}
 .pick {
   display: flex;
   flex-wrap: wrap;
@@ -735,14 +725,16 @@ span.when,
   width: max-content;
   min-width: 220px;
   max-width: min(320px, 88vw);
-  max-height: 340px;
+  max-height: min(440px, 64vh);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   border: 0;
   border-radius: var(--R);
   background: var(--page);
   color: var(--ink);
   box-shadow: var(--float);
+  animation: show 0.12s ease-out;
 }
 .pop[hidden] {
   display: none;
@@ -770,6 +762,39 @@ span.when,
 .pop li:hover,
 .pop [aria-selected='true'] {
   background: var(--hover);
+}
+/* A menu with parts: a small heading over each, a line between them. */
+.poptitle {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: var(--t-s);
+  font-weight: 500;
+}
+.under-line {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.checks .line > .icon:last-child:not(:first-child) {
+  margin-left: auto;
+}
+.checks .count + .icon:last-child {
+  margin-left: 0 !important;
+}
+.popset {
+  padding: 4px 8px 8px;
+}
+.popset label {
+  display: block;
+  padding: 2px 0 6px;
+  color: var(--muted);
+  font-size: var(--t-s);
+  font-weight: 500;
+}
+.popset > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  gap: 8px;
 }
 .checks .count {
   margin-left: auto;
@@ -881,7 +906,7 @@ span.when,
   align-items: center;
   gap: 8px;
   min-height: var(--bar);
-  padding: 7px 8px 7px var(--side);
+  padding: 9px 12px 9px var(--side);
   background: var(--page);
   border-bottom: 1px solid var(--line);
 }
@@ -898,6 +923,7 @@ span.when,
   color: var(--strong);
 }
 .head .crumb {
+  flex: none;
   display: inline-flex;
   align-items: center;
   min-height: var(--h);
@@ -953,6 +979,9 @@ span.when,
   gap: 12px 4px;
   margin-bottom: 12px;
 }
+.side-top .find {
+  grid-column: 1 / -1;
+}
 .side-top .brand {
   padding: 0 8px;
 }
@@ -965,18 +994,11 @@ span.when,
   align-items: center;
   gap: 8px;
   min-height: var(--h);
-  padding: 0 8px;
+  padding: 0 8px 0 17px; /* its icon stands over those of the menu */
   border: 1px solid var(--line-2);
   border-radius: var(--r);
   background: var(--page);
   color: var(--muted);
-}
-.find.add {
-  justify-content: center;
-  width: var(--h);
-}
-.side-top .add span {
-  display: none;
 }
 .find:hover {
   border-color: var(--edge);
@@ -1006,7 +1028,7 @@ span.when,
   margin-top: 14px;
 }
 .links > b {
-  padding: 0 8px 3px;
+  padding: 0 16px 3px;
   color: var(--muted);
   font-size: var(--t-s);
   font-weight: 500;
@@ -1018,7 +1040,7 @@ span.when,
   align-items: center;
   gap: 8px;
   min-height: 30px;
-  padding: 0 6px;
+  padding: 0 16px;
   border-radius: var(--r);
   color: var(--nav-ink);
   font-weight: 500;
@@ -1045,13 +1067,13 @@ span.when,
   line-height: 18px;
 }
 .low {
-  margin: 0 8px;
+  margin: 0 16px;
   padding-top: 12px;
   border-top: 1px solid var(--line-2);
 }
 .low > :is(a, button) {
-  margin: 0 -8px;
-  padding: 0 8px;
+  margin: 0 -16px;
+  padding: 0 16px;
 }
 .asof,
 .links > .fresh {
@@ -1062,99 +1084,80 @@ span.when,
   font-size: var(--t-s);
   line-height: 18px;
 }
-/* Narrow: the round logo alone, and each name under its icon. It says less, so that every page fits: no headings, no keys. */
+/* In a lower window the rows stand closer, so the whole menu shows and its last row keeps clear of the line under it. */
+@media (min-width: 1024px) and (max-height: 850px) {
+  .side-mid .links {
+    gap: 1px;
+  }
+  .side-mid .links > :is(a, button) {
+    min-height: 28px;
+  }
+  .side-mid .links + .links {
+    margin-top: 10px;
+  }
+}
+@media (min-width: 1024px) and (max-height: 784px) {
+  .side-mid .links > :is(a, button) {
+    min-height: 26px;
+  }
+  .side-mid .links + .links {
+    margin-top: 6px;
+  }
+}
+/* Narrow: only the icons, each exactly where it is when the menu is wide. The rows, the headings' room and the space on the left are
+   the same in both, so changing the width moves nothing. A name shows when its icon is pointed at. */
 .folded {
-  --nav: 84px;
-}
-.folded #nav {
-  padding: 12px 6px 8px;
-}
-.folded .side-mid {
-  padding-bottom: 8px;
+  --nav: 68px;
 }
 .folded .side-top {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  margin-bottom: 7px;
+  grid-template-columns: 26px 24px;
+  column-gap: 2px;
 }
-.folded #nav :is(.brand, [data-do='fold']) {
-  margin: 0 20px;
-  height: 28px;
-}
-.folded #nav .brand {
-  width: 28px;
-  min-height: 28px;
-  height: 28px;
-  padding: 0;
+/* The round mark of the logo, where it is in the wide menu, and the button that widens it right beside it. */
+.folded .side-top .brand {
+  padding-right: 0;
   overflow: hidden;
 }
-/* The logo's own circle is as high as 77.6 of its 86.4. */
-.folded #nav .brand img {
+.folded .side-top .brand img {
   flex: none;
-  align-self: flex-start;
-  height: calc(28px * 86.4 / 77.6);
+  width: 18px; /* its circle, as high as 77.6 of its 86.4 */
+  object-fit: cover;
+  object-position: left;
 }
-.folded #nav :is(kbd, .links > b, .keys, .kept, .asof) {
+.folded .side-top .iconbtn {
+  width: 24px;
+}
+.folded #nav :is(kbd, .find span, .links span:not(.tile-icon, .badge), .kept, .asof) {
   display: none;
 }
-.folded #nav :is(.find, .links > :is(a, button)) {
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-height: 37px;
-  padding: 1px 0;
-  color: var(--nav-ink);
-  font-size: var(--t-s);
-  font-weight: 500;
-  line-height: 13px;
-  text-align: center;
+/* A heading keeps its room and shows as a line. */
+.folded .links > b {
+  position: relative;
+  overflow: hidden;
+  color: transparent;
+  white-space: nowrap;
 }
-.folded #nav .find {
-  flex: 0 0 100%;
-  gap: 1px;
-  min-height: 36px;
-}
-.folded .add span {
-  display: inline;
-}
-.folded #nav .links > [aria-current='page'] {
-  color: var(--strong);
-}
-.folded #nav .links span {
-  flex: none;
-}
-.folded .side-mid > .links + .links {
-  margin-top: 3px;
-  padding-top: 4px;
+.folded .links > b::after {
+  content: '';
+  position: absolute;
+  inset: 8px 8px auto;
   border-top: 1px solid var(--line-2);
 }
 .folded .links .badge {
   position: absolute;
-  top: 1px;
-  right: 4px;
+  top: 0;
+  right: 0;
   min-width: 16px;
   padding: 0 4px;
   background: var(--brand);
   color: var(--on-brand);
   line-height: 15px;
 }
-.folded .low {
-  margin: 4px 0 0;
-  padding-top: 4px;
-}
 :is(.folded, body:has(#preview)) .low:not(:has(a, button)) {
   display: none;
 }
-.folded .low > :is(a, button) {
-  margin: 0;
-}
 .folded #preview {
   display: none;
-}
-body.folded:has(#preview) #nav {
-  padding-bottom: 8px;
 }
 /* The name of a control that is only an icon. */
 #tip {
@@ -1167,6 +1170,12 @@ body.folded:has(#preview) #nav {
   color: var(--page);
   font-weight: 500;
   pointer-events: none;
+  animation: show 0.15s ease;
+}
+@keyframes show {
+  from {
+    opacity: 0;
+  }
 }
 #tip[hidden] {
   display: none;
@@ -1364,18 +1373,51 @@ button.row:hover {
 .notice > span {
   flex: 1 1 240px;
 }
-.bones p {
-  display: flex;
-  align-items: center;
-  height: var(--row);
-  padding: 0 var(--side);
-  border-bottom: 1px solid var(--line);
-}
-.bones i {
-  height: 12px;
+/* What stands for a word or a picture while the records load (js/shape.js). It is as wide as the words, and a line stays as high. */
+.bone {
+  display: inline-block;
+  vertical-align: middle;
+  align-self: center;
+  height: 10px;
+  max-width: 100%;
   border-radius: var(--r);
   background: var(--press);
   animation: breathe 1.4s ease-in-out infinite alternate;
+}
+.bone.small {
+  height: 8px;
+}
+.mono.bone {
+  height: 20px;
+  border-radius: var(--r);
+}
+.top .mono.bone {
+  height: 40px;
+}
+[aria-busy='true'] :is(.fit, .item b, .item small) {
+  text-overflow: clip;
+  -webkit-line-clamp: none;
+}
+[aria-busy='true'] .grid .pill {
+  background: none;
+}
+.bones li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 var(--side);
+}
+.bones li + li {
+  border-top: 1px solid var(--line);
+}
+.bones .grow {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.block .bones li {
+  padding-inline: 0;
 }
 @keyframes breathe {
   to {
@@ -1582,16 +1624,15 @@ button.row:hover {
   flex-direction: column;
   min-height: 100%;
 }
-/* Three lines of one height under the bar: the views, the filters, and how many. None of them ever wraps, so the rows below
-   always start in the same place. What does not fit scrolls sideways. */
+/* One line under the bar: the views, the filters in use, and Filter, Group and Display. It never wraps, so the rows below always
+   start in the same place. What does not fit scrolls sideways. The evidence log has a second line, for its search. */
 .viewbar,
-.filters,
-.strip {
+.filters {
   flex: none;
   display: flex;
   align-items: center;
-  height: calc(var(--h) + 15px);
-  padding: 0 8px 0 var(--side);
+  height: calc(var(--h) + 13px);
+  padding: 0 12px 0 var(--side);
   border-bottom: 1px solid var(--line);
 }
 .viewbar {
@@ -1627,7 +1668,7 @@ button.row:hover {
   overflow-x: auto;
   scrollbar-width: none;
   padding-right: 24px;
-  mask-image: linear-gradient(90deg, var(--ink) calc(100% - 24px), transparent); /* as in .jumps */
+  mask-image: linear-gradient(90deg, var(--ink) calc(100% - 24px), transparent);
 }
 .viewbar .tabs button {
   flex: none;
@@ -1654,39 +1695,26 @@ button.row:hover {
   background: var(--brand);
 }
 /* What a bar says gets shorter in a narrower window, in the same order on every screen. Its buttons stay where they are. */
-.head .seg:not(.looks) {
+.head .seg {
   flex: 0 1 auto;
 }
 .head .acts {
   flex: none;
 }
-@container main (max-width: 1400px) {
-  .head .seg .count {
-    display: none;
-  }
-}
-@container main (max-width: 1240px) {
-  .looks .word {
-    display: none;
-  }
-}
 @container main (max-width: 1000px) {
-  .head .acts .word,
+  .head .acts .btn:not(.main) .word,
   .tools .btn .word {
     display: none;
   }
   /* All filters holds these too. */
-  .filters > :is(.chips, .popwrap:not([data-key='pop-f-more'], [data-key='pop-words'])),
-  .filters .if-wide {
+  .head .searchbox {
+    width: 168px;
+  }
+}
+/* The way to add one is the last to lose its words. */
+@container main (max-width: 900px) {
+  .head .acts .word {
     display: none;
-  }
-  .filters .if-narrow {
-    display: inline-flex;
-  }
-  .filters .btn.on-narrow {
-    background: var(--brand-soft);
-    border-color: var(--brand-soft);
-    color: var(--brand);
   }
 }
 :is(.viewbar, .filters) .btn {
@@ -1696,10 +1724,10 @@ button.row:hover {
 .filters {
   gap: 8px;
 }
-.filters .searchbox {
-  width: 200px;
+:is(.filters, .head) .searchbox {
+  width: 208px;
 }
-.filters .searchbox input {
+:is(.filters, .head) .searchbox input {
   border-color: var(--line-2);
 }
 /* How many of its values are in use, in the place of the arrow. */
@@ -1708,95 +1736,149 @@ button.row:hover {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* Three dots, heavy enough to see. */
+.icon.dots {
+  stroke-width: 3;
+}
+.pop .foldall {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 8px;
+}
+/* As wide with any layout's name in it. */
+#look {
+  min-width: 122px;
+}
+@container main (max-width: 1000px) {
+  #look {
+    min-width: 0;
+  }
+}
 .btn.square {
   width: var(--h);
   padding: 0;
 }
-.strip {
-  align-items: stretch;
-  padding: 0;
-}
-.strip p {
+
+/* The filters, one button each. A button is as wide with a filter in it as without. */
+.filterbar {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 256px;
+  gap: 8px;
+  height: calc(var(--h) + 13px);
   padding: 0 12px 0 var(--side);
+  border-bottom: 1px solid var(--line);
 }
-.strip .jumps {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 24px 0 8px;
-  border-left: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(90deg, var(--ink) calc(100% - 24px), transparent); /* more to the right, not a cut word */
-}
-.jumps button {
+.filterbar .btn {
   flex: none;
-  min-height: 32px;
-  padding: 3px 8px;
-  border-radius: var(--r);
-  font-weight: 500;
+  gap: 4px;
+  padding: 3px 6px 3px 10px;
   white-space: nowrap;
 }
-.jumps .count {
-  margin-left: 4px;
+.filterbar .btn.quiet {
+  padding-inline: 8px;
 }
-.jumps button:hover {
+.filterbar > .popwrap > .btn:not(.on) {
+  color: var(--muted);
+  background: none;
+}
+.filterbar > .popwrap > .btn:is(:hover, [aria-expanded='true']):not(.on) {
   background: var(--hover);
+  color: var(--ink);
 }
-.jumps .on {
+.filterbar .btn.on {
+  border-color: transparent;
   background: var(--brand-soft);
   color: var(--brand);
 }
-/* Filters in use that have no button of their own, after the last button, so that one more moves none of them. */
-.filters > * {
-  flex: none;
+.filterbar .btn .down {
+  width: 16px;
+  height: 14px;
 }
-.filters .chips {
-  flex: 1 1 0;
+.filterbar .pop {
+  width: 288px;
+  max-width: 88vw;
+  max-height: none;
+  overflow: visible;
+}
+.filterbar .pop > .searchbox {
+  margin: 4px 4px 8px;
+}
+.filterbar .pop .checks {
+  max-height: min(336px, 48vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.filterbar .pop .hint {
+  padding: 8px;
+}
+.checks label > .fit {
+  flex: 0 1 auto;
   min-width: 0;
-  padding-right: 24px;
-  mask-image: linear-gradient(90deg, var(--ink) calc(100% - 24px), transparent);
+}
+.popfoot {
   display: flex;
-  align-items: center;
+  justify-content: flex-end;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.popset > .span {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.popset > .span label {
+  display: grid;
   gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 0;
 }
-.if-wide {
-  display: inline-flex;
-}
-.if-narrow {
+/* Those that have a button of their own are not said twice. */
+.filterbar .line.quick,
+.filterbar .narrow-only {
   display: none;
 }
-.chips .btn {
-  flex: none;
-  white-space: nowrap;
+@container main (max-width: 940px) {
+  .filterbar .moref.any {
+    border-color: transparent;
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  .filterbar .wide-only {
+    display: none;
+  }
+  .filterbar .narrow-only {
+    display: inline;
+  }
+  .filterbar > .popwrap:not([data-key='pop-f-more']) {
+    display: none;
+  }
+  .filterbar .line.quick {
+    display: flex;
+  }
+}
+.howmany {
+  color: var(--muted);
 }
 .list .body {
   flex: 1;
   min-height: 0;
 }
-/* A table is as wide as its columns need (--wide) and fills what is left. Beside it there is room to scroll it out from under
-   an open panel. */
+/* A table is as wide as its room, which its columns share (App.columns), so it never scrolls sideways. Beside it
+   there is room to scroll it out from under an open panel. */
+:is(.tablewrap, .boxed-grid) {
+  container-type: inline-size;
+}
 .tablewrap {
   overflow: auto;
   display: grid;
-  grid-template-columns: max(100%, var(--wide));
+  grid-template-columns: 100%;
   align-content: start;
   scrollbar-gutter: stable;
 }
 .peeking .tablewrap {
-  grid-template-columns: max(100%, var(--wide)) var(--peek);
+  grid-template-columns: 100% var(--peek);
 }
 .grid {
   width: 100%;
-  min-width: var(--wide);
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -1834,6 +1916,11 @@ button.row:hover {
 .grid th button:hover {
   color: var(--ink);
 }
+.grid th .lbl {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .grid th .icon {
   width: 14px;
   height: 14px;
@@ -1866,20 +1953,17 @@ button.row:hover {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-/* What is longer than two lines ends there, and all of it shows when pointed at, so every row is one height and no text ever
+/* What is longer than its column ends there, and all of it shows when pointed at, so every row is one height and no text ever
    runs into the next column. */
 .fit {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 .none {
   color: var(--muted);
-}
-.grid :is(td, th):not(:last-child, .tick) {
-  border-right: 1px solid var(--line);
 }
 .grid tbody tr:hover td {
   background: var(--soft);
@@ -1910,10 +1994,26 @@ button.row:hover {
 .grid td.tick {
   padding-block: 0;
 }
+.grid td > .pill {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 20px;
+  vertical-align: middle;
+}
+/* The day of the week shows where there is room for it. */
+.grid td > .when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  height: 18px;
+  overflow: hidden;
+}
 .grid .grouphead td {
   height: 40px;
   padding: 4px 8px 4px 10px;
-  border-right: 0 !important;
   background: var(--page) !important;
 }
 .grouphead button {
@@ -1934,20 +2034,41 @@ button.row:hover {
   padding: 0 8px 0 36px;
   background: var(--page) !important;
 }
+/* An event of several schools: the word, how many, and the arrow that opens which ones. */
+.reach > button {
+  gap: 6px;
+  padding: 0;
+  text-align: start;
+}
+.reach > button b {
+  font-weight: 500;
+}
+.reach > button > .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.reach > button:hover b {
+  color: var(--brand);
+}
+.cellpop.reachpop {
+  width: 280px;
+  padding: 4px;
+}
+.reachpop a.line {
+  color: var(--strong) !important;
+  text-decoration: none !important;
+}
 .refchip {
   display: inline-flex;
   vertical-align: middle;
   align-items: center;
   gap: 6px;
-  padding: 0 6px 0 2px;
   min-height: 24px;
-  border-radius: var(--r);
-  background: var(--hover);
   color: var(--strong) !important;
-  font-weight: 500;
 }
 a.refchip:hover {
-  background: var(--press);
+  color: var(--brand) !important;
   text-decoration: none !important;
 }
 .title a {
@@ -1979,11 +2100,21 @@ a.refchip:hover {
 .title a:hover {
   color: var(--brand) !important;
 }
-.grid tfoot td {
+.footpart .grouphead td {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  border-top: 1px solid var(--line);
+  background: var(--page);
+}
+.footpart .grouphead button > .icon {
+  margin-left: 4px;
+}
+:is(.grid tfoot, .grid .ends) td {
   border: 0 !important;
   padding: 2px 0;
 }
-.grid tfoot td .btn {
+:is(.grid tfoot, .grid .ends) td .btn {
   margin: 4px 0 4px 36px;
 }
 .incell {
@@ -2270,20 +2401,6 @@ td:hover .incell,
   min-width: 104px;
   flex: none;
 }
-.strip :is(.foldall, .clearall) {
-  flex: none;
-  align-self: center;
-  margin-right: 8px;
-}
-.strip .clearall {
-  margin-left: auto;
-}
-.clearall {
-  gap: 4px;
-}
-.clearall.off {
-  visibility: hidden;
-}
 .sect {
   padding: 12px 16px;
 }
@@ -2442,23 +2559,38 @@ td:hover .incell,
   width: 20px;
   height: 20px;
 }
-.top .grow:has(.star) {
-  position: relative;
-  padding-left: calc(var(--h) - 8px); /* the star's own room */
+.hero h1 {
+  font-size: var(--t-big);
+  line-height: 28px;
 }
-.top .star {
-  position: absolute;
-  left: -8px;
-  top: -5px;
+.hero .top {
+  align-items: center;
+  gap: 14px;
+}
+.top .grow {
+  flex: 0 1 auto;
+}
+#peek .top .grow {
+  flex: 1;
 }
 .top .sub {
   margin-top: 2px;
+}
+.sub > span + span::before,
+.sub > a + span::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin: 0 8px 3px 0;
+  border-radius: 50%;
+  background: var(--edge);
 }
 .path {
   display: flex;
   margin-bottom: 12px;
   border: 1px solid var(--line-2);
-  border-radius: var(--r);
+  border-radius: var(--R);
   overflow: hidden;
 }
 .path li {
@@ -2497,32 +2629,108 @@ td:hover .incell,
 .path :focus-visible {
   outline-offset: -2px;
 }
+/* On a page of its own a record fits the window: what it is on top, its details beside the next steps, and what belongs to it
+   in one card that takes the height that is left and scrolls inside. */
 .record {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  min-height: calc(100% - var(--bar));
+  grid-template: auto auto minmax(236px, 1fr) / minmax(0, 1fr) 340px;
+  gap: 16px;
+  height: calc(100% - var(--bar));
+  min-height: fit-content;
+  padding: 16px var(--side) var(--side);
 }
-.side {
-  padding: 0 16px 24px;
-  border-right: 1px solid var(--line);
-  background: var(--soft);
+.hero {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
 }
-.rest-of {
-  padding: 0 var(--side) 32px;
+.hero .top {
+  flex: 1;
+  padding: 0;
 }
-.rest-of > .tabs {
-  position: sticky;
-  top: var(--bar);
-  z-index: 5;
+.hero .path {
+  flex: none;
+  width: 420px;
+  margin: 0;
+}
+.card-of {
+  border: 1px solid var(--line-2);
+  border-radius: var(--R);
   background: var(--page);
-  margin: 0 calc(-1 * var(--side));
-  padding: 4px var(--side) 0;
+}
+.what-it-is {
+  padding: 12px 20px 16px;
+}
+.beside {
+  grid-row: 2 / 4;
+  grid-column: 2;
+  overflow-y: auto;
+  padding: 12px 20px 16px;
+}
+.belongs {
+  display: flex;
+  flex-direction: column;
+  height: 0;
+  min-height: 100%;
+  overflow: hidden;
+}
+.belongs > .tabs {
+  flex: none;
+  gap: 0 20px;
+  margin: 0;
+  padding: 0 20px;
+}
+.belongs > .tabs button {
+  flex: none;
+  white-space: nowrap;
+  margin: 0;
+}
+.tabbed {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tabbed > .events {
+  padding: 4px 20px;
+}
+.tabbed > .blank {
+  padding: 20px;
+}
+.tabbed .boxed-grid {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.tabbed .boxed-grid .grid th {
+  position: sticky;
+}
+/* In a narrow card the headings give their icons up, so that their words fit. */
+@container (max-width: 760px) {
+  .boxed-grid .grid th .icon {
+    display: none;
+  }
+}
+.tabbed .grid :is(td, th):first-child {
+  padding-left: 12px;
+}
+.more-of {
+  padding: 8px 20px 16px;
+}
+.nothing {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
 }
 .panel > .tabs {
   margin-bottom: 0;
-}
-.tabbed {
-  max-width: 1000px;
 }
 .walk {
   display: flex;
@@ -2565,46 +2773,164 @@ td:hover .incell,
 .facty {
   padding-top: 8px;
 }
+.card-of > .block:first-child {
+  padding-top: 0;
+}
+/* Details: a name and its value, in as many columns as there is room for. What is longer than two lines shows when
+   pointed at, and the editor opens over the page, so no line ever moves another. */
+.what-it-is .facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 40px;
+}
 .fact {
   position: relative;
   display: grid;
   grid-template-columns: 128px minmax(0, 1fr);
-  gap: 0 8px;
+  gap: 0 12px;
   align-items: start;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: var(--r);
 }
 .fact dt {
-  display: flex;
-  gap: 6px;
-  color: var(--muted);
   padding: 6px 0;
-}
-.fact dt .icon {
-  width: 14px;
-  height: 20px;
+  color: var(--muted);
 }
 .fact dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
   padding: 6px 0;
   overflow-wrap: anywhere;
   color: var(--strong);
 }
-.fact .iconbtn {
+.fact .what {
+  flex: 0 1 auto;
+  max-width: calc(100% - 24px); /* so that the mark of its source stays on its line */
+}
+.what-it-is .what {
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.what .pill {
+  margin-block: -1px;
+}
+.origin {
+  display: inline-flex;
+  color: var(--muted);
+}
+.origin .icon {
+  width: 14px;
+  height: 14px;
+}
+a.origin {
+  color: var(--muted) !important;
+}
+a.origin:hover {
+  color: var(--brand) !important;
+}
+/* What stands to the right in a panel ends on one line: the buttons on top, the star, the edge of the tabs and the footer. */
+#peek > .head,
+#peek > .foot {
+  padding-right: 16px;
+}
+.roles .row > a.grow {
+  color: inherit;
+}
+.roles .row > a.grow:hover b {
+  color: var(--brand);
+}
+.roles .end,
+.timing .end {
+  white-space: nowrap;
+}
+:is(.sooner, .later) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+.sooner {
+  color: var(--hot-ink);
+}
+.later {
+  color: var(--good);
+}
+.compare .span-of {
+  display: grid;
+  line-height: 20px;
+  color: var(--strong) !important;
+  text-decoration: none !important;
+}
+.compare .span-of:hover .began {
+  color: var(--brand);
+}
+.compare .span-of small {
+  color: var(--muted);
+}
+/* Sources: a fact, the words it rests on, and under a line what it was worked out from */
+.sourced {
+  margin: 0 -8px;
+  padding: 10px 8px;
+}
+.sourced + .sourced {
+  border-top: 1px solid var(--line);
+}
+.sourced.on {
+  background: var(--brand-soft);
+}
+.proof {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+.claim {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.claim b {
+  display: block;
+  font-weight: 500;
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+.claim .pill {
+  flex: none;
+}
+.saysit {
+  color: var(--ink);
+}
+.when-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.rests {
+  display: grid;
+  gap: 10px;
+  margin: 6px 0 2px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-2);
+}
+.fact > .iconbtn {
   position: absolute;
   right: 0;
   top: 0;
   opacity: 0;
   background: var(--hover);
 }
-.fact:hover .iconbtn,
-.fact .iconbtn:focus-visible {
+.fact:hover > .iconbtn,
+.fact > .iconbtn:focus-visible {
   opacity: 1;
 }
-.fact:hover {
-  background: linear-gradient(var(--hover), var(--hover));
-}
-.fact {
-  margin: 0 -8px;
-  padding: 0 8px;
-  border-radius: var(--r);
+.fact:is(:hover, .open) {
+  background: var(--hover);
 }
 .from {
   display: block;
@@ -2613,10 +2939,11 @@ td:hover .incell,
   display: block;
   color: var(--warn) !important;
 }
-.rest summary {
-  padding: 6px 0;
+.facts + .restof,
+.rows + .restof {
+  margin: 4px 0 0 -8px;
+  padding-inline: 8px;
   color: var(--muted);
-  font-weight: 500;
 }
 .usual {
   margin-top: 12px;
@@ -2627,7 +2954,7 @@ td:hover .incell,
   border-radius: var(--R);
   background: var(--hover);
 }
-:is(#peek, .side, .rest-of, .cellpop) .field {
+:is(#peek, .record, .cellpop) .field {
   grid-template-columns: minmax(0, 1fr);
 }
 .editing .name {
@@ -2642,6 +2969,13 @@ td:hover .incell,
   gap: 12px;
   align-items: flex-start;
   padding: 8px 0;
+}
+.event > .btn {
+  flex: none;
+}
+.event > .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .event + .event {
   border-top: 1px solid var(--line);
@@ -2682,6 +3016,74 @@ td:hover .incell,
   text-decoration: line-through;
 }
 
+/* What is missing: how far each firm and school is, and under it what it lacks */
+.gaps {
+  margin-top: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--R);
+}
+.gaps > li + li {
+  border-top: 1px solid var(--line);
+}
+.gaps > li > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 7px 16px;
+  list-style: none;
+  cursor: pointer;
+}
+.gaps > li > details > summary::-webkit-details-marker {
+  display: none;
+}
+.gaps > li > details > summary:hover {
+  background: var(--hover);
+}
+.gaps summary > b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--strong);
+}
+.gaps summary > small {
+  min-width: 56px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gaps summary > .icon {
+  flex: none;
+  color: var(--muted);
+}
+.gaps > li > details[open] > summary > .icon {
+  transform: rotate(180deg);
+}
+.gap {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 4px 16px 16px;
+}
+.gap h3 {
+  font-size: var(--t);
+  font-weight: 500;
+  color: var(--muted);
+}
+.gap li {
+  padding: 3px 0;
+}
+.gap .lacks {
+  columns: 280px 2;
+  column-gap: 32px;
+  width: 100%;
+}
+.gap details .lacks {
+  padding-left: 15px;
+}
+.gap .lacks li {
+  break-inside: avoid;
+}
+
 /* Add and search */
 dialog {
   border: 0;
@@ -2697,6 +3099,14 @@ dialog {
 }
 dialog[open] {
   display: flex;
+}
+dialog.add {
+  margin-top: 4vh;
+  width: min(920px, calc(100vw - 32px));
+  max-height: 92vh;
+}
+dialog.add .sheet {
+  max-height: 92vh;
 }
 dialog::backdrop {
   background: #0b0d1059;
@@ -2795,11 +3205,49 @@ dialog::backdrop {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0 12px;
+  gap: 6px;
+  padding: 12px 0 4px;
 }
 .morefields span {
   color: var(--muted);
+}
+.morefields .btn {
+  min-height: 26px;
+  padding: 2px 8px 2px 5px;
+  gap: 4px;
+  font-size: var(--t-s);
+}
+.morefields .icon {
+  width: 14px;
+  height: 14px;
+}
+/* Everything of the Add window fits at once: a name over each field, two beside each other, and the choices along the whole width. */
+.draft .fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  align-items: start;
+}
+.draft .fields .field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 0;
+}
+.draft .fields .name {
+  padding: 0;
+}
+.draft .fields .name small {
+  display: inline;
+  margin-left: 6px;
+}
+.draft .fields > :is(.nest, .field:has(textarea, .filepick)) {
+  grid-column: 1 / -1;
+}
+.kindlist {
+  grid-template-columns: repeat(3, minmax(136px, 1fr));
+}
+.pop:has(> .kindlist) {
+  max-width: min(520px, 88vw);
 }
 .savebar {
   position: sticky;
@@ -3000,6 +3448,13 @@ dialog.find {
   background: var(--strong);
   color: var(--page);
   box-shadow: var(--float);
+  animation: toast-in 0.16s ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
 }
 .toast span {
   padding: 6px 4px 6px 0;
@@ -3199,15 +3654,16 @@ dialog.find {
     inset: auto 0 8px;
     margin: 0 auto;
   }
-  :is(.look-table, .look-tracker) .body {
+  :is(.look-table, .look-tracker, .look-compare) .body {
     display: flex;
     flex-direction: column;
   }
   .look-table,
-  .look-tracker {
+  .look-tracker,
+  .look-compare {
     height: 100%;
   }
-  :is(.look-table, .look-tracker) .tablewrap {
+  :is(.look-table, .look-tracker, .look-compare) .tablewrap {
     flex: 1;
     min-height: 0;
   }
@@ -3246,8 +3702,8 @@ dialog.find {
   .head {
     position: static;
   }
-  .rest-of > .tabs {
-    position: static;
+  .record {
+    height: auto;
   }
   #nav {
     display: none;
@@ -3341,13 +3797,25 @@ dialog.find {
     position: static;
   }
 }
+@media (max-width: 1099px) {
+  .hero {
+    display: block;
+  }
+  .hero .path {
+    width: auto;
+    margin-top: 16px;
+  }
+}
 @media (max-width: 899px) {
   .record {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template: none / minmax(0, 1fr);
   }
-  .side {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+  .beside {
+    grid-area: auto;
+  }
+  .belongs {
+    height: auto;
+    min-height: 0;
   }
 }
 @media (max-width: 759px) {
@@ -3387,6 +3855,18 @@ dialog.find {
     padding-left: 12px;
     flex-wrap: wrap;
   }
+  /* The bar at the foot has Add, so here the find box takes the room that is left. */
+  .head .acts:has(.searchbox) {
+    flex: 1 1 100%;
+  }
+  .head .acts .searchbox {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+  .filterbar {
+    padding-left: 12px;
+  }
   .head .hint {
     flex: 1 1 100%;
     order: 3;
@@ -3407,8 +3887,7 @@ dialog.find {
   .track {
     height: 24px;
   }
-  #cols,
-  #sort,
+  #display,
   #by {
     display: none;
   }
@@ -3429,33 +3908,8 @@ dialog.find {
   }
   [data-key='pop-saveview'],
   .viewbar .hint,
-  .walk > span,
-  .head .askbtn {
+  .walk > span {
     display: none;
-  }
-  .filters,
-  .strip {
-    flex-wrap: wrap;
-    height: auto;
-  }
-  .strip p {
-    min-height: 44px;
-    flex: 1 1 0;
-    min-width: 0;
-    flex-wrap: wrap;
-    gap: 0 4px;
-  }
-  .clearall .word {
-    display: none;
-  }
-  .strip .jumps {
-    order: 1;
-    border-left: 0;
-    flex: 1 1 100%;
-    padding-top: 0;
-  }
-  .jumps button {
-    min-height: 44px;
   }
   .viewbar {
     padding: 4px 12px;
@@ -3534,7 +3988,7 @@ dialog.find {
     td:is(
       [data-l='Opened last year'],
       [data-l='Test'],
-      [data-l='Visa'],
+      [data-l='Sponsors'],
       [data-l='Minimum GPA'],
       [data-l='Class year'],
       [data-l='What to send'],
@@ -3561,6 +4015,18 @@ dialog.find {
   .grid.tracker tbody tr {
     align-items: baseline;
   }
+  .grid.compare td[data-l] {
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    flex: 1 1 100%;
+  }
+  .grid.compare td[data-l='Firm'] {
+    display: block;
+  }
+  .grid.compare td:not([data-l='Firm'])::before {
+    content: attr(data-l);
+    color: var(--muted);
+  }
   .tick label {
     display: none;
   }
@@ -3582,6 +4048,12 @@ dialog.find {
     text-align: start;
   }
   .grouphead small {
+    flex: none;
+  }
+  .compare .grouphead small {
+    flex: 0 1 auto;
+  }
+  .compare .grouphead .pill {
     flex: none;
   }
   .grid tbody .more {
@@ -3627,13 +4099,15 @@ dialog.find {
     padding: 16px;
     margin: 0;
   }
-  .side,
-  .rest-of {
-    padding-inline: 16px;
+  .record {
+    padding: 12px;
   }
-  .rest-of > .tabs {
-    margin: 0 -16px;
-    padding-inline: 16px;
+  .what-it-is .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .what-it-is .what {
+    max-width: none;
+    white-space: normal;
   }
   .fact {
     padding-right: 48px;
@@ -3656,6 +4130,15 @@ dialog.find {
   .fieldrow > .btn {
     grid-row: 1;
     grid-column: 2;
+  }
+  .draft .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kindlist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .morefields .btn {
+    min-height: 36px;
   }
   dialog.add {
     margin: 0;
@@ -3694,12 +4177,8 @@ dialog.find {
 }
 @media (max-width: 379px) {
   .head .walk > span,
-  .strip p small,
   .head .btn.main[target] > .icon {
     display: none;
-  }
-  .looks button {
-    padding-inline: 6px;
   }
   .track:has(.never) {
     height: 40px;
@@ -3718,7 +4197,7 @@ dialog.find {
   .fact {
     padding-right: 48px;
   }
-  .fact .iconbtn {
+  .fact > .iconbtn {
     opacity: 1;
     background: none;
   }
@@ -3729,6 +4208,7 @@ dialog.find {
   ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
     transition: none !important;
   }
 }

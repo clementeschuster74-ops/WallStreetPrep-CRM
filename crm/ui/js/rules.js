@@ -242,7 +242,7 @@ const Rules = ((schema) => {
       warn: !problem && f.name !== T[type].title && /;| \/ /.test(raw) ? 'One fact per field. Is this two?' : '',
     }
   }
-  const label = (f) => ({ School: 'University' })[f.name] || f.name
+  const label = (f) => f.label || { School: 'University' }[f.name] || f.name
   /* A field that points at another record holds its name, or its ID for programs, whose names repeat. */
   const refValue = (r) => (r.type === 'program' ? r.id : titleOf(r))
   const refRecord = (f, value, records) =>
@@ -275,6 +275,48 @@ const Rules = ((schema) => {
       both = [...x].filter((w) => y.has(w)).length
     return x.size && y.size ? both / (x.size + y.size - both) : 0
   }
+  /* The same club is written many ways: with or without its school, its initials, "Club" or "Society". What is left is its
+     name. engine/intake.py does the same: club_key. */
+  const ALIKE = {
+    investments: 'investment',
+    investing: 'investment',
+    investors: 'investment',
+    womens: 'women',
+    woman: 'women',
+    latinos: 'latino',
+    latinx: 'latino',
+    latine: 'latino',
+    economic: 'economics',
+    traders: 'trading',
+    consultants: 'consulting',
+    securities: 'security',
+  }
+  const FILLER =
+    'the of at for in and a an on s club clubs society association assoc group organization org student students undergraduate undergraduates university college school chapter pod inc llc program'.split(
+      ' ',
+    )
+  function clubKey(values) {
+    const school = fold(values.School).split(' '),
+      words = fold(values.Club)
+        .replace('association of latino professionals for america', 'alpfa')
+        .replace('national association of black accountants', 'naba')
+        .split(' '),
+      first = words.map((w) => w[0]).join(''),
+      bare = words
+        .filter((w) => !['of', 'the', 'and', 'at', 'for', 'in', 'a'].includes(w))
+        .map((w) => w[0])
+        .join(''),
+      drop = new Set([...FILLER, ...school, school.map((w) => w[0]).join('')])
+    return [
+      ...new Set(
+        words
+          .filter((w) => !drop.has(w) && !(w.length > 2 && (first.includes(w) || bare.includes(w))))
+          .map((w) => ALIKE[w] || w),
+      ),
+    ]
+      .sort()
+      .join(' ')
+  }
   /* A record that is already saved, or one that is close enough to ask about. */
   function twin(type, values, records) {
     const t = T[type],
@@ -291,6 +333,9 @@ const Rules = ((schema) => {
         records.find((r) => r.type === type && r.values['Website domain'] === values['Website domain'])
       if (d) return { record: d, sure: true, why: 'It has the same website.' }
     }
+    const key2 = type === 'club' && clubKey(values),
+      again = key2 && own.find((r) => clubKey(r.values) === key2)
+    if (again) return { record: again, sure: false, why: 'It may be the same club under another name.' }
     const near = own
       .filter((r) => t.same.every((n) => n === t.title || fold(r.values[n]) === fold(values[n])))
       .map((r) => [alike(titleOf(r), values[t.title]), r])
@@ -325,6 +370,135 @@ const Rules = ((schema) => {
       year: 'numeric',
       timeZone: 'UTC',
     })
+  /* What a program is, by its season: insight days and spring weeks are for finding out, the summers are internships. */
+  const programKind = (v) =>
+    /^(early insight|spring)/i.test(v.Cycle || '') && v['Program type'] !== 'Off-cycle'
+      ? 'Discovery program'
+      : /^full/i.test(v.Cycle || '')
+        ? 'Full-time'
+        : 'Internship'
+  /* Where a choice stands in its list, as text to sort by. One the list doesn't have comes last. */
+  const rank = (list, v) => String(list.includes(v) ? list.indexOf(v) : 999).padStart(3, '0')
+  const groupOf = (kind) => Object.keys(schema.firmGroups).find((g) => schema.firmGroups[g].includes(kind)) || (kind ? 'Other' : '')
+
+  /* ---- Links ----
+     A posting is the page where one applies. Many careers sites also have pages about a program, and pages about everything:
+     the button says which of the three it opens. */
+  const POSTING =
+      /\/job\/|\/jobs?\/\d|\/opp\/\d|[?&]gh_jid=|\/requisitions?\/|[?&]job_?(id|req)=|\/jobdetail|\/jobs\/(?=[\w-]*\d)[\w-]{8,}|[0-9a-f]{8}-[0-9a-f]{4}-|\/careers\/(details\/|[\w-]*\d{4,})|\/\d{5,}|\/roles\/\d|\/(listings?|job-offer|opportunities|postings)\/[\w-]+|\/viewdetails|\/join-us\/jobs\//i,
+    SEARCH = /[?&](q|search|keywords?|query)=|\/search-jobs\b|\/jobboard\//i,
+    VAGUE = new Set('the and for of in to us u s program programs programme programmes career careers job jobs internship internships student students opportunity opportunities analyst early'.split(' '))
+  function linkKind(url, name = '') {
+    if (!url) return ''
+    if (POSTING.test(url) && !SEARCH.test(url)) return 'posting'
+    const last = fold(url.replace(/[?#].*$/, '').replace(/^https?:\/\/[^/]*/, '').split('/').filter(Boolean).at(-1) || '').split(' '),
+      said = new Set(fold(name).split(' '))
+    return !SEARCH.test(url) && last.some((w) => w && !VAGUE.has(w) && said.has(w)) ? 'program' : 'careers'
+  }
+  const banking = (v) => /^Investment banking/.test(v.Track || '') || /investment bank|\bm ?& ?a\b|coverage/i.test(`${v['Program name']} ${v.Division || ''}`)
+  /* A firm's postings that take applications, the one most students want first: an investment banking summer internship of the
+     newest season, the soonest deadline first. */
+  function openPostings(firm, records, today = new Date().toLocaleDateString('en-CA'), cycle = '') {
+    const at = (list, v) => (schema.lists[list].indexOf(v) + 1 || 99),
+      rank = (x) => {
+        const v = x.values
+        return [
+          v.Region === 'US' ? 0 : 1,
+          programKind(v) === 'Internship' ? 0 : 1,
+          at('Cycle', v.Cycle),
+          banking(v) ? 0 : 1,
+          v.Deadline || '9999',
+        ]
+      }
+    return kin(firm, 'program', records)
+      .filter(
+        (x) =>
+          x.values.Status === 'Opened' &&
+          !over(x, today) &&
+          (!cycle || x.values.Cycle === cycle) &&
+          linkKind(x.values['Application link'], x.values['Program name']) === 'posting',
+      )
+      .map((x) => [rank(x), x])
+      .sort(([a, x], [b, y]) => {
+        const i = a.findIndex((v, i) => v !== b[i])
+        return i < 0 ? (titleOf(x) < titleOf(y) ? -1 : 1) : a[i] < b[i] ? -1 : 1
+      })
+      .map(([, x]) => x)
+  }
+
+  /* ---- Where a fact comes from ----
+     Every value is one of these: stated on a page (with the words), taken from a page, worked out from other values, or typed
+     in by a person. A worked-out one names what it rests on, and each of those has a source of its own, down to a page. */
+  function proof(r, name, records, today = new Date().toLocaleDateString('en-CA'), seen = []) {
+    const f = fieldOf(r.type, name),
+      w = !f && worksOut(r.type, name),
+      key = r.id + '|' + name,
+      base = { record: r, name, value: w ? worked(r, name, records, today).text : r.values[name] || '' }
+    if (seen.includes(key) || !base.value) return { ...base, kind: 'none', why: '', from: [] }
+    const rests = (x, n) => proof(x, n, records, today, [...seen, key]),
+      out = (why, from) => ({ ...base, kind: 'worked', why, from: from.filter((x) => x.value) })
+    if (w) {
+      const to = w.through && refRecord(fieldOf(r.type, w.through), r.values[w.through], records)
+      if (w.show === 'kind') return out(`A program for ${r.values.Cycle || 'no season'} is counted here.`, [rests(r, 'Cycle'), rests(r, 'Program type')])
+      if (w.show === 'group')
+        return out(`Firms of the type “${(to || r).values['Firm type'] || ''}” are in this group.`, [rests(to || r, 'Firm type')])
+      if (w.show === 'field') return out(`The same as on the record of ${titleOf(to || r)}.`, to ? [rests(to, name)] : [])
+      const its = kin(r, w.from, records).filter((x) => Object.entries(w.where || {}).every(([k, v]) => v.includes(x.values[k] || '')))
+      if (w.show === 'count') return out(`Counted from the ${T[w.from].many} saved for it.`, [])
+      if (w.show === 'each') return out(`From the season of each of its ${its.length} ${T[w.from].many}.`, [])
+      if (w.show === 'next')
+        return out(
+          `The nearest ${name.replace(/^next /i, '')} of its ${T[w.from].many}.`,
+          its.filter((x) => x.values[w.field] === worked(r, name, records, today).value).slice(0, 1).map((x) => rests(x, w.field)),
+        )
+      return out(
+        `From its ${T[w.from].many} for that season.`,
+        its.slice(0, 3).flatMap((x) => [rests(x, 'Status'), rests(x, 'Opened on'), rests(x, 'Deadline')]),
+      )
+    }
+    if (r.over && name === 'Status') return out('Its deadline has passed.', [rests(r, 'Deadline')])
+    const x = r.from?.[name]
+    if (!x?.at) return { ...base, kind: 'none', why: '', from: [] }
+    return {
+      ...base,
+      kind: x.url ? (x.quote ? 'stated' : 'page') : 'person',
+      url: x.url || '',
+      quote: x.quote || '',
+      why: x.why || '',
+      whole: !!x.whole, // it came in with the rest of the record, and nobody kept the words for this one alone
+      at: x.at,
+      by: x.by,
+      from: [],
+    }
+  }
+  /* One firm across the seasons: when its summer program opened and closed, and how much earlier or later that is than the season
+     before, counted on the calendar. The earliest opening of a season speaks for it. */
+  function seasons(firm, records, cycles) {
+    const l = kin(firm, 'program', records).filter(
+      (x) => x.values.Region === 'US' && ['', 'Summer analyst', 'Full-time analyst'].includes(x.values['Program type'] || ''),
+    )
+    const out = cycles.map((c) => {
+      /* What opens after the spring before a summer is a late extra, not the season's own opening. */
+      const last = /^Summer/.test(c) ? `${/\d{4}/.exec(c) - 1}-06-01` : '9999',
+        its = l.filter((x) => x.values.Cycle === c && (x.values['Opened on'] || x.values.Deadline || '') < last),
+        bank = its.filter((x) => banking(x.values) && x.values['Opened on']),
+        main = bank.length ? bank : its, // of a bank's many programs, investment banking is the one compared
+        day = (f, latest) => {
+          const has = main.filter((x) => x.values[f]).sort((a, b) => (a.values[f] < b.values[f] ? -1 : 1))
+          return latest ? has.at(-1) : has[0]
+        },
+        opened = day('Opened on'),
+        due = day('Deadline', true)
+      return { cycle: c, its, main, opened: opened?.values['Opened on'] || '', due: due?.values.Deadline || '', from: opened, dueFrom: due, moved: null }
+    })
+    /* Newest first, each against the season just before it, or against none when that day is not known. A year apart is the same
+       day of the season, so the year is taken off before they are compared. */
+    out.forEach((x, i) => {
+      const was = out[i + 1]
+      if (x.opened && was?.opened && +/\d{4}/.exec(x.cycle) - +/\d{4}/.exec(was.cycle) === 1) x.moved = days(was.opened.replace(/^\d{4}/, (y) => +y + 1), x.opened)
+    })
+    return out
+  }
   const PART = { early: '05', mid: '15', late: '25' }
   function roughly(text) {
     // "early Jan 2027" sorts between the days around it
@@ -337,6 +511,11 @@ const Rules = ((schema) => {
       none = { text: '', value: '', sort: '' },
       say = (text, value, sort = value) => ({ text, value, sort })
     if (!w) return none
+    if (w.show === 'kind') return say(programKind(r.values), programKind(r.values))
+    if (w.show === 'group') {
+      const g = groupOf((w.through ? refRecord(fieldOf(r.type, w.through), r.values[w.through], records) : r)?.values['Firm type'])
+      return say(g, g, g && pad(schema.lists['Firm group'].indexOf(g)))
+    } // the few groups students think in, bulge brackets and elite boutiques first
     if (w.show === 'field') {
       const p = refRecord(fieldOf(r.type, w.through), r.values[w.through], records),
         v = p?.values[name] || ''
@@ -345,6 +524,11 @@ const Rules = ((schema) => {
     const its = kin(r, w.from, records).filter((x) =>
       Object.entries(w.where || {}).every(([f, v]) => v.includes(x.values[f] || '')),
     )
+    if (w.show === 'each') {
+      const has = new Set(its.map((x) => x.values[w.field]).filter(Boolean)),
+        l = (schema.lists[fieldOf(w.from, w.field).list] || [...has]).filter((x) => has.has(x))
+      return say(l.join(', '), l.join('; '))
+    } // every season it has a program for
     if (w.show === 'count') return say(String(its.length), String(its.length), String(its.length).padStart(6, '0'))
     if (w.show === 'next') {
       const day = its
@@ -388,9 +572,11 @@ const Rules = ((schema) => {
         .filter(Boolean)
         .sort()
         .at(-1)
-      return say(due ? `Closed (deadline was ${brief(due)})` : 'Closed', 'Closed', '3' + (due || ''))
+      return say(due ? `Closed ${brief(due)}` : 'Closed', 'Closed', '3' + (due || ''))
     }
-    return none
+    // Opened once, and nobody knows whether it has closed.
+    const on = first(all, 'Opened on')
+    return on && on <= today ? say('Opened ' + brief(on), 'Not known', '4' + on) : none
   }
 
   /* The day last season's program opened: {day, from}. The record says it, or the same firm's program of the season before does
@@ -1352,9 +1538,16 @@ const Rules = ((schema) => {
     titleOf,
     nameOf,
     twin,
+    clubKey,
     worksOut,
     worked,
     lastOpened,
+    seasons,
+    linkKind,
+    openPostings,
+    proof,
+    groupOf,
+    rank,
     season,
     search,
     ownerOfLink,

@@ -29,7 +29,7 @@
     const all = D.records.filter((r) => r.type === type),
       n = all.filter((r) => r.values[f.name]).length,
       open = F.open === f.name
-    return html`<li data-key="fld-${f.name}"><div class="fieldrow"><span class="grow"><b>${R.label(f)}</b><small>${kindSay(f)}${f.need ? ', always needed' : ''}${f.ask ? ', asked in Fill in blanks' : ''}</small></span><span class="end"><span class="meter" aria-hidden="true"><i style="width:${all.length ? (n / all.length) * 100 : 0}%"></i></span><small>${n} of ${all.length}</small></span>${f.kind === 'list' ? html`<button class="btn" data-do="fopen" data-f="${f.name}" aria-expanded="${open}">${plural(R.schema.lists[f.list].length, 'choice')}${icon('down', open ? 'up' : '')}</button>` : html`<span class="spacer"></span>`}</div>
+    return html`<li data-key="fld-${f.name}"><div class="fieldrow"><span class="grow"><b>${R.label(f)}</b><small>${kindSay(f)}${f.need ? ', always needed' : ''}${f.ask ? ', asked in Fill in blanks' : ''}</small></span><span class="end"><span class="meter" aria-hidden="true"><i style="width:${all.length ? (n / all.length) * 100 : 0}%"></i></span><small>${D.loaded ? `${n} of ${all.length}` : Shape.bar(64)}</small></span>${f.kind === 'list' ? html`<button class="btn" data-do="fopen" data-f="${f.name}" aria-expanded="${open}">${plural(R.schema.lists[f.list].length, 'choice')}${icon('down', open ? 'up' : '')}</button>` : html`<span class="spacer"></span>`}</div>
       ${
         open
           ? html`<div class="choicesof"><ul>${R.schema.lists[f.list].map((w) => html`<li>${w}<span class="count">${all.filter((r) => r.values[f.name] === w).length}</span></li>`)}</ul>${

@@ -8,6 +8,7 @@ With CRM_ORIGIN set it is the shared CRM instead: it answers on that address onl
 """
 import contextlib
 import gzip
+import hashlib
 import html
 import ipaddress
 import json
@@ -24,12 +25,15 @@ from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import ask
+import campus
+import gaps
 import intake
+import pages
 import watch
 import workbooks
 from intake import Refused
 from people import MAY, STAY, TRY, Door
-from store import HERE, PRIVATE, Store
+from store import CAMPUS, HERE, PRIVATE, Store, load
 
 PORT, UI = 4310, HERE / 'ui'
 MOST, FILE_MOST, SPARE = 5_000_000, 50_000_000, 300_000_000  # bytes: a call, a file, and what stays free on the disk for the records
@@ -48,6 +52,15 @@ def public_host(url):
         raise Refused('That site could not be found.') from None
     if not found or not all(ipaddress.ip_address(a.split('%')[0]).is_global for a in found):
         raise Refused('Only an https link to a public page can be read.')
+
+
+SHIPPED = json.dumps(intake.SHIPPED, sort_keys=True).encode()
+
+
+def edition():
+    """Which version of the page is served: another one as soon as a file it is made of changes. See `newer` in ui/js/app.js."""
+    files = [UI / 'index.html', *sorted((UI / 'js').rglob('*.js')), *sorted((UI / 'css').glob('*.css'))]
+    return hashlib.sha256(SHIPPED + repr([(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files]).encode()).hexdigest()[:16]
 
 
 class Public(HTTPRedirectHandler):
@@ -169,13 +182,17 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(code, text.encode(), 'text/html')
 
     def view(self):
-        me = {'me': {'by': self.me['by'], 'role': self.me['role']}} if self.me else {}
+        me = {'me': {'by': self.me['by'], 'role': self.me['role']}, 'names': self.door.names()} if self.me else {}
         # A picture for a record is a file named after its id, private/logos/FRM-001.png. A new picture gets a new address, so the old one is not kept.
         came, at = self.store.shipped / 'logos', lambda f: f'{f.name}?v={f.stat().st_mtime_ns}'
         logos = {f.stem: f'/logos/{at(f)}' for f in sorted(self.logos.glob('*')) if TYPES.get(f.suffix, '').startswith('image/')}
         page = self.store.view()
         logos = {**{i: f'/logos/came/{at(came / name)}' for i, name in workbooks.pictures(page, self.store.shipped).items()}, **logos}
-        return {**page, 'watching': True, 'mine': self.store.mine(), 'logos': logos, **me}
+        # One search firm visits many schools, and a picture of it on one of those records is a picture for them all.
+        firm = {r['id']: r['values']['Search firm'].strip().lower() for r in page['records'] if r['values'].get('Search firm')}
+        theirs = {name: logos[i] for i, name in firm.items() if i in logos}
+        logos = {**{i: theirs[name] for i, name in firm.items() if name in theirs}, **logos}
+        return {**page, 'watching': True, 'campusAt': load(self.store.private, CAMPUS)['at'], 'gaps': gaps.now_of(self.store, page), 'mine': self.store.mine(), 'logos': logos, 'page': edition(), **me}
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -196,13 +213,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/data':
             return self.reply(200, self.view())
         if path == '/api/changed':
-            return self.reply(200, {'version': self.store.version(), 'checkedAt': self.store.checked()})
+            return self.reply(200, {'version': self.store.version(), 'page': edition(), 'checkedAt': self.store.checked(), 'campusAt': load(self.store.private, CAMPUS)['at']})
         if path == '/api/people' and self.door:
             return self.reply(200, {'people': self.door.list(), 'me': self.me['id']})
         if path == '/schema.json':
             return self.reply(200, intake.SCHEMA)
         if path == '/api/ask':
-            return self.reply(200, {k: v for k, v in ask.load(self.store).items() if k in ('threads', 'memory')})
+            return self.reply(200, {'by': ask.who(self.store.private), **{k: v for k, v in ask.load(self.store).items() if k in ('threads', 'memory')}})
         root, name = (self.files, path[7:]) if path.startswith('/files/') else (self.store.shipped / 'logos', path[12:]) if path.startswith('/logos/came/') else (self.logos, path[7:]) if path.startswith('/logos/') else (UI, path.lstrip('/') or 'index.html')
         file = (root / name).resolve()
         if not file.is_relative_to(root.resolve()) or not file.is_file():
@@ -304,6 +321,9 @@ if __name__ == '__main__':
     if os.environ.get('CRM_ORIGIN'):
         Handler.door = Door(Handler.store)
     threading.Thread(target=watch.keep, args=(Handler.store,), daemon=True).start()
+    if os.environ.get('CRM_CAMPUS') != 'off':  # off: this copy leaves the schools' calendars and the programs' pages to another
+        for reads in (campus, pages):
+            threading.Thread(target=reads.keep, args=(Handler.store,), daemon=True).start()
     port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
     with Server(('0.0.0.0' if Handler.door else '127.0.0.1', port), Handler) as server:
         print(f'The CRM is at {Handler.door.origin if Handler.door else f"http://127.0.0.1:{port}"}  (Control-C stops it)', flush=True)

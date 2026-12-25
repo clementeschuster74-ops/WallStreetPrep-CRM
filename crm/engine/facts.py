@@ -8,7 +8,7 @@ import re
 
 import boards
 
-EDITION = 4  # one higher when the rules change: every posting is then read again at its board's next turn
+EDITION = 5  # one higher when the rules change: every posting is then read again at its board's next turn
 FIELDS = ('Review type', 'Visa sponsorship', 'Graduating class', 'Year of study', 'Minimum GPA', 'Pay', 'Deadline time', 'Announced last day', 'Cover letter', 'Transcript', 'Written questions', 'Online test', 'Test provider', 'Track', 'Eligibility focus')
 I = re.I
 MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?'
@@ -35,6 +35,7 @@ SPONSOR = r'(?:sponsorship|sponsor (?:\w+ ){0,3}?(?:applicants?|candidates?|visa
 AT_WORK = re.compile(r'visa|immigration|work authori[sz]|authori[sz]ed to work|work permi|employ|require|hiring|applicants?|candidates?', I)
 CASE = re.compile(r'case[- ]by[- ]case', I)
 NO_VISA = re.compile(rf"\b(?:not|unable|cannot|without|no|never)\b|n['’]t\b", I)
+SOME_VISA = re.compile(r'\b(?:who|that) (?:are|do|is|does) not (?:\w+ ){0,3}?(?:enrolled|graduat\w+|pursuing|hold\w*|have)\b(?:(?!\b(?:authori[sz]\w*|visas?|status|permits?|citizen\w*|residen\w*)\b)[^;]){0,200}\b(?:degree|stem|field of study)\b', I)  # refused only to those without a certain degree
 YES_VISA = re.compile(rf'\b(?:we|will|can|do|does|is able to|are able to|offers?|provides?)\b (?:\w+ ){{0,4}}?{SPONSOR}', I)
 
 
@@ -45,6 +46,8 @@ def visa(text):
             continue
         if CASE.search(s):
             found.append(('Case by case', said(s)))
+        elif NO_VISA.search(s) and SOME_VISA.search(s):
+            found.append(('Case by case', said(s)))
         elif NO_VISA.search(s):
             found.append(('No', said(s)))
         elif YES_VISA.search(s) and not re.search(r'\b(?:require|need|if|whether)\w*\b', s, I):
@@ -54,6 +57,8 @@ def visa(text):
 
 def review(text):
     for s in sentences(text):
+        if re.search(r'\bnon-? ?rolling\b|\bnot (?:be )?(?:\w+ing |\w+ed )?(?:\w+ )?(?:on )?(?:a )?rolling (?:basis|review)\b', s, I):
+            return 'Fixed window', said(s)
         if re.search(r'\brolling (?:basis|review|admissions?|applications?|deadline)\b|\breview\w*\b[^.]{0,40}\brolling\b|\bdeadline:? rolling\b', s, I):
             return 'Rolling', said(s)
         if re.search(r'\b(?:review|consider)\w*\b[^.]{0,40}\bafter the (?:application )?(?:deadline|window|period)\b', s, I):
@@ -172,7 +177,7 @@ def is_for(label, place):
 def pay(text, place=''):
     lines = [(m['label'], s) for s in sentences(text) if (m := BY_PLACE.match(s)) and A_PLACE.search(m['label']) and PAY.search(s)]
     if lines:  # one amount for each place: the program's own, or none
-        told = [amount(s, PAY.search(s)) for label, s in lines if not place or is_for(label, place)]
+        told = [x for label, s in lines if (not place or is_for(label, place)) and (x := amount(s, PAY.search(s)))]
         return told[0] if len({value for value, _ in told}) == 1 else None
     for s in sentences(text):
         m = re.fullmatch(rf'{PAY.pattern}(?: ?USD| ?GBP)?', s, I) or PAID.search(s) and not NOT_PAY.search(s) and PAY.search(s)
@@ -183,7 +188,9 @@ def pay(text, place=''):
 def amount(s, m):
     number = lambda x: float(re.sub(r'[^\d.]', '', x).rstrip('.'))
     low, high, mark = number(m['a']), number(m['b']) if m['b'] else 0, m['a'][0]
-    per = 'an hour' if re.search(r'hour|/ ?hr\b', s, I) or low < 200 else 'a month' if re.search(r'\bmonth', s, I) and low < 40_000 else 'a week' if re.search(r'per week|weekl ?y', s, I) else 'a year' if low >= 60_000 or re.search(r'salary|annual|per year', s, I) and low >= 20_000 else 'in all'
+    per = 'an hour' if re.search(r'hour|/ ?hr\b', s, I) or low < 200 else 'a month' if re.search(r'\bmonth', s, I) and low < 40_000 else 'a week' if re.search(r'per week|weekl ?y|/ ?(?:week|wk)\b', s, I) else 'a year' if low >= 60_000 or re.search(r'salary|annual|per year', s, I) and low >= 20_000 else 'in all' if re.search(r'stipend|lump|one[- ]time|\btotal\b|for the (?:\w+ )?(?:summer|internship|program)', s, I) else ''
+    if not per:  # an amount with no period says nothing a student can use
+        return None
     show = lambda n: mark + (f'{n:,.0f}' if n == int(n) else f'{n:,.2f}')
     return (f'{show(low)} to {show(high)}' if high > low else show(low)) + f' {per}', said(s)
 

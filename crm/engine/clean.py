@@ -96,6 +96,8 @@ class Clean:
         if not type_:
             return None
         if x['field'] == '':
+            if x.get('into'):  # two records made one: only when both may be read, and then without what was filled in
+                return out | dict(into=x['into'], type=type_, fills={}) if x['into'] in self.type_of else None
             return out
         got = self.change(type_, x['record'], x['field'], x['value'], x['old'])
         if not got:

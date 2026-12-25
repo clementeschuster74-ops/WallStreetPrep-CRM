@@ -83,8 +83,20 @@
       })
     })
   }
+  /* What was saved last, each record once. */
+  const latest = () => {
+    const seen = new Set(),
+      l = []
+    for (const a of D.activity) {
+      const r = !a.undone && App.rec(a.record)
+      if (!r || seen.has(r.id)) continue
+      seen.add(r.id)
+      if (l.push({ r, day: Kit.dayOf(a.at) }) === ROWS) break
+    }
+    return l
+  }
   const events = () =>
-    of('event')
+    Query.leads(of('event'), D.records)
       .filter((r) => r.values.Date >= Kit.today() && r.values.Status !== 'Cancelled')
       .sort(by((r) => r.values.Date))
   const starred = () =>
@@ -92,13 +104,13 @@
       .map(App.rec)
       .filter(Boolean)
       .sort(by((r) => (isOpen(r) && r.values.Deadline) || '9'))
-  const one = (r, day = '') =>
+  const one = (r, day = '', soon = r.type === 'program' && day && left(r) <= 7) =>
     line({
       mark: App.mark(r),
       name: R.titleOf(r),
       text: App.under(r) || T[r.type].one,
       day,
-      soon: r.type === 'program' && day && left(r) <= 7,
+      soon,
       to: record(r),
     })
   /* The cards, in order. To add one: its icon, its name, how many there are, its lines, where the rest is, and what it says
@@ -125,11 +137,12 @@
     {
       key: 'review',
       icon: 'updates',
-      name: 'Needs your review',
-      rows: () => App.decisions(),
-      lines: review,
+      name: () => (App.decisions().length ? 'Needs your review' : 'Latest changes'),
+      rows: () => (App.decisions().length ? App.decisions() : latest()),
+      count: () => App.decisions().length,
+      lines: (l) => (App.decisions().length ? review() : l.map((x) => one(x.r, x.day, false))),
       more: ['Open Updates', html`href="#updates"`],
-      none: 'Nothing waits for you.',
+      none: 'Nothing has changed yet.',
     },
     {
       key: 'recent',
@@ -159,11 +172,20 @@
       none: 'Press the star in front of a name to keep it here.',
     },
   ]
+  /* While the records load: a line for each it will have, as far as this browser knows. */
+  const waits = (c) => {
+    const n = { recent: S.recent, stars: S.stars }[c.key]?.length ?? ROWS
+    return n
+      ? Array.from({ length: Math.min(n, ROWS) }, (_, i) => html`<li><span class="item"><i class="mono bone"></i><span class="grow"><b>${Shape.bar([128, 96, 144, 112][i % 4])}</b><small>${Shape.bar([88, 152, 120][i % 3])}</small></span><span class="end">${Shape.bar(40)}<small>${Shape.bar(56)}</small></span></span></li>`)
+      : html`<li class="none">${c.none}</li>`
+  }
   const card = (c) => {
     const l = D.loaded ? c.rows() : [],
       id = 'home|' + c.key,
+      name = typeof c.name === 'function' ? c.name() : c.name,
+      n = c.count ? c.count() : l.length,
       shut = App.isShut(id)
-    return html`<section class="homecard ${shut ? 'shut' : ''}" data-key="hc-${c.key}"><h3>${App.foldHead(id, html`${App.tile(c.icon)}<b>${c.name}</b>${l.length ? html`<span class="count">${l.length.toLocaleString('en-US')}</span>` : ''}`)}</h3>${shut ? '' : html`<ul>${D.loaded ? (l.length ? c.lines(l).slice(0, ROWS) : html`<li class="none">${c.none}</li>`) : ''}</ul><footer><a class="btn quiet" ${c.more[1]}>${c.more[0]}</a></footer>`}</section>`
+    return html`<section class="homecard ${shut ? 'shut' : ''}" data-key="hc-${c.key}"><h3>${App.foldHead(id, html`${App.tile(c.icon)}<b>${name}</b>${n ? html`<span class="count">${n.toLocaleString('en-US')}</span>` : ''}`)}</h3>${shut ? '' : html`<ul>${D.loaded ? (l.length ? c.lines(l).slice(0, ROWS) : html`<li class="none">${c.none}</li>`) : waits(c)}</ul><footer><a class="btn quiet" ${c.more[1]}>${c.more[0]}</a></footer>`}</section>`
   }
   /* Good morning, with a name when the person is signed in with one. */
   const hello = () => {
@@ -173,7 +195,7 @@
   }
   const today = () => {
     const day = Kit.show(Kit.today(), { weekday: 'long', month: 'long', day: 'numeric' })
-    if (!D.loaded) return html`<span>${day}</span>`
+    if (!D.loaded) return html`<span>${day}.</span> ${Shape.bar(248)}`
     const l = due(),
       now = l.filter((r) => left(r) === 0).length,
       week = l.filter((r) => left(r) <= 7).length
@@ -188,7 +210,7 @@
   screen('home', () => {
     App.order = []
     const cards = html`<div class="homecards">${CARDS.filter((c) => c.key !== 'campus' || T.event).map(card)}</div>`
-    return html`<div class="list home" data-key="list-home" ${D.loaded ? '' : html`aria-busy="true"`}>${App.place(
+    return html`<div class="list home" data-key="list-home">${App.place(
       'home',
       {
         acts: html`${App.foldAll()}${Data.can.check ? html`<button class="btn quiet ${S.checking ? 'turning' : ''}" data-do="check" aria-disabled="${!!S.checking}">${icon('refresh')}<span class="word">Check job boards</span></button>` : ''}`,
@@ -230,6 +252,7 @@
     () => {
       const l = S.stars.map(App.rec).filter(Boolean)
       return html`<div class="list" data-key="list-shortlist">${App.place('shortlist')}<div class="body">${
+        !D.loaded && S.stars.length ? App.bones(Math.min(12, S.stars.length)) :
         l.length
           ? html`${Object.keys(T)
               .filter((k) => l.some((r) => r.type === k))

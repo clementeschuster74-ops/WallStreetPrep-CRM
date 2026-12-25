@@ -9,17 +9,21 @@ const App = (() => {
   const D = {
     records: [],
     queue: [],
+    aside: [],
     activity: [],
     drops: [],
     sources: [],
     openings: [],
     checkedAt: '',
+    campusAt: '',
+    gaps: null, // what is missing, worked out by the server (engine/gaps.py)
+    names: {},
     loaded: false,
     trouble: '',
   }
   const S = {
     at: { name: 'home', arg: '' },
-    me: store.get('me', ''),
+    me: 'you', // who a change is signed by: with sign-in the account, see take()
     stars: store.get('stars', []),
     peek: '',
     chat: null,
@@ -62,7 +66,7 @@ const App = (() => {
           .map((q) => q.new)
           .sort()[0] || ''
   const mayCloseNote = (r) =>
-    html`<a class="when" href="#updates">May close ${K.day(mayClose(r))} <small>needs your yes</small></a>`
+    html`<a class="when" href="#updates" title="May close ${K.day(mayClose(r))}, needs your yes">May close ${K.day(mayClose(r))} <small>needs your yes</small></a>`
   /* Two answers for one field are one decision. The soonest closing day comes first. A day that has passed can wait, and so can one that nobody gave. */
   const decisions = () => {
     const m = new Map()
@@ -80,8 +84,20 @@ const App = (() => {
   /* What the person signed in may do. On one's own computer there is nobody to ask. The server checks it again. */
   const may = (what) => !D.me || { save: ['owner', 'editor'], rule: ['owner'] }[what].includes(D.me.role)
 
-  /* The first name of the person signed in, or nothing: on one's own computer nobody is asked, and initials are not a name. */
-  const firstName = () => (/[a-z]/.test(D.me?.by || '') ? D.me.by.split(' ')[0] : '')
+  /* The first name of the person signed in, or nothing: on one's own computer nobody signs in. */
+  const firstName = () => (D.me && D.names[D.me.by]?.split(' ')[0]) || ''
+  /* Who made a change, in words. The server signs it with the letters of the account, and says whose they are. */
+  const BY = { watcher: 'the job board check', XLSX: 'your workbooks', CAL: 'the campus check', WEB: 'the page check', AI: 'Ask and research', CRM: 'the CRM' }
+  const by = (who) =>
+    String(who || 'you')
+      .split(', ')
+      .map((x) => D.names[x] || BY[x] || x)
+      .join(', ')
+  /* A person typed it, alone or together with one of the checks. */
+  const byHand = (who) =>
+    String(who || 'you')
+      .split(', ')
+      .some((x) => !BY[x])
 
   /* ---- Loading and saving ---- */
   let mineTimer
@@ -90,23 +106,31 @@ const App = (() => {
     store.set('views', S.saved)
     if (D.mine) {
       clearTimeout(mineTimer)
-      mineTimer = setTimeout(() => Data.mine({ stars: S.stars, views: S.saved }).catch((e) => toast(e.message)), 400)
+      mineTimer = setTimeout(async () => {
+        await Data.mine({ stars: S.stars, views: S.saved }).catch((e) => toast(e.message))
+        mineTimer = 0
+      }, 400)
     }
   }
   function take(data) {
     const before = D.loaded && new Set(D.activity.map((a) => a.id))
     D.next = null
+    D.page ||= data.page // the version of the page this tab runs
     Object.assign(D, {
       records: data.records || [],
       queue: data.queue || [],
+      aside: data.aside || [],
       activity: data.activity || [],
       drops: data.drops || [],
       sources: data.sources || [],
       openings: data.openings || [],
       logos: data.logos || null,
       checkedAt: data.checkedAt || '',
+      campusAt: data.campusAt || '',
+      gaps: data.gaps || null,
       version: data.version || '',
       me: data.me || null,
+      names: data.names || {},
       readOnly: !!data.readOnly,
       loaded: true,
       trouble: '',
@@ -310,14 +334,27 @@ const App = (() => {
       render()
     } else if (S.peek) closePeek()
   })
+  /* A newer version of the page is taken on the way to another screen, never under someone who is reading. It waits for the next
+     move while anything here would be lost with it: words typed, an answer being written, a save, an Undo, rows chosen, or the
+     row that Back returns to. */
+  let newer = false
+  const nothingToLose = () =>
+    !S.busy && !mineTimer && !S.nextEdit && !S.after && !$('#toastDo') && !S.ask?.now && !S.ask?.text.trim() &&
+    !(S.add && !S.add.done && (S.add.text || S.add.draft || S.add.rows)) &&
+    !Object.values(S.lists).some((l) => l.q || l.chosen?.length) &&
+    ![...document.querySelectorAll('textarea, input:not([type=checkbox], [type=radio])')].some((e) => e.value.trim())
   function arrive() {
     const was = S.at,
-      spot = turnPage()
+      spot = turnPage(),
+      to = read(location.hash)
+    if (newer && !spot && (to.name !== was.name || to.arg !== was.arg) && nothingToLose()) return location.reload()
     showNext()
+    keepShape()
     S.at = read(location.hash)
     S.pop = ''
     S.menu = false
     S.edit = S.nextEdit || null
+    if (!S.edit) S.cell = null
     S.nextEdit = null
     if (S.dialog !== 'add' || was.name !== S.at.name) S.dialog = ''
     if (was.name !== S.at.name || was.arg !== S.at.arg) {
@@ -366,7 +403,7 @@ const App = (() => {
     Inactive: 'shut',
     Merged: 'shut',
   }
-  const pill = (v) => html`<span class="pill ${TONE[v] || ''}">${v}</span>`
+  const pill = (v) => html`<span class="pill ${TONE[v] || ''}" title="${v}">${v}</span>`
   /* The updater has the posting, but its own page would not open so far. A blank deadline is then not the firm's answer. */
   const unread = (r) => !!r.postings?.length && !r.values.Deadline && r.postings.some((p) => !p.read && !p.closed)
   const near = (r, f) =>
@@ -400,13 +437,15 @@ const App = (() => {
       return to ? html`<a href="#${to.id}">${R.nameOf(to)}</a>` : v
     }
     if (f.kind === 'long') return html`<span class="long">${v}</span>`
-    return v
+    return plain(f, v)
   }
   const plain = (f, v) =>
     !v
       ? ''
       : f?.kind === 'date'
         ? K.day(v)
+        : /^\d\d:\d\d$/.test(v) && / time$/.test(f?.name)
+          ? new Date(`2000-01-01T${v}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
         : f?.kind === 'ref'
           ? R.titleOf(R.refRecord(f, v, D.records) || { type: f.to, values: { [T[f.to].title]: v } })
           : v
@@ -437,7 +476,8 @@ const App = (() => {
   /* The mark in front of a record: its own picture, else that of the firm or university it belongs to, else first letters for
      an organization and the icon of its kind for the rest. */
   const mark = (r) => {
-    const up = r.type !== 'headhunter' && R.fieldOf(r.type, T[r.type].parent || ''),
+    const own = r.type === 'event' && r.values.Firm && Query.reach(r, D.records) ? 'Firm' : T[r.type].parent, // of no one school
+      up = r.type !== 'headhunter' && R.fieldOf(r.type, own || ''),
       name = up && r.values[up.name]
     return (
       logoOf(r) ||
@@ -481,13 +521,9 @@ const App = (() => {
             count: 'case',
           }[f.kind] || 'text',
     )
-  /* The bar on top of every page: where you are on the left, what you can do on the right. The assistant is on all of them. */
-  const askBtn = () =>
-    Data.can.ask && S.at.name !== 'ask'
-      ? html`<button class="btn askbtn" data-do="chat" aria-pressed="${!!S.chat}" aria-label="Ask the assistant">${icon('ask')}<span class="word">Ask</span></button>`
-      : ''
+  /* The bar on top of every page: where you are on the left, what you can do on the right. Ask is in the menu, and only there. */
   const head = ({ mark: m, crumb, title, h1 = true, after = '', acts = '' }) =>
-    html`<header class="head">${m || ''}${crumb ? html`<a class="crumb" href="#${crumb[0]}">${crumb[1]}</a><span class="slash" aria-hidden="true">/</span>` : ''}${h1 ? html`<h1 tabindex="-1">${title}</h1>` : html`<span class="here">${title}</span>`}${after}<div class="acts">${acts}${askBtn()}</div></header>`
+    html`<header class="head">${m || ''}${crumb ? html`<a class="crumb" href="#${crumb[0]}">${crumb[1]}</a><span class="slash" aria-hidden="true">/</span>` : ''}${h1 ? html`<h1 tabindex="-1">${title}</h1>` : html`<span class="here">${title}</span>`}${after}<div class="acts">${acts}</div></header>`
   /* A screen that is not a list: its mark and name are the same in the menu, in its bar and while it loads. */
   const PLACES = {
       home: ['home', 'Home'],
@@ -519,11 +555,15 @@ const App = (() => {
       : ''
   }
   const star = (r) =>
-    html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`
+    html`<button class="iconbtn star" data-do="star" data-id="${r.id}" aria-pressed="${S.stars.includes(r.id)}" data-tip="Star" aria-label="Star ${R.titleOf(r)}">${icon('star')}</button>`
+  const several = (r) => {
+    const x = Query.reach(r, D.records)
+    return x && (x.say === 'Open' ? 'Open to any college' : x.at.length > 1 ? `${x.at.length} schools` : `${r.values.School} and other colleges`)
+  }
   const under = (r) =>
     [
       r.type === 'program' ? r.values.Firm : '',
-      r.values.School && r.type !== 'school' ? r.values.School : '',
+      r.values.School && r.type !== 'school' ? several(r) || r.values.School : '',
       r.type === 'program' ? r.values.Cycle : '',
       r.type === 'firm' ? r.values['Firm type'] : '',
       r.type === 'firm' ? r.values.HQ : '',
@@ -561,23 +601,6 @@ const App = (() => {
   const foldAll = () =>
     html`<button class="btn quiet foldall" data-do="shutall" data-ids="${JSON.stringify(folds)}" aria-disabled="${!folds.length}">${folds.length && folds.every(isShut) ? 'Expand all' : 'Collapse all'}</button>`
   const empty = (title, text, act) => html`<div class="empty"><b>${title}</b><p>${text}</p>${act || ''}</div>`
-  const who = (id) =>
-    S.me
-      ? ''
-      : html`<label class="who" for="${id}">Your initials<input id="${id}" class="short" data-in="me" maxlength="4" autocomplete="off" value="${S.meTyped || ''}"></label>`
-  function signed(id) {
-    if (S.me) return true
-    const v = (S.meTyped || '').trim().toUpperCase()
-    if (/^[A-Z]{2,4}$/.test(v)) {
-      S.me = v
-      store.set('me', v)
-      return true
-    }
-    toast('Add your initials first, two to four letters.')
-    setTimeout(() => $('#' + id)?.focus(), 0)
-    return false
-  }
-
   let toastTimer
   /* The last thing that can go back, from its message, from the search box or with Ctrl Z. */
   acts.undolast = () => {
@@ -629,10 +652,10 @@ const App = (() => {
   const badge = (n) => (n ? html`<i class="badge">${n}<span class="sr"> waiting</span></i>` : '')
   const account = () =>
     D.me
-      ? html`${may('rule') ? html`${link('people')}` : ''}<a href="/sign-in" role="button" data-do="signout">${icon('leave')}<span>Sign out ${D.me.by}</span></a>`
+      ? html`${may('rule') ? html`${link('people')}` : ''}<a href="/sign-in" role="button" data-do="signout">${icon('leave')}<span>Sign out ${by(D.me.by)}</span></a>`
       : ''
   const link = (where, name = PLACES[where][1], i = tile(PLACES[where][0]), more = '') =>
-    html`<a href="#${where}" aria-current="${here(where)}">${i}<span>${name}</span>${more}</a>`
+    html`<a href="#${where}" aria-current="${here(where)}" ${S.fold ? html`aria-label="${name}${where === 'updates' && decisions().length ? `, ${decisions().length} waiting` : ''}"` : ''}>${i}<span>${name}</span>${more}</a>`
   const kept = () => {
     const v = Object.entries(S.saved)
       .flatMap(([k, l]) => (T[k] ? l.filter((v) => v.pin !== false).map((v) => [k, v.name]) : []))
@@ -652,29 +675,41 @@ const App = (() => {
     return [...g, ...(rest.length ? [{ name: 'More', types: rest }] : [])].filter((x) => x.menu !== false)
   } // left out of the menu: found on a firm's or university's page, and in Search
   const nav =
-    () => html`<div class="side-top">${logo()}<button class="iconbtn" data-do="fold" aria-expanded="${!S.fold}" aria-label="${S.fold ? 'Widen the menu' : 'Narrow the menu'}">${icon(S.fold ? 'unfold' : 'fold')}</button><button class="find" data-do="find" aria-label="Search">${icon('search')}<span>Search</span><kbd>${keyName}K</kbd></button>${D.readOnly ? '' : html`<button class="find add" data-do="add" aria-label="Add">${icon('plus')}<span>Add</span></button>`}</div>
-    <div class="side-mid"><div class="links">${link('home')}${link('programs', 'Programs', tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
+    () => html`<div class="side-top">${logo()}<button class="iconbtn" data-do="fold" aria-expanded="${!S.fold}" aria-label="${S.fold ? 'Widen the menu' : 'Narrow the menu'}">${icon(S.fold ? 'unfold' : 'fold')}</button><button class="find" data-do="find" aria-label="Search">${icon('search')}<span>Search</span><kbd>${keyName}K</kbd></button></div>
+    <div class="side-mid"><div class="links">${link('home')}${link('programs', T.program.menu, tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
     ${groups().map((g) => html`<div class="links" role="group" aria-label="${g.name}"><b>${g.name}</b>${g.types.map((k) => link(T[k].many, T[k].menu, tile(k)))}</div>`)}
-    <div class="links" role="group" aria-label="Sources"><b>Sources</b>${link('evidence')}${link('blanks')}${link('fields')}<button class="keys" data-do="hotkeys">${tile('keys')}<span>Shortcuts</span></button></div>
-    ${kept()}</div><div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? `Job boards read ${K.ago(D.checkedAt)}. ${K.plural(D.records.length, 'record')} saved.` : ''}</p>`}</div>`
+    <div class="links" role="group" aria-label="Tools"><b>Tools</b>${link('blanks')}${link('fields')}<button class="keys" data-do="hotkeys" ${S.fold ? html`aria-label="Shortcuts"` : ''}>${tile('keys')}<span>Shortcuts</span></button></div>
+    ${kept()}</div><div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? html`Job boards read ${K.ago(D.checkedAt)}.<br>${D.campusAt ? `School calendars read ${K.ago(D.campusAt)}.` : K.plural(D.records.length, 'record') + ' saved.'}` : D.loaded ? '' : html`${Shape.bar(104)}<br>${Shape.bar(116)}<br>${Shape.bar(40)}`}</p>`}</div>`
   const bar = () =>
     html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`
-  /* While the records load: the page's own bar and name, and lines where its rows will be. */
+  /* While the records load: the page as it was last time, without its words (shape.js). The first time, what the page draws by
+     itself, or its bar and name over rows of a mark and two lines. */
+  const shapeName = () => (S.at.name === 'record' ? 'record-' + kindOf(S.at.arg) : S.at.name === 'list' ? S.at.arg : S.at.name + (S.at.arg ? '-one' : ''))
+  const bones = (n = 9) =>
+    html`<ul class="bones" aria-hidden="true">${Array.from({ length: n }, (_, i) => html`<li><i class="mono bone"></i><span class="grow">${Shape.bar([184, 152, 216, 168][i % 4])}${Shape.bar([112, 136, 88][i % 3], 'small')}</span>${Shape.bar(56)}</li>`)}</ul>`
   const skeleton = () => {
     const { name, arg } = S.at,
-      lines = html`<div class="bones">${Array.from({ length: 16 }, (_, i) => html`<p><i style="width:${[34, 26, 41, 30][i % 4]}%"></i></p>`)}</div>`
-    if (name === 'list')
-      return html`<div class="list" aria-busy="true">${head({ mark: tile(arg), title: T[arg].menu })}<div class="viewbar"></div><div class="filters"></div><div class="strip"></div><div class="body">${lines}</div></div>`
-    if (name === 'home') return screens.home.draw()
+      was = Shape.of(shapeName())
+    if (was) return was
+    if (['list', 'home', 'ask', 'fields', 'shortlist'].includes(name)) return screens[name].draw(arg)
     if (name === 'record')
-      return html`<div class="list" aria-busy="true">${head({ mark: tile(kindOf(arg)), crumb: [T[kindOf(arg)].many, T[kindOf(arg)].menu], title: arg })}${lines}</div>`
-    return html`<div class="list" aria-busy="true">${place(name)}${['updates', 'evidence', 'blanks', 'fields'].includes(name) ? html`<div class="viewbar"></div>` : ''}${lines}</div>`
+      return html`${head({ mark: tile(kindOf(arg)), crumb: [T[kindOf(arg)].many, T[kindOf(arg)].menu], title: Shape.bar(140), h1: false })}<div class="record"><header class="hero"><div class="top"><i class="mono bone"></i><div class="grow"><h1 class="of">${Shape.bar(240)}</h1><p class="sub">${Shape.bar(160)}</p></div></div></header><div class="card-of what-it-is"><section class="block facty"><header><h3>Details</h3></header><dl class="facts">${Array.from({ length: 10 }, (_, i) => html`<div class="fact"><dt>${Shape.bar([72, 96, 56][i % 3])}</dt><dd>${Shape.bar([96, 128, 72, 144][i % 4])}</dd></div>`)}</dl></section></div><aside class="card-of beside"><section class="block"><header><h3>Next steps</h3></header>${bones(2)}</section></aside><section class="card-of belongs"><div class="tabs"></div>${bones(6)}</section></div>`
+    return html`<div class="list">${place(name)}${name === 'people' ? '' : html`<div class="viewbar">${name === 'updates' ? tabs('Updates', ['Saved', 'What’s missing', 'Job boards', 'Left out'].map((n, i) => ({ name: n, on: !i }))) : ''}</div>`}${bones(12)}</div>`
   }
+  /* Kept when the page is left, unless something is open over it that would not be there next time. */
+  const keepShape = () => {
+    if (D.loaded && !S.pop && !S.cell && !S.dialog && !S.peek && !S.chat && !document.querySelector('#main > .page > .empty')) Shape.keep(shapeName(), $('#main'))
+  }
+  addEventListener('pagehide', keepShape)
   const broken = () =>
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
   let last = ''
   function render() {
+    /* Nothing in an outline can be pressed yet. */
+    $('#main').inert = !D.loaded && !D.trouble
+    if ($('#main').inert) $('#main').setAttribute('aria-busy', 'true')
+    else $('#main').removeAttribute('aria-busy')
     if (D.trouble && !D.loaded) K.draw($('#main'), broken())
     else if (!D.loaded) K.draw($('#main'), skeleton())
     else {
@@ -699,7 +734,7 @@ const App = (() => {
     dialog()
     drawn.forEach((f) => f())
     // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
-    for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop)')) {
+    for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop, .cellpop)')) {
       p.style.left = '0'
       const over = p.getBoundingClientRect().right - document.documentElement.clientWidth + 12
       if (over > 0) p.style.left = -over + 'px'
@@ -830,11 +865,6 @@ const App = (() => {
     reset: () => Data.reset(),
     signout: () => Data.signOut(),
   })
-  onInput({
-    me: (e) => {
-      S.meTyped = e.value
-    },
-  })
   document.addEventListener('click', (ev) => {
     const e = ev.target.closest('[data-do]')
     if (S.pop && !ev.target.closest(`[data-key="pop-${S.pop}"]`)) {
@@ -922,17 +952,18 @@ const App = (() => {
       } else render()
     })
   })
-  /* A control that is only an icon says what it is: at once beside the menu, and after a moment under any other. */
+  /* A control that is only an icon says what it is: at once beside the menu, and after a moment under any other. One that stands
+     beside what it is for says it in a word (data-tip); its label, read aloud, names the record too. */
   let tipTimer
   const tipOf = (e) => {
     const b = e.closest?.('button, a')
-    return b && !b.innerText.trim() ? b : null
+    return b && !b.closest('.rail') && !b.innerText.replace(b.querySelector('.badge')?.innerText || '', '').trim() ? b : null
   }
   function tip(b) {
     const e = $('#tip'),
       side = b.closest('#nav'),
       at = b.getBoundingClientRect()
-    e.textContent = b.getAttribute('aria-label') || b.querySelector('span')?.textContent || ''
+    e.textContent = b.dataset.tip || b.getAttribute('aria-label') || b.querySelector('span')?.textContent || ''
     e.hidden = !e.textContent
     if (e.hidden) return
     const { width, height } = e.getBoundingClientRect()
@@ -960,9 +991,11 @@ const App = (() => {
     looking = true
     try {
       const c = await Data.changed()
+      newer = !!(c.page && D.page && c.page !== D.page)
       if (c.version !== (D.next || D).version) hold(await Data.load())
       else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
         D.checkedAt = c.checkedAt
+        D.campusAt = c.campusAt ?? D.campusAt
         render()
       }
     } catch {}
@@ -1033,6 +1066,7 @@ const App = (() => {
     head,
     place,
     count,
+    bones,
     tabs,
     star,
     limit,
@@ -1042,8 +1076,8 @@ const App = (() => {
     row,
     menu,
     empty,
-    who,
-    signed,
+    by,
+    byHand,
     may,
     toast,
     render,
