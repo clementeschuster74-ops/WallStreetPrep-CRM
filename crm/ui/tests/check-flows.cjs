@@ -1450,4 +1450,47 @@ const flow = (name, hash, run, o = {}) =>
     A.match(await row('Pell River Capital'), /No deadline given/)
     A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/)
   })
+  flow('a list described in words changes only the list it was asked on, also when it is undone', 'programs', async (p, { toast }) => {
+    await p.evaluate(() => {
+      PreviewData.ask.send = (q, on) =>
+        new Promise((done) => {
+          window.answer = () => {
+            on({ view: { type: 'program', where: { Region: ['UK'] }, sort: 'Firm' } })
+            on({ text: 'Here they are.' })
+            done()
+          }
+        })
+    })
+    const asked = async () => {
+        await p.click('#f-more')
+        await p.click('[data-f=words]')
+        await p.fill('#wordsq', 'What is there in the UK')
+        await p.keyboard.press('Enter')
+        await p.waitForFunction(() => window.answer)
+      },
+      state = () => p.evaluate(() => JSON.stringify(['program', 'firm'].map((k) => App.S.lists[k] && [App.S.lists[k].where, App.S.lists[k].sort, App.S.lists[k].dir])))
+    await p.evaluate(() => App.go('firms'))
+    await p.evaluate(() => App.go('programs'))
+    await p.waitForSelector('#f-more')
+    const was = await state()
+    /* Gone to another list before the answer: that one stays, and theirs is a press away. */
+    await asked()
+    await p.evaluate(() => App.go('firms'))
+    await p.waitForSelector('#main h1:has-text("Firms")')
+    await p.evaluate(() => window.answer())
+    await toast('Your list of programs is ready')
+    A.equal(await state(), was)
+    await p.click('#toastDo')
+    await p.waitForFunction(() => App.S.at.arg === 'program' && App.S.lists.program.where.Region?.[0] === 'UK')
+    /* Undone from another list. */
+    const before = await state()
+    await p.evaluate(() => delete window.answer)
+    await asked()
+    await p.evaluate(() => window.answer())
+    await toast('Here they are.')
+    await p.evaluate(() => App.go('firms'))
+    await p.waitForSelector('#main h1:has-text("Firms")')
+    await p.click('#toastDo')
+    A.equal(await state(), before)
+  })
 })
