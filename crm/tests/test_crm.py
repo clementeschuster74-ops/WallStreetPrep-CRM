@@ -1450,6 +1450,20 @@ class Serving(Base):
         code, got = self.ask('/api/undo', {'ids': lines[1:]})
         self.assertEqual((code, [x['id'] for x in got['results']], left(got)), (200, lines[1:], []))
 
+    def test_stars_and_views_of_two_computers_stand_side_by_side(self):
+        view, mine = lambda name, **more: {'name': name, 'where': {}, **more}, lambda: self.ask('/api/data')[1]['mine']
+        change = lambda stars={}, **views: self.ask('/api/mine', {'change': {'stars': stars, 'views': views}})[0]
+        self.assertEqual(self.ask('/api/mine', {'stars': ['PRG-0001'], 'views': {'firm': [view('Near')]}})[0], 200)  # all of them, as before: a saved file looks the same
+        self.assertEqual(json.loads((self.private / 'mine.json').read_text()), {'me': {'stars': ['PRG-0001'], 'views': {'firm': [view('Near')]}}})
+        self.assertEqual([change({'FRM-001': True}, firm={'Far': view('Far')}), change({'FRM-002': True}, firm={'Near': view('Near', pin=False)}, club={'Fall': view('Fall')})], [200, 200])
+        self.assertEqual(mine(), {'stars': ['PRG-0001', 'FRM-001', 'FRM-002'], 'views': {'firm': [view('Near', pin=False), view('Far')], 'club': [view('Fall')]}})
+        self.assertEqual(change({'PRG-0001': False, 'FRM-009': False, 'FRM-001': True}, firm={'Near': None, 'Never': None}), 200)
+        self.assertEqual(mine(), {'stars': ['FRM-001', 'FRM-002'], 'views': {'firm': [view('Far')], 'club': [view('Fall')]}})
+        for bad in ({'stars': ['FRM-001'], 'views': {}}, {'stars': {'FRM-001': 1}, 'views': {}}, {'stars': {}, 'views': {'firm': [view('Far')]}}, {'stars': {}, 'views': {'firm': {'Far': view('Near')}}}, {'stars': {}}, [], 'x'):
+            self.assertEqual(self.ask('/api/mine', {'change': bad})[0], 400, bad)
+        self.assertEqual(change({}, club={'Long': view('x' * 200_001)}), 400)
+        self.assertEqual(mine()['stars'], ['FRM-001', 'FRM-002'])
+
     def test_a_choice_from_the_workbooks_keeps_its_signature(self):
         self.addCleanup(intake.SCHEMA['lists'].update, copy.deepcopy({'Track': intake.SCHEMA['lists']['Track']}))
         self.ask('/api/schema', {'list': 'Track', 'term': 'SECRET track', 'by': 'XLSX'})
@@ -1632,6 +1646,8 @@ class Serving(Base):
         new = next(r['id'] for r in page['records'] if r['values'].get('Firm') == 'Otter Vale')
         self.assertNotEqual(new, old)
         self.assertEqual((page['mine']['stars'], page['logos'][new], 'same' in page), ([new], page['logos'][old], False))
+        self.assertEqual(self.ask('/api/mine', {'change': {'stars': {new: False}, 'views': {}}})[0], 200)  # the page knows it by its new ID only
+        self.assertEqual(self.ask('/api/data')[1]['mine']['stars'], [])
 
 
 class Shared(Base):

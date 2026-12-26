@@ -3,7 +3,7 @@
 const { chromium } = require('playwright'),
   { describe, test, before, after } = require('node:test'),
   A = require('node:assert/strict'),
-  { execFileSync } = require('child_process'),
+  { execFileSync, spawn } = require('child_process'),
   path = require('path')
 let browser
 before(async () => {
@@ -332,5 +332,96 @@ describe('saving', { concurrency: 4 }, () => {
     await p.click('[data-do=undoadd]')
     await toast(p, 'Undone. Nothing was kept.')
     A.deepEqual([await left(), await p.evaluate(() => calls)], [0, 2])
+  })
+})
+
+/* ---- One person at two computers: two browsers on one real server, with invented records in a folder of its own ---- */
+const SERVER = `
+import json, sys, tempfile
+from pathlib import Path
+import server
+from store import Store
+with tempfile.TemporaryDirectory() as t:
+    data, own = Path(t, 'data'), Path(t, 'own')
+    data.mkdir()
+    records = [dict(id=f'FRM-{n:03d}', type='firm', values={'Firm': f'Alder {n}', 'Website domain': f'alder{n}.example'}) for n in range(1, 5)]
+    (data / 'crm.json').write_text(json.dumps(dict(version=1, records=records, activity=[], queue=[])))
+    (data / 'sources.json').write_text(json.dumps(dict(checkedAt='', sources={})))
+    (data / 'openings.json').write_text('[]')
+    H = server.Handler
+    H.store, H.files, H.logos = Store(data, own), own / 'files', own / 'logos'
+    s = server.Server(('127.0.0.1', 0), H)
+    print(s.server_address[1], flush=True)
+    s.serve_forever()
+`
+describe('two computers', () => {
+  let at, server
+  before(async () => {
+    server = spawn('python3', ['-B', '-c', SERVER], { cwd: path.join(__dirname, '../../engine'), stdio: ['ignore', 'pipe', 'inherit'] })
+    at = `http://127.0.0.1:${String(await new Promise((r) => server.stdout.once('data', r))).trim()}/`
+  })
+  after(() => server.kill('SIGINT'))
+  const loaded = (p) =>
+      p.waitForFunction(() => {
+        try {
+          return App.D.loaded
+        } catch {} // the files are not all here yet
+      }),
+    computer = async () => {
+      const p = await (await browser.newContext({ reducedMotion: 'reduce' })).newPage()
+      await p.goto(at + '#firms')
+      await loaded(p)
+      return p
+    },
+    again = async (p) => {
+      await p.reload()
+      await loaded(p)
+    },
+    /* Does something, and waits until the server has it. */
+    told = async (p, does, arg) => {
+      await Promise.all([p.waitForResponse('**/api/mine'), p.evaluate(does, arg)])
+      await p.waitForTimeout(50)
+    },
+    star = (id) => App.acts.star({ dataset: { id } }),
+    has = (p) => p.evaluate(async () => (await Data.load()).mine),
+    stars = async (p) => (await has(p)).stars
+
+  test('stars and views given on one stay when the other adds its own, and one taken out stays out', async () => {
+    const a = await computer(),
+      b = await computer()
+    await told(a, star, 'FRM-001')
+    await told(a, () => {
+      App.S.saved.firm = [{ name: 'Near', where: {} }]
+      App.keepMine()
+    })
+    await told(b, star, 'FRM-002') // this page was opened before the first star was given
+    await told(b, () => {
+      App.S.saved.firm = [{ name: 'Far', where: {} }]
+      App.keepMine()
+    })
+    A.deepEqual(await has(a), { stars: ['FRM-001', 'FRM-002'], views: { firm: [{ name: 'Near', where: {} }, { name: 'Far', where: {} }] } })
+    await again(a)
+    A.deepEqual(await a.evaluate(() => App.S.stars), ['FRM-001', 'FRM-002'])
+    await told(a, star, 'FRM-001')
+    await told(a, star, 'FRM-002')
+    await again(b)
+    await b.waitForTimeout(600)
+    A.deepEqual([await b.evaluate(() => App.S.stars), await stars(b)], [[], []]) // the last one taken out does not come back from the other
+    await a.context().close()
+    await b.context().close()
+  })
+  test('a star is not lost when the page is closed at once, or the server is away for a moment', async () => {
+    const p = await computer()
+    await p.evaluate(star, 'FRM-003')
+    await p.reload() // before it was sent
+    await Promise.all([p.waitForResponse('**/api/mine'), loaded(p)])
+    A.deepEqual([await p.evaluate(() => App.S.stars), await stars(p)], [['FRM-003'], ['FRM-003']])
+    await p.route('**/api/mine', (route) => route.abort())
+    await p.evaluate(star, 'FRM-004')
+    await toast(p, 'The CRM is not answering.')
+    await p.unroute('**/api/mine')
+    await told(p, star, 'FRM-002')
+    A.deepEqual((await stars(p)).sort(), ['FRM-002', 'FRM-003', 'FRM-004'])
+    await p.context().close()
   })
 })

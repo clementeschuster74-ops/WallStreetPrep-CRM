@@ -230,6 +230,6 @@ on a disk that stays, with a backup. To move a CRM from a Mac to the server, mov
 `GET /api/data` gives `{records, queue, drops, activity, sources, checkedAt, campusAt, openings, gaps}`; `gaps` is what is missing; `campusAt` is when
 the calendars were last read. POST, JSON in and out: `/api/add {items, approve}` or `{message}`,
 `/api/decide {id, answer: approved|rejected, url?}`, `/api/undo {id}` or `{ids: [...]}` (all of them or none), `/api/read {url}`, `/api/file` (raw bytes, name in `X-File-Name`),
-`/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`, `/api/mine {stars, views}` (one person's own, back as `mine`
-in the data). `GET /api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. Schema,
+`/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`, `/api/mine {change}` (one person's own stars and
+views, back as `mine` in the data). `GET /api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. Schema,
 Ask and People are described in `ui/README.md`. Errors are `{error}`, in plain words.

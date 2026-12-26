@@ -209,7 +209,9 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 - `/api/check {}` gives `{data}` as it is now.
 - `campusAt` in the data: when the universities' calendars were last read. The foot of the menu says it.
 - `logos: {"FRM-001": "/logos/..."}` in the data: a record's picture, by ID. A record without one shows that of its firm or university, then its first letters. Pictures are square, with their own background, and are drawn 20px wide in a list: trim the empty edge, and leave out one that can't be read at that size.
-- `/api/mine {stars, views}` keeps a person's shortlist and saved views. Without it they stay in the browser.
+- `/api/mine {change: {stars: {ID: true or false}, views: {kind: {name: view or null}}}}` keeps what a person changed in their shortlist and saved
+  views, and leaves the rest, which another of their computers may have added. They come back whole, as `mine: {stars, views}` in the data. Without
+  it they stay in the browser.
 - `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
 - `/api/people`: `GET` gives `{people: [{id, email, by, name, role, been}], me}`. `POST` takes `{email, role}`, `{id, role?}` or `{id, gone: true}`.
 - `/api/schema` takes one of `{type, field: {name, kind, ...}}`, `{list, term}`, `{list, terms: [...]}` or `{type, make: {...}}`, and gives `{schema}`.

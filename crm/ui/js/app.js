@@ -101,17 +101,63 @@ const App = (() => {
       .some((x) => !BY[x])
 
   /* ---- Loading and saving ---- */
-  let mineTimer
-  function keepMine() {
+  let mineTimer,
+    sending = Promise.resolve(),
+    agreed = null // the stars and views as the server had them when this page last heard or told
+  const mineNow = () => JSON.parse(JSON.stringify({ stars: S.stars, views: S.saved }))
+  /* What was changed between the two, or null. Only that is sent: the whole would take away what another computer added. */
+  function mineSince(was, now) {
+    const stars = {},
+      views = {},
+      put = (type, name, v) => ((views[type] ||= {})[name] = v)
+    for (const id of was.stars) if (!now.stars.includes(id)) stars[id] = false
+    for (const id of now.stars) if (!was.stars.includes(id)) stars[id] = true
+    for (const type of new Set([...Object.keys(was.views), ...Object.keys(now.views)])) {
+      const a = was.views[type] || [],
+        b = now.views[type] || []
+      for (const v of a) if (!b.some((x) => x.name === v.name)) put(type, v.name, null)
+      for (const v of b) if (JSON.stringify(v) !== JSON.stringify(a.find((x) => x.name === v.name))) put(type, v.name, v)
+    }
+    return Object.keys(stars).length || Object.keys(views).length ? { stars, views } : null
+  }
+  /* The same change made to what the server has. It does this too: keep_mine in engine/store.py. */
+  function withMine(mine, { stars, views }) {
+    const all = { ...mine.views }
+    for (const [type, change] of Object.entries(views)) {
+      const l = all[type] || []
+      all[type] = [
+        ...l.filter((v) => change[v.name] !== null).map((v) => change[v.name] || v),
+        ...Object.values(change).filter((v) => v && !l.some((x) => x.name === v.name)),
+      ]
+    }
+    return {
+      stars: [...mine.stars.filter((id) => stars[id] !== false), ...Object.keys(stars).filter((id) => stars[id] && !mine.stars.includes(id))],
+      views: all,
+    }
+  }
+  /* Both are kept in this browser as one, so that what was not sent yet when a tab was closed is sent the next time. */
+  const keepHere = () => {
     store.set('stars', S.stars)
     store.set('views', S.saved)
-    if (D.mine) {
-      clearTimeout(mineTimer)
-      mineTimer = setTimeout(async () => {
-        await Data.mine({ stars: S.stars, views: S.saved }).catch((e) => toast(e.message))
-        mineTimer = 0
-      }, 400)
+    if (D.mine) store.set('mine', { by: S.me, was: agreed, now: mineNow() })
+  }
+  async function sendMine() {
+    const now = mineNow(),
+      change = mineSince(agreed, now)
+    try {
+      if (change) await Data.mine({ change })
+      agreed = now
+      keepHere()
+    } catch (e) {
+      toast(e.message)
     }
+    mineTimer = 0
+  }
+  function keepMine() {
+    keepHere()
+    if (!D.mine) return
+    clearTimeout(mineTimer)
+    mineTimer = setTimeout(() => (sending = sending.then(sendMine)), 400) // one after the other
   }
   function take(data) {
     const before = D.loaded && new Set(D.activity.map((a) => a.id))
@@ -147,10 +193,15 @@ const App = (() => {
     /* Stars and saved views follow the person to any computer. What this browser had goes along the first time. */
     if (!before && data.mine) {
       D.mine = true
-      if (data.mine.stars.length || Object.keys(data.mine.views).length) {
-        S.stars = data.mine.stars
-        S.saved = data.mine.views
-      } else if (S.stars.length || Object.keys(S.saved).length) keepMine()
+      const none = { stars: [], views: {} },
+        last = store.get('mine', null),
+        first = !last && !data.mine.stars.length && !Object.keys(data.mine.views).length,
+        change = first ? mineSince(none, mineNow()) : last?.by === S.me ? mineSince(last.was, last.now) : null,
+        mine = change ? withMine(data.mine, change) : data.mine
+      agreed = data.mine
+      S.stars = mine.stars
+      S.saved = JSON.parse(JSON.stringify(mine.views)) // a view is changed where it stands, and `agreed` must not change with it
+      change ? keepMine() : keepHere()
     }
     D.byId = new Map(D.records.map((r) => [r.id, r]))
     pictures()
