@@ -1170,6 +1170,7 @@ const App = (() => {
     may,
     toast,
     render,
+    dialog,
     show,
     hide,
     start,
