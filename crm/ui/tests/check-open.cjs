@@ -28,15 +28,16 @@ before(async () => {
 })
 after(() => browser.close())
 
-/* `refuses` is asked for every file, with how often it was asked for before. */
-async function open(refuses, hash = '') {
+/* `refuses` is asked for every file, with how often it was asked for before. A promise holds the answer back. */
+async function open(refuses, hash = '', data = DATA, first) {
   const p = await (await browser.newContext()).newPage(),
     asked = {}
-  await p.route('**/*', (route) => {
+  if (first) await p.addInitScript(first)
+  await p.route('**/*', async (route) => {
     const at = new URL(route.request().url()).pathname,
       n = (asked[at] = (asked[at] || 0) + 1)
-    if (refuses(at, n)) return route.abort('connectionreset')
-    if (at === '/api/data') return route.fulfill({ json: DATA })
+    if (await refuses(at, n)) return route.abort('connectionreset')
+    if (at === '/api/data') return route.fulfill({ json: data })
     if (at.startsWith('/api/')) return route.fulfill({ json: {} })
     const file = path.join(
       UI,
@@ -144,6 +145,77 @@ describe('open', { concurrency: true }, () => {
       A.ok(await p.evaluate(() => !!document.querySelector('#main .mono')))
       await p.context().close()
     }
+  })
+
+  /* Six firms and six universities, each with a logo. */
+  const names = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir'],
+    many = {
+      ...DATA,
+      records: names.flatMap((x, i) => [
+        { id: `FRM-00${i + 1}`, type: 'firm', values: { Firm: `${x} Partners` } },
+        { id: `SCH-00${i + 1}`, type: 'school', values: { School: `${x} College`, Country: 'United States' } },
+      ]),
+    }
+  many.logos = Object.fromEntries(many.records.map((r) => [r.id, `/logos/${r.id}.png`]))
+
+  test('one place that shows six firms in turn has the logo of each, though the first answers are lost', async () => {
+    for (const lost of [1, 2]) {
+      const { p } = await open((at, n) => at.startsWith('/logos/') && n <= lost, '', many)
+      await home(p)
+      for (const r of many.records.filter((r) => r.type === 'firm')) {
+        await p.evaluate((id) => void (location.hash = id), r.id)
+        await p
+          .waitForFunction((src) => document.querySelector('#main .top img.mono')?.matches(`[src="${src}"]`) && document.querySelector('#main .top img.mono').naturalWidth, many.logos[r.id], { timeout: 4000 })
+          .catch(() => A.fail(`${lost} lost: ${r.values.Firm} has no logo`))
+      }
+      await p.context().close()
+    }
+  })
+
+  test('the page never waits for a logo, nothing moves when they come, and the next screen has its own from the start', async () => {
+    let go
+    const held = new Promise((r) => (go = r)),
+      { p, asked } = await open((at) => at.startsWith('/logos/') && held.then(() => false), '#firms', many, () => {
+        window.idle = []
+        window.requestIdleCallback = (f) => idle.push(f)
+        const look = () => {
+          try {
+            window.waits ||= App.D.loaded && !!document.querySelector('#main[aria-busy]')
+          } catch {} // the files are not all here yet
+          requestAnimationFrame(look)
+        }
+        look()
+      })
+    await p.waitForSelector('#main:not([aria-busy]) .grid td.title')
+    const logos = () => Object.keys(asked).filter((x) => x.startsWith('/logos/')).sort(),
+      of = (type) => many.records.filter((r) => r.type === type).map((r) => many.logos[r.id]),
+      spots = () =>
+        p.evaluate(() =>
+          [...document.querySelectorAll('#main *')].map((e) => {
+            const b = e.getBoundingClientRect()
+            return [e.nodeName, b.left, b.top, b.width, b.height].join()
+          }),
+        ),
+      blank = () => p.evaluate(() => [...document.querySelectorAll('#main img.mono')].filter((i) => !i.naturalWidth).length)
+    A.equal(await blank(), 6)
+    A.equal(await p.evaluate(() => waits), false, 'the records are drawn as soon as they are here')
+    A.deepEqual(logos(), of('firm'), 'only those on the screen are asked for')
+    const was = await spots()
+    go()
+    await p.waitForFunction(() => [...document.querySelectorAll('#main img.mono')].every((i) => i.naturalWidth))
+    A.deepEqual(await spots(), was)
+    const all = Promise.all(of('school').map((x) => p.waitForEvent('requestfinished', (r) => r.url().endsWith(x))))
+    await p.evaluate(() => idle.forEach((f) => f()))
+    await all
+    const next = await p.evaluate(
+      () =>
+        new Promise((done) => {
+          addEventListener('hashchange', () => done([...document.querySelectorAll('#main img.mono')].map((i) => i.complete && i.naturalWidth > 0)), { once: true })
+          location.hash = 'universities'
+        }),
+    )
+    A.deepEqual(next, Array(6).fill(true))
+    await p.context().close()
   })
 
   test('a tab takes a newer page on the way to another screen, and never loses what was typed', async () => {
