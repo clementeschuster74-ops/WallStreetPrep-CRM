@@ -615,6 +615,9 @@ class Rules(unittest.TestCase):
         }.items():
             self.assertEqual(boards.where(given, ''), ('US', want), given)
             self.assertEqual(boards.tidy(want), want)
+        self.assertEqual(boards.named('Summer Analyst, AUSTİN and Boſton'), 'Austin, TX; Boston, MA')
+        for given in ('New York, London', 'New York, NY / London', 'London or New York', 'Boston, London, Chicago, IL'):  # what is saved is tidied again on every read
+            self.assertEqual(boards.tidy(boards.tidy(given)), boards.tidy(given), given)
         self.assertEqual(boards.where('London, Greater London, England, United Kingdom', ''), ('UK', 'London, UK'))
         self.assertEqual(boards.where('New York, London, or Hong Kong', ''), ('UK', 'New York, NY; London, UK'))
         self.assertEqual(boards.where('DE - Frankfurt', '')[0], 'abroad')
@@ -880,7 +883,7 @@ class People(Base):
         change = lambda type_, record, field, value: dict(id=f'p{field[:3]}{record}', kind='change', type=type_, record=record, label='x', field=field, old='', value=value, source='', by='XLSX', at=self.at)
         with own_schema():
             for c in ({'list': 'Club list tier', 'terms': ['Tier 7', 'Tier 8']}, {'type': 'club', 'field': {'name': 'Club list tier', 'kind': 'list', 'list': 'Club list tier'}},
-                      {'type': 'school', 'field': {'name': 'Wall Street Prep relationship', 'kind': 'text'}}, {'type': 'school', 'field': {'name': 'Career office', 'kind': 'text'}},
+                      {'type': 'school', 'field': {'name': 'Wall Street Prep relationship', 'kind': 'text'}}, {'type': 'school', 'field': {'name': 'Career office', 'kind': 'text', 'ask': 'Secret, for WSP'}},
                       {'list': 'Evidence type', 'terms': ['Employment report', 'Wall Street Prep data']}, {'list': 'Evidence type', 'term': 'WSP survey'},
                       {'type': 'hiring', 'field': {'name': 'Evidence', 'kind': 'list', 'list': 'Evidence type'}}):
                 self.store.alter(dict(c, by='XLSX'))
@@ -890,6 +893,8 @@ class People(Base):
                     add('hiring', {'What it shows': 'Members placed', 'School': 'Lake University', 'Firm': 'Pell River', 'Evidence': 'Employment report', 'Who may see': 'Wall Street Prep only'}),
                     add('material', {'Title': 'Lake plan', 'What it covers': 'Secret, by Wall Street Prep.'}), add('material', {'Title': 'Lake network', 'Link': 'https://network.example', 'What it covers': 'Secret, from the Wall Street Prep club list.'}),
                     add('material', {'Title': 'WSP secret plan', 'Link': 'https://plan.example'}),
+                    *(add('material', {'Title': f'Lake note {n}', 'Link': f'https://note{n}.example', 'What it covers': f'Secret, by {said}.'}) for n, said in enumerate(('WallStreetPrep', 'wallstreetprep.com', 'Wall-Street-Prep', 'Wall St. Prep', 'WSP_2027', 'W.S.P', 'WSPs'))),
+                    add('firm', {'Firm': 'WallStreetPrep secret', 'Website domain': 'secret.example'}),
                     add('question', {'Question': 'Why lakes?'}, quote='Secret, says WSP.')]
             self.assertEqual({x['result'] for x in said}, {'saved'}, said)
             firm = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
@@ -901,9 +906,13 @@ class People(Base):
         self.assertEqual(wrote['school'], {'School': 'Lake University', 'Country': 'United States', 'Website domain': 'lake.example', 'Career office': 'Lake Careers'})
         self.assertEqual(wrote['club'], {'Club': 'Lake Capital', 'School': 'Lake University'})
         self.assertEqual((wrote['hiring']['Evidence'], wrote['hiring']['Who may see']), ('Employment report', 'Wall Street Prep only'))  # who may see it is a rule for readers, not a secret
-        self.assertEqual((wrote['material'], wrote['question']), ({'Title': 'Lake network', 'Link': 'https://network.example'}, {'Question': 'Why lakes?'}))
+        self.assertEqual([r['values'] for r in json.loads(text)['records'] if r['type'] == 'material'], [{'Title': 'Lake network', 'Link': 'https://network.example'}, *({'Title': f'Lake note {n}', 'Link': f'https://note{n}.example'} for n in range(7))])
+        self.assertEqual(wrote['question'], {'Question': 'Why lakes?'})
         self.assertIn({'list': 'Evidence type', 'terms': ['Employment report']}, json.loads(text)['fields'])
-        self.assertEqual(told['left_out']['wall_street_prep'], 8)
+        self.assertIn({'type': 'school', 'field': {'name': 'Career office', 'kind': 'text'}}, json.loads(text)['fields'])  # without its question, so that a copy has a place for the values
+        for fine in ('Cornwall St. Prep School', 'Stonewall Street Prep', 'Wall Street, preparing students'):
+            self.assertIsNone(workbooks.OURS.search(fine), fine)
+        self.assertEqual(told['left_out']['wall_street_prep'], 16)
 
     def test_what_people_said_stays_with_them(self):
         """Out: nothing that only people added, under the workbook's names. In: a workbook row never replaces what a person typed."""
