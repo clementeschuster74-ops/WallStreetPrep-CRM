@@ -208,6 +208,11 @@ def listed_by(p, board):
         p['missing'] = left
 
 
+def one_region(r, region):
+    """A US and a UK program of one name are two: each has its own offices and deadline."""
+    return not region or r['values'].get('Region', region) == region
+
+
 class Book:
     """The public records, and the only place the updater changes them."""
 
@@ -225,17 +230,26 @@ class Book:
 
     def place(self, firm, row, src):
         """(program, posting) this row belongs to. Either may be None."""
-        own = [r for r in self.programs if r['values']['Firm'] == firm]
+        own, moved = [r for r in self.programs if r['values']['Firm'] == firm], None
         for r in own:
             for p in r['postings']:
                 if p['link'] == row['link']:
                     if r['values']['Cycle'] == row['cycle']:
+                        if row.get('page') and not one_region(r, row['region']) and len(r['postings']) > 1 and not row.get('near') and not (row['due'] and row['due'] < self.today) and (row.get('past') or [''])[0] not in p.get('dues', {}).values():
+                            moved, was = p, r  # saved before its page said that it is in the other country
+                            break
+                        if moved:
+                            was['postings'].remove(moved)
                         return r, p
                     p.update(closed=p.get('closed') or self.today, src=[])  # the firm put next year's program behind the same link
-        r = next((r for r in own if r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(row['title'])), None)
+        r = next((r for r in own if r['values']['Cycle'] == row['cycle'] and one_region(r, row['region']) and fold(r['values']['Program name']) == fold(row['title'])), None)
         # The same posting on the firm's other board has another link, and may word its place differently.
         twin = r and next((p for p in r['postings'] if src not in p['src'] and not p.get('closed') and boards.feeds.same_place(p['place'], row['place'])), None)
-        return r, twin or None
+        if moved:
+            was['postings'].remove(moved)
+            if r and not twin:
+                r['postings'].append(moved)
+        return r, twin or moved
 
     def take(self, src, rows, first, empty):
         """One board, read in full. `first`: nobody knows when these appeared, so none is called a drop."""
@@ -263,7 +277,8 @@ class Book:
                 r = dict(id=next_id('program', self.public['records']), type='program', postings=[], values={'Firm': firm, 'Program name': row['title'], 'Cycle': row['cycle'], 'Region': row['region'], 'Program type': row['kind']})
                 self.public['records'].append(r)
                 self.programs.append(r)
-                r['new'] = '' if first else 'opened'
+                r['new'] = '' if first or p else 'opened'
+                r['postings'] += [p] if p else []
             if not p:
                 p = dict(link=row['link'], place='', opened='', due='', src=[])
                 r['postings'].append(p)
@@ -539,7 +554,9 @@ def join(there, data=DATA, at=None):
             open_ = lambda r: {p['link'] for p in r['postings'] if not p.get('closed')}
             links, up = {p['link'] for p in x['postings']}, open_(x)
             same = [r for r in own if r['values']['Cycle'] == v['Cycle']]
-            r = next((r for r in same if any(p['link'] in links for p in r['postings'])), None) or next((r for r in same if fold(r['values']['Program name']) == fold(v['Program name'])), None) \
+            linked, near = [r for r in same if any(p['link'] in links for p in r['postings'])], [r for r in same if one_region(r, v.get('Region'))]
+            r = next((r for r in linked if r in near), None) or next((r for r in near if fold(r['values']['Program name']) == fold(v['Program name'])), None) \
+                or next((r for r in linked if len(r['postings']) < 2 or not any(p['link'] in {q['link'] for q in r['postings']} and boards.where(p['place'], '')[0] == v.get('Region') for p in x['postings'])), None) \
                 or next((r for r in own if open_(r) and open_(r) <= up), None)  # one of the two has since read which season it is
             moved = bool(r) and r['values']['Cycle'] != v['Cycle']
             here = {p['link']: p for p in r['postings']} if r else {}
@@ -555,7 +572,18 @@ def join(there, data=DATA, at=None):
                     q.update(words=p.get('words', '') if q['due'] == p['due'] else '', ends=q['due'] == p['due'] and p.get('ends', False))
                 if json.dumps(q) != was:
                     changed.add(r['id'])
-            take = [p for p in x['postings'] if (moved or p != here.get(p['link'])) and fresher(v['Firm'], p, *filter(None, [here.get(p['link'])]))]
+            apart = set()  # postings that a program of the other country has here: an older copy mixed the two. Each stays there and is brought up to date
+            for o in own:
+                if o is r or o['values']['Cycle'] != v['Cycle'] or one_region(o, v.get('Region')):
+                    continue
+                for n, q in enumerate(o['postings']):
+                    p = next((p for p in x['postings'] if p['link'] == q['link'] and boards.where(p['place'], '')[0] != v.get('Region')), None)
+                    if p:
+                        apart.add(p['link'])
+                        if p != q and fresher(v['Firm'], p, q):
+                            o['postings'][n] = p
+                            changed.add(o['id'])
+            take = [p for p in x['postings'] if p['link'] not in apart and (moved or p != here.get(p['link'])) and fresher(v['Firm'], p, *filter(None, [here.get(p['link'])]))]
             if not take:
                 continue
             if not r:
@@ -569,7 +597,9 @@ def join(there, data=DATA, at=None):
                     r['values'][field] = v[field]
             taken = {p['link'] for p in take}
             r['postings'] = [p for p in r['postings'] if p['link'] not in taken] + take
-            for o in own if r['id'] in new.values() else ():  # one posting of a program turned out to be another program
+            for o in own:  # one posting of a program turned out to be another program
+                if o is r or o['values']['Cycle'] != v['Cycle'] and r['id'] not in new.values():
+                    continue
                 if left := [p for p in o['postings'] if p.get('closed') or p['link'] not in taken]:
                     o['postings'] = left
             changed.add(r['id'])
