@@ -72,7 +72,7 @@ class Web(unittest.TestCase):
         self.pages[f'https://{LAKE}/events/feed/' + (f'?paged={page}' if page > 1 else '')] = f'<rss>{"".join(items)}</rss>'
 
     def whole(self, *events, page=1, of=1):
-        self.pages[f'https://{HILL}/api/2/events?days={campus.FAR}&pp=50&page={page}'] = json.dumps(dict(events=events, page=dict(current=page, total=of)))
+        self.pages[f'https://{HILL}/api/2/events?days={campus.FAR}&pp=100&page={page}'] = json.dumps(dict(events=events, page=dict(current=page, total=of)))
 
     def search(self, found=(), **by):
         for q in campus.ASK:
@@ -382,7 +382,7 @@ class Daily(Web):
 
     def test_what_came_before_it_broke_is_kept_and_a_slow_one_is_asked_again(self):
         self.whole(local(1, 'Business Career Fair', day(30) + 'T10:00:00-05:00'), of=2)
-        self.pages[f'https://{HILL}/api/2/events?days={campus.FAR}&pp=50&page=2'] = 'not json'
+        self.pages[f'https://{HILL}/api/2/events?days={campus.FAR}&pp=100&page=2'] = 'not json'
         page = self.pages[f'https://{LAKE}/events/feed/'].replace('</rss>', item(1, 'Evercrest Info Session', day(20)) + '</rss>')
         self.pages[f'https://{LAKE}/events/feed/'] = [TimeoutError('slow'), page]
         got = self.run_()

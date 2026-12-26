@@ -96,9 +96,9 @@ ODD = KeyError, TypeError, ValueError, AttributeError, IndexError  # one event w
 
 
 def localist(src, client, first):
-    """The whole list, page by page: robots.txt keeps programs out of its search."""
+    """The whole list, page by page: robots.txt keeps programs out of its search. 100 to a page is the most Localist gives, and with 50 a big school can run out of time."""
     for n in range(1, MOST + 1):
-        found = client.json(f'https://{src["host"]}/api/2/events?days={FAR}&pp=50&page={n}')
+        found = client.json(f'https://{src["host"]}/api/2/events?days={FAR}&pp=100&page={n}')
         for x in found.get('events', []):
             with contextlib.suppress(*ODD):
                 e = x['event']
