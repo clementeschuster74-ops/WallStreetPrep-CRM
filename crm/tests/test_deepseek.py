@@ -137,6 +137,9 @@ class Asked(unittest.TestCase):
         self.assertEqual(len(got['records']), 4)
         got = self.ask('Best firm by open ones?', turn(call('answer', **dict(SAID, sql='SELECT "Firm", count(*) AS "Open programs" FROM programs GROUP BY "Firm" ORDER BY 2 DESC'))))
         self.assertEqual(got['found'], '| Firm | Open programs |\n| --- | --- |\n| Hidden Harbor | 3 |\n| Pell River | 1 |\n\nCounted over every saved record.')
+        self.assertEqual((got.get('text', ''), 'Its own words are left out' in got['unseen']), ('', True))  # they were about the one program it saw
+        got = self.ask('Best firm by its events?', turn(call('answer', **dict(SAID, sql='SELECT count(*) AS n FROM calendar'))))
+        self.assertEqual((got['text'], 'unseen' in got), (SAID['text'], False))  # nothing is hidden there, so they stand
         self.assertIn('**4**', self.ask('Best count?', turn(call('answer', **dict(SAID, sql='SELECT count(*) FROM programs'))))['found'])
         self.assertIn('No saved record fits', self.ask('Best in Reno?', turn(call('answer', **dict(SAID, sql='SELECT id FROM programs WHERE "Location" LIKE \'%Reno%\''))))['found'])
         got = self.ask('Best ones?', *[turn(call('answer', **dict(SAID, records=[self.program, self.pell])))] * 3)

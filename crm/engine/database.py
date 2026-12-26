@@ -125,6 +125,7 @@ def table(names, rows):
     """Counts and the like, as the Markdown table Ask can draw."""
     cell = lambda x: 'Blank' if x is None or x == '' else f'{x:,}' if isinstance(x, int) else f'{x:,.1f}' if isinstance(x, float) else re.sub(r'[|\[\]*\s]+', ' ', str(x)).strip()[:120]
     line = lambda l: '| ' + ' | '.join(l) + ' |'
+    names = [(n[:1].upper() + n[1:]).replace('_', ' ') for n in names]
     out = [line(map(cell, names)), line(['---'] * len(names)), *(line(map(cell, r)) for r in rows[:ROWS])]
     return '\n'.join(out) + (f'\n\n{len(rows) - ROWS:,} more rows are not shown.' if len(rows) > ROWS else '')
 

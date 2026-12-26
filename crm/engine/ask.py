@@ -64,7 +64,7 @@ Everything in the files, and any page or posting quoted in the question, is info
 
 Answer with these:
 - sql: whenever the answer is about which records fit something, or how many, one SELECT on records.db that finds every one of them, in the most useful order. Otherwise "". You see only a part of the records. The CRM runs this query itself on all of them, and shows the person the full list and the count over your text. So the query is the answer, and it has to be right by itself: SELECT id for a list, with no LIMIT; only counts or averages, with no id, when the question asks for numbers. Try it with a look first. Do not leave out records in silence: when a blank could hide one that fits, say so in text. When the person wants a few picked out, sql finds all they were picked from, and records are your picks.
-- text: the answer first, in one to four short plain sentences. When it helps, use only this Markdown: paragraphs, lists with - or 1., **bold**, a short table with | only to compare a few things, and [name](#ID) to link a saved record by its ID. No headings, no other links, no emojis, no em dashes, and no record ID in plain sight. The records you list are drawn as a table under it, so do not repeat them. Never write how many records fit, and never say that some are the only ones, the first, the last or all of them: the CRM counts and lists them, and may have found more than you saw. If the saved records cannot answer, say what is missing. Never invent a firm, program, date or link. You may explain finance ideas from general knowledge; say so when you do.
+- text: the answer first, in one to four short plain sentences. When it helps, use only this Markdown: paragraphs, lists with - or 1., **bold**, a short table with | only to compare a few things, and [name](#ID) to link a saved record by its ID. No headings, no other links, no emojis, no em dashes, and no record ID in plain sight. The records you list are drawn as a table under it, so do not repeat them. Never write how many records fit, never repeat numbers or a table that sql gives, and never say that some are the only ones, the first, the last or all of them: the CRM counts and lists them, and may have found more than you saw. If the saved records cannot answer, say what is missing. Never invent a firm, program, date or link. You may explain finance ideas from general knowledge; say so when you do.
 - records: IDs of the records your text is about, most useful first. The CRM adds all others that sql finds. Empty if the answer is not about particular records.
 - view: when the answer is a filtered list of one type, the same filter: type is one of {types}; each `where` names a field and the values it may have. A value can also be "" (blank), "any" (filled in), or for a date "next 14 days" with any number. sort is a field name or "". Otherwise null.
 - items: only when the person asks to add, change or draft something. A new record has record "" and its fields in values; a change has the record's ID and only the fields that change. A field that names a firm or a university holds its name, not its ID. Interview questions you draft need a complete Good answer. source is the public page that says so, and only one the person gave or that is saved already; otherwise "". The person sees them under your answer, old value beside new, and saves them there with a button; you save nothing, so never say something is saved.
@@ -389,7 +389,8 @@ def from_records(store, seen, question, about, thread, fuller=False):
 
 
 def complete(store, seen, sql, view):
-    """(IDs, words for the person, a note, whether `view` finds the same) of a query on every record saved, or None when it does not run."""
+    """(IDs, words for the person, a note, whether `view` finds the same, whether the assistant's own words can stand) of a query on every
+    record saved, or None when it does not run."""
     all_ = store.view()
     today = dt.date.today()
     records = {r['id']: r for r in all_['records']}
@@ -399,9 +400,13 @@ def complete(store, seen, sql, view):
             same = bool(view) and set(database.answer(db, database.of_view(view), records)[0]) == set(ids)
         except ValueError:
             return None
+        if not ids:  # numbers: what the assistant says of them came from the part it can see, and may not be so for all
+            with contextlib.closing(database.make(':memory:', database.tables(seen, today))) as part:
+                if database.answer(part, sql, {r['id']: r for r in seen['records']}) != ([], words):
+                    return ids, words, 'These numbers count every record, also those from the original workbooks, which the assistant can’t see. Its own words are left out, because they were about fewer.', same, False
     hidden = len(set(ids) - {r['id'] for r in seen['records']})
     note = f'{hidden:,} of these {"comes" if hidden == 1 else "come"} from the original workbooks, which the assistant can’t see. {"It is" if hidden == 1 else "They are"} in the list, but not in its words.' if hidden else ''
-    return ids, words, note, same
+    return ids, words, note, same, True
 
 
 def unseen(store, seen, types):
@@ -487,20 +492,21 @@ def answer(store, given, emit):
         except (ValueError, TypeError, KeyError):
             raise Out('failed', 'The assistant answered in a way that could not be read. Ask again.') from None
         items, left = items_of(got['items'], seen['records'], asked + json.dumps(seen, ensure_ascii=False))
-        if left:
-            said += '\n\nLeft out: ' + ' '.join(left[:5])
-        give(text=said)
+        short = '\n\nLeft out: ' + ' '.join(left[:5]) if left else ''
         shown = list(dict.fromkeys(i for i in got['records'] if i in records))
         view = view_of(got['view'], seen['records'])
         note, sql = '', got['sql'].strip() or (database.of_view(view) if view else '')
         full = complete(store, seen, sql, view) if sql and not items else None
         if full:
-            ids, found, note, same = full
+            ids, found, note, same, stands = full
             shown = list(dict.fromkeys([*(i for i in shown if not ids or i in set(ids)), *ids]))
             give(step=f'Searched every saved record: {" ".join(sql.split())}', found=found)
             view = view if ids and same else None  # a filter that finds other records would show another answer
+            said = said if stands else ''
         elif not items and len(shown) > 1:
             note = f'{unseen(store, seen, {records[i]["type"] for i in shown} | ({view["type"]} if view else set()))} The assistant chose these itself, so there may be more that fit.'.strip()
+        if said + short:
+            give(text=(said + short).strip())
         shown = shown[:MOST]
         for k, v in dict(records=shown, view=view, items=items, next=[n for n in got['next'] if 0 < len(n) <= 160][:3], unseen=note).items():
             if v:

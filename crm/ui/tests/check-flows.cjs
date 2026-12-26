@@ -564,7 +564,7 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('.viewbar [data-name="All"]') // the season of one kind is not carried to another
     A.deepEqual([await on(), await n()], ['All', all - 3])
     /* Full-time jobs are never among the internships: they have a tab, a heading and seasons of their own. */
-    const jobs = () => p.evaluate(() => App.order.map((id) => R.programKind(App.rec(id).values) === 'Full-time'))
+    const jobs = () => p.evaluate(() => App.order.map((id) => /^Full-time/.test(App.rec(id).values.Cycle)))
     A.ok(!(await jobs()).includes(true))
     await p.click('.viewbar [data-name="Full-time"]')
     A.deepEqual([await on(), await n(), await jobs()], ['Full-time', 1, [true]])
@@ -960,13 +960,13 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(new Set(names).size, names.length)
     const due = await p.textContent('[data-key=hc-due] .count')
     await p.click('[data-key=hc-due] footer a')
-    await p.waitForSelector('.head h1:has-text("Internships")')
+    await p.waitForSelector('.head h1:has-text("All programs")')
     A.equal(await p.textContent('.howmany'), due)
     await p.goBack()
     const many = p.locator('[data-key=hc-due] .item[data-firm]').first(),
-      n = parseInt(await many.locator('.grow small').textContent())
+      n = (await many.locator('.grow small').textContent()).match(/\d+/g).reduce((a, x) => a + +x, 0) // so many internships, and so many full-time jobs
     await many.click()
-    await p.waitForSelector('.head h1:has-text("Internships")')
+    await p.waitForSelector('.head h1:has-text("All programs")')
     A.equal(await p.textContent('.howmany'), String(n))
   })
   flow('events and clubs can be narrowed to a type of school', 'clubs', async (p) => {

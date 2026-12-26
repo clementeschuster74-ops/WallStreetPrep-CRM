@@ -129,7 +129,7 @@ describe('still', { concurrency: CPUS }, () => {
       await step(
         `the tab ${n}`,
         () => p.click(`.viewbar .tabs button[data-name="${n}"]`),
-        (k) => n !== 'Discovery programs' || !k.startsWith('season'), // they have seasons of their own, in the same place
+        (k) => !['Discovery programs', 'Full-time', 'Starred'].includes(n) || !/^(title|count|season)/.test(k), // these have a heading and seasons of their own
       )
     await act('view', { name: 'All' })
     for (const v of await p.locator('.head .seg button').evaluateAll((l) => l.map((e) => e.dataset.v)))
@@ -283,8 +283,8 @@ describe('still', { concurrency: CPUS }, () => {
       for (const [what, run] of steps) {
         await run()
         await p.waitForTimeout(30)
-        /* Discovery programs have seasons of their own, in the same place. */
-        const from = /the tab Discovery/.test(what) ? Object.fromEntries(Object.entries(was).filter(([k]) => !k.startsWith('season'))) : was
+        /* Discovery programs and full-time jobs have a heading and seasons of their own, and so has what is starred of every kind. */
+        const from = where === 'program' && /the tab (Discovery|Full-time|Starred)/.test(what) ? Object.fromEntries(Object.entries(was).filter(([k]) => !/^(title|count|season)/.test(k))) : was
         /* Headhunters, their events, their clients and the timing are tabs of one page. Each has its own columns and filters. */
         const own = await p.evaluate((t) => App.T[t]?.many, where),
           kin = !!own && (await p.evaluate(() => location.hash.slice(1))) !== own && /^the tab [a-z-]+$/.test(what)

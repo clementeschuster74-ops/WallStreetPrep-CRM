@@ -217,7 +217,7 @@
       "sort": "Deadline",
       "group": "Status",
       "views": [
-        {"name": "Discovery programs", "where": {"Kind": ["Discovery program"]}},
+        {"name": "Discovery programs", "short": "Discovery", "where": {"Kind": ["Discovery program"]}},
         {"name": "Full-time", "where": {"Kind": ["Full-time"]}},
         {"name": "Open now", "where": {"Kind": ["Internship"], "Status": ["Opened"]}},
         {"name": "Closing soon", "where": {"Kind": ["Internship"], "Status": ["Opened"], "Deadline": ["next 14 days"]}},

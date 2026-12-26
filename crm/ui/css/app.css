@@ -2264,7 +2264,6 @@ a.refchip:hover {
 }
 .jobtag {
   flex: none;
-  margin-inline-start: 6px;
   white-space: nowrap;
 }
 :is(.grid tfoot, .grid .ends) td {
