@@ -211,7 +211,10 @@ const Data = (() => {
     first = near, // those of the rows on the screen
     at = null,
     busy = 0,
-    idle = false // nothing on the screen waits for the network, so what is not on it may come
+    idle = false, // nothing on the screen waits for the network, so what is not on it may come
+    used = -500, // when somebody last scrolled, pressed or typed
+    pause = 0
+  for (const k of ['scroll', 'pointerdown', 'keydown']) addEventListener(k, () => (used = performance.now()), { capture: true, passive: true })
   const know = ([path, ids]) => {
     const p = { path, ids, state: '', tries: 0 }
     packs.push(p)
@@ -244,8 +247,11 @@ const Data = (() => {
     const waits = [...first].some((p) => p.state === 'coming')
     while (line.length && (first.has(line[0]) ? busy < 4 : whole && !waits && busy < (idle ? 4 : 2))) bring(line.shift())
     if (!busy && idle && !navigator.connection?.saveData) {
-      const p = packs.find((p, i) => i && !p.state && !p.tries)
-      if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p)))
+      const p = packs.find((p, i) => i && !p.state && !p.tries),
+        rest = used + 500 - performance.now()
+      clearTimeout(pause)
+      if (p && rest > 0) pause = setTimeout(more, rest) // a page that is scrolled stutters while a file is taken apart
+      else if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p)))
     }
   }
   const bytes = (b64) => (Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))

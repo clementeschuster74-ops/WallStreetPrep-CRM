@@ -509,6 +509,25 @@ test('the logos on the screen come first, and the others after everything else',
   await c.close()
 })
 
+test('logos nobody looks at wait while somebody scrolls', async () => {
+  const told = gate(),
+    { p, errors, c } = await open({ answer: (at) => (/history-/.test(at) ? told.held : null) }), // the last thing before those logos
+    n = () => p.evaluate(() => Object.keys(App.D.logos).length)
+  await until(p, () => App.D.records.length && document.querySelector('#main img.mono'))
+  await p.evaluate(() => (window.moving = setInterval(() => document.dispatchEvent(new Event('scroll')), 50)))
+  told.open()
+  await whole(p)
+  await p.waitForTimeout(700)
+  const some = await n()
+  A.ok(some < 50, some)
+  await p.waitForTimeout(700)
+  A.equal(await n(), some)
+  await p.evaluate(() => clearInterval(window.moving))
+  await until(p, () => Object.keys(App.D.logos).length === 50)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('of the files of logos, only those whose own logos changed are new when the copy is made again', () => {
   const sha = (x) => createHash('sha256').update(x).digest('base64'),
     named = (i) => `L-${String(i).padStart(3, '0')}`,
