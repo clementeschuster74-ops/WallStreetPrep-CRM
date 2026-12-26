@@ -685,6 +685,32 @@ test('while something did not load, Search and a tap that waits say so, and the 
   }
 })
 
+test('the network that comes back during the last try is not missed', async () => {
+  let down = true,
+    pressed = false,
+    tries = 0
+  const last = gate(),
+    { p, errors, c } = await open({
+      answer: async (at) => {
+        if (!down || !/list-/.test(at)) return
+        if (pressed && ++tries === 3) await last.held
+        return 'refuse'
+      },
+    })
+  await p.waitForSelector('#toastDo')
+  await p.click('#toastNo')
+  await until(p, () => !document.querySelector('#toast').textContent)
+  pressed = true
+  await p.click('[data-key="hc-due"] footer a')
+  while (tries < 3) await p.waitForTimeout(20)
+  down = false
+  await p.evaluate(() => dispatchEvent(new Event('online')))
+  last.open() // refused all the same: it was asked for before
+  await whole(p)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('of what waits for the two script files and for the records, only the newest press goes on', async () => {
   const lists = gate(),
     rest = gate(),

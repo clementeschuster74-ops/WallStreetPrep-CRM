@@ -46,17 +46,20 @@
   for (const [k, what] of Object.entries({ savedview: 'list', add: 'more' })) acts[k] = (...a) => App.waits(what, () => acts[k](...a))
   for (const [k, what] of Object.entries({ openList: 'list', openView: 'list', askNow: 'more' })) App[k] = (...a) => App.waits(what, () => App[k](...a))
   addEventListener('online', () => D.trouble && acts.reload === reload && reload())
+  let back = 0 // how often the network came back: a try that began before that is not the last one
+  addEventListener('online', () => back++)
   /* One that is not here after 45 seconds may still come, and meanwhile the file is fetched beside it: a second tag would only wait for
      the first one's answer. Whichever is here first starts the page. */
   const add = (what, left = 2) =>
     new Promise((done, failed) => {
+      const was = back
       let over = false
       const e = document.createElement('script'),
         no = async () => {
           if (over) return
           over = true
           clearTimeout(quiet)
-          if (left) return setTimeout(() => add(what, left - 1).then(done, failed), 500)
+          if (left || back !== was) return setTimeout(() => add(what, left ? left - 1 : 2).then(done, failed), 500)
           failed((await Data.gone(files.scripts[what])) ? Data.renewed() : new Error('The CRM did not finish opening. ' + Data.AGAIN))
         }
       e.src = files.scripts[what]
