@@ -455,6 +455,60 @@ describe('still', { concurrency: CPUS }, () => {
     await p.close()
   })
 
+  /* A list draws the rows of the window first and the others right after: nobody meets the end of the first ones. */
+  test('the rows that come a moment later are there for any press, and end as a whole drawing makes them', async () => {
+    const p = await open(1440, 900, 'reduce')
+    const bad = await p.evaluate(async () => {
+      const bad = [],
+        $ = (q) => document.querySelector(q),
+        html = () => $('#main').innerHTML.replace(/>\s+</g, '><'),
+        tall = () => $('.tablewrap').scrollHeight,
+        go = (h) => new Promise((r) => (addEventListener('hashchange', r, { once: true }), (location.hash = h))),
+        say = (type, o = {}, at = document.body) => at.dispatchEvent(new (type.startsWith('key') ? KeyboardEvent : Event)(type, { bubbles: true, cancelable: true, ...o })),
+        word = (q) => (($('#q').value = q), say('input', {}, $('#q'))),
+        ends = (what, run) => {
+          if (!App.rest) return bad.push(`${what}: every row is there at once`)
+          const was = tall()
+          run()
+          if (App.rest) return bad.push(`${what}: rows are missing`)
+          if (Math.abs(tall() - was) > 80) bad.push(`${what}: the list was ${was} high and is ${tall()}`)
+          const is = html()
+          App.render()
+          if (is !== html()) bad.push(`${what}: not what a whole drawing makes`)
+        }
+      for (const list of ['firms', 'clubs', 'universities']) {
+        const presses = {
+          open: async () => (await go('home'), go(list)),
+          sort: () => $('#main .grid th:nth-child(2) button').click(),
+          'a letter': () => word('a'),
+          'no letter': () => word(''),
+        }
+        for (const [name, press] of Object.entries(presses))
+          for (const [by, run] of Object.entries({
+            time: null,
+            click: () => $('#main h1').click(),
+            wheel: () => say('wheel'),
+            touch: () => say('touchstart'),
+            End: () => say('keydown', { key: 'End' }),
+            Find: () => say('keydown', { key: 'f', ctrlKey: true }),
+            print: () => dispatchEvent(new Event('beforeprint')),
+            blur: () => dispatchEvent(new Event('blur')),
+          })) {
+            await press()
+            if (!run) await new Promise((r) => setTimeout(r, 600))
+            if (run) ends(`${list}, ${name}, ${by}`, run)
+            else if (App.rest) bad.push(`${list}, ${name}: the rest never came`)
+          }
+      }
+      await go('home')
+      await go('clubs')
+      $('.foldall').click()
+      if ($('.foldall').getAttribute('aria-label') !== 'Expand all' || $('#main .grid tbody tr:not(.grouphead)')) bad.push('Collapse all leaves groups open')
+      return bad
+    })
+    await p.close()
+    A.deepEqual(bad, [])
+  })
   test('the bar for chosen rows holds still while more are chosen', async () => {
     const p = await open()
     await p.evaluate(() => App.openList('program'))
@@ -520,6 +574,7 @@ describe('still', { concurrency: CPUS }, () => {
     for (const t of await p.evaluate(() => Object.keys(App.T))) {
       await p.evaluate((t) => App.openList(t), t)
       await p.waitForTimeout(60)
+      await p.evaluate(() => App.whole())
       bad.push(
         ...(await p.evaluate((t) => {
           const h = [...document.querySelectorAll('.grid tbody tr:not(.grouphead, .more)')].map((e) => [
@@ -581,6 +636,7 @@ describe('still', { concurrency: CPUS }, () => {
       for (const s of [...screens, 'look timeline', 'look board', 'look calendar']) {
         await p.evaluate((s) => (s.startsWith('look ') ? App.openList('program', { look: s.slice(5) }) : App.go(s)), s)
         await p.waitForTimeout(60)
+        await p.evaluate(() => App.whole())
         const was = await at()
         await ask(p)
         const now = await at()

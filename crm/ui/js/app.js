@@ -444,7 +444,7 @@ const App = (() => {
     }
     const moved = was.name !== S.at.name || was.arg !== S.at.arg
     screens[S.at.name].enter?.(S.at.arg, was)
-    render()
+    S.after ? render() : renderSoon({ top: moved ? !spot?.some(Boolean) : atTop() })
     if (moved) scrollers().forEach((e, i) => e.scrollTo(0, spot?.[i] || 0))
     if (moved) $('#main h1')?.focus({ preventScroll: true })
     if (S.at.name === 'record') looked(S.at.arg)
@@ -883,6 +883,7 @@ const App = (() => {
       const s = screens[S.at.name]
       if (S.peek && !rec(S.peek)) S.peek = ''
       folds = []
+      App.rest = null
       K.draw($('#main'), s.draw(S.at.arg))
       drawPanel()
       const title = $('#main h1')?.textContent
@@ -900,6 +901,34 @@ const App = (() => {
     drawn.forEach((f) => f())
     placeMenus()
   }
+  /* A press that changes the whole table of a list draws the rows that the window shows, and the others once the browser has shown
+     those. Whatever comes in between, but the next letter of a search, finds the table whole: it is finished first. */
+  let turn = 0
+  const atTop = () => scrollers().every((e) => !e.scrollTop)
+  function renderSoon({ wait = 0, top = atTop() } = {}) {
+    if (!top || !D.loaded || document.hidden || S.at.name !== 'list' || S.edit || S.dialog || S.menu) return render()
+    App.room = Math.ceil(innerHeight / 36)
+    try {
+      render()
+    } finally {
+      App.room = Infinity
+    }
+    const mine = ++turn
+    if (App.rest) requestAnimationFrame(() => setTimeout(() => mine === turn && whole(), wait))
+  }
+  function whole() {
+    const draw = App.rest
+    if (!draw) return
+    App.rest = null
+    trying(draw)
+    drawn.forEach((f) => f())
+  }
+  const letter = (ev) => ev.target.id === 'q' && (ev.type === 'input' || (!ev.ctrlKey && !ev.metaKey && !ev.altKey && (ev.key.length === 1 || /^(Backspace|Delete|Shift|Process|Unidentified)$/.test(ev.key))))
+  for (const x of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel', 'contextmenu', 'copy', 'blur', 'beforeprint', 'resize', 'popstate'])
+    addEventListener(x, (ev) => (x !== 'blur' || ev.target === window) && whole(), { capture: true, passive: true })
+  for (const x of ['keydown', 'input']) addEventListener(x, (ev) => letter(ev) || whole(), true)
+  addEventListener('scroll', () => atTop() || whole(), { capture: true, passive: true })
+  document.addEventListener('visibilitychange', whole)
   function placeMenus() {
     // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
     for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop, .cellpop)')) {
@@ -1167,8 +1196,9 @@ const App = (() => {
     if (act() !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
   })
   document.addEventListener('input', (ev) => {
-    const f = inputs[ev.target.dataset?.in]
-    if (f && f(ev.target, ev) !== false) redraw(ev.target)
+    const f = inputs[ev.target.dataset?.in],
+      how = f?.(ev.target, ev)
+    if (f && how !== false) how === 'soon' ? renderSoon({ wait: ev.target.id === 'q' ? 150 : 0 }) : redraw(ev.target) // longer than between two letters
   })
   document.addEventListener('submit', (ev) => {
     ev.preventDefault()
@@ -1389,6 +1419,10 @@ const App = (() => {
     may,
     toast,
     render,
+    renderSoon,
+    whole,
+    room: Infinity, // how many rows a table draws now
+    rest: null, // draws the others, while they are not there
     redraw,
     dialog,
     show,
