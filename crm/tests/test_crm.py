@@ -2,6 +2,7 @@
 import contextlib
 import copy
 import http.server
+import io
 import json
 import os
 import re
@@ -158,7 +159,7 @@ class Watching(Base):
             at_home, push = self.repository(folder, [lead(1, '2028 Restructuring Summer Analyst', deadline='2027-02-01'), lead(2, '2028 Private Equity Summer Analyst') | {'place': 'Remote, US'}])
             other = load(Path(folder, 'there', 'crm', 'data'), PUBLIC)
             other['records'].append(dict(other['records'][-1], id='PRG-0099'))  # its own programs stay there
-            other['queue'] += [dict(other['queue'][0], id='z', how='job board', row=other['queue'][0]['row'] | {'Program name': '2028 Credit Summer Analyst', 'Application link': 'https://pell.example/z'}), dict(other['queue'][0], id='y', row={'Firm': 'Nobody Knows', 'Program name': '2028 Summer Analyst', 'Application link': 'https://pell.example/y'})]
+            other['queue'] += [dict(other['queue'][0], id='z', how='job board', row=other['queue'][0]['row'] | {'Program name': '2028 Credit Summer Analyst', 'Application link': 'https://pell.example/z'}), dict(other['queue'][0], id='x', row=other['queue'][0]['row'] | {'Location': ['New York, NY'], 'Program name': None}), dict(other['queue'][0], id='y', row={'Firm': 'Nobody Knows', 'Program name': '2028 Summer Analyst', 'Application link': 'https://pell.example/y'})]
             save(Path(folder, 'there', 'crm', 'data'), PUBLIC, other)
             push()
             self.store.settle_in()
@@ -202,6 +203,43 @@ class Watching(Base):
         with mock.patch.object(watch, 'run', run), mock.patch.object(watch, 'found_there', found_there), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'time', lambda: clock[0]), self.assertRaises(KeyboardInterrupt):
             watch.keep(self.store)
         self.assertEqual(looks, [600, 600 + 3600, 600 + 25 * 3600])
+
+    def test_nothing_ends_the_updater(self):
+        """It runs in one thread. What ended it was silent, and the page went on saying that it was watching."""
+        steps, waits, said = [ValueError('a damaged file'), None, UnicodeEncodeError('utf-8', '\ud83d', 0, 1, 'surrogates not allowed'), *[OSError(28, 'No space left on device')] * 7, None, KeyboardInterrupt()], [], io.StringIO()
+
+        def step(*_, **k):
+            if x := steps.pop(0):
+                raise x
+            return {'due': 0}
+        said.write = mock.Mock(side_effect=lambda text: 1 / 0 if 'space' in text else io.StringIO.write(said, text))  # the log is on the full disk too
+        with mock.patch.object(watch, 'run', step), mock.patch.object(watch, 'found_there'), mock.patch.object(watch.workbooks, 'bring_in', lambda _: step() if len(steps) == 12 else None), mock.patch.object(watch.time, 'sleep', waits.append), mock.patch.object(watch, 'SHARED', -1), \
+                mock.patch.object(watch, 'git', lambda *a, **k: mock.Mock(stdout='true')), mock.patch.object(watch, 'share', mock.Mock(side_effect=ValueError('a damaged file'))), contextlib.redirect_stdout(said), self.assertRaises(KeyboardInterrupt):
+            watch.keep(self.store)
+        self.assertEqual(waits, [60, 10, 60, 120, 240, 480, 960, 1920, 3600, 3600, 10])  # less often while it stays that way: each try asks the boards again
+        self.assertEqual([x.split(': ')[1].split('(')[0] for x in said.getvalue().splitlines()], ['ValueError', 'UnicodeEncodeError'])
+
+    def test_a_save_that_fails_leaves_the_file_as_it_was_and_no_other(self):
+        save(self.data, PUBLIC, {'version': 1})
+        for value, broken in (({'version': 'half an emoji \ud83d'}, contextlib.nullcontext()), ({'version': 2}, mock.patch.object(store.os, 'fsync', side_effect=OSError(28, 'No space left on device')))):
+            with broken, self.assertRaises((OSError, UnicodeEncodeError)):
+                save(self.data, PUBLIC, value)
+            self.assertEqual(([f.name for f in self.data.iterdir()], load(self.data, PUBLIC)), ([PUBLIC], {'version': 1}))
+
+    def test_a_board_that_breaks_its_reader_is_one_problem(self):
+        got = watch.run([A, B], lambda s, *_: 1 / 0 if s['id'] == 'a' else ([row(1)], ''), self.data, T.format(1, 0), 0)
+        self.assertEqual(got['refused'], {'a': 'could not be read (ZeroDivisionError)'})
+        self.assertEqual(len(self.programs()), 1)
+
+    def test_sharing_gives_up_on_a_repository_that_never_answers(self):
+        asked = []
+
+        def git(*a, wait=None, **k):
+            asked.append((a[1], wait))
+            return mock.Mock(stdout='work', returncode=1)
+        with mock.patch.object(watch, 'git', git), mock.patch.object(watch, 'join', lambda *_: 1), self.assertRaises(SystemExit):
+            watch.share(self.store)
+        self.assertEqual({w for what, w in asked if what in ('clone', 'push', 'pull')}, {watch.GIT})
 
     def test_two_copies_that_each_read_one_board_better(self):
         both = (A, dict(A, id='b'))
