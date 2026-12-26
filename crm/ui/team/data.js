@@ -262,7 +262,7 @@ const Data = (() => {
         l.push(i)
         if (performance.now() - since > 8) since = (await later(0), performance.now()) // a tap never waits for a whole pack
       }
-      await Promise.all(l.map((i) => i.decode().catch(() => {})))
+      await Promise.all(l.map((i) => i.complete || new Promise((r) => (i.onload = i.onerror = r)))) // loaded, and not unpacked: that is done for those that are looked at, and all of them take some 65 MB
       held.push(...l)
       l.forEach((i, n) => p.ids[n].forEach((id) => Object.hasOwn(logos, id) || (logos[id] = i.src)))
       p.state = 'here'
