@@ -1,0 +1,65 @@
+name: CI lab
+on:
+  push:
+    branches: [claude/ci-lab]
+permissions:
+  contents: read
+jobs:
+  file:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        file: [ask, design, flows, open, rules, still, text]
+        rep: [1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-audit --no-fund playwright@1
+      - name: shell only, no apt
+        run: npx playwright install --only-shell chromium
+      - name: test
+        run: |
+          python3 crm/ui/build.py; s=$(date +%s%N); c=0
+          node --test crm/ui/tests/check-${{ matrix.file }}.cjs || c=$?
+          echo "RESULT ${{ matrix.os }} ${{ matrix.file }} exit=$c ms=$(( ($(date +%s%N)-s)/1000000 ))"; lscpu | grep Model.name; node -v; exit $c
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: npm
+        run: npm install --no-save --no-audit --no-fund playwright@1
+      - name: shell only
+        run: npx playwright install --only-shell chromium
+      - name: full browser
+        run: rm -rf ~/.cache/ms-playwright && npx playwright install chromium
+      - name: apt deps
+        run: npx playwright install-deps chromium
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-slim, ubuntu-latest, ubuntu-24.04-arm]
+        rep: [1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: python as is
+        run: python -B -m unittest discover -s crm/tests
+      - name: python short poll
+        run: |
+          cat > /tmp/poll.py <<'P'
+          import socketserver, unittest
+          socketserver.BaseServer.serve_forever.__defaults__ = (0.01,)
+          unittest.main(module=None, argv=['x', 'discover', '-s', 'crm/tests'])
+          P
+          python -B -W ignore /tmp/poll.py
