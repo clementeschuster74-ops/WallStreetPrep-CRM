@@ -37,6 +37,7 @@ const Data = (() => {
         const r = run(files)
         r.onsuccess = () => done(r.result)
         r.onerror = failed
+        setTimeout(done, 1000) // one that never answers is as good as none
       })
     } catch {}
   }
@@ -44,27 +45,60 @@ const Data = (() => {
     for (const k of (await kept('readonly', (s) => s.getAllKeys())) || [])
       if (!names.has(k)) kept('readwrite', (s) => s.delete(k))
   }
-  /* Three tries. A file that is gone will not come back: the copy was renewed while this page was open, so only a new page helps. */
-  async function json(path) {
+  /* A file that is gone will not come back: the copy was renewed while this page was open, so only a new page helps. Some hosts say so
+     with 404, others with a page of their own. */
+  const RENEWED = 'This copy has been renewed since you opened it. Load the page again to go on.'
+  function renewed() {
+    App.acts.reload = () => location.reload()
+    return new Error(RENEWED)
+  }
+  async function gone(path) {
+    try {
+      const r = await fetch(path, { signal: AbortSignal.timeout(5000) })
+      return r.status === 404 || (r.ok && (await r.body.getReader().read()).value?.[0] === 60) // "<", with which none of the files begins
+    } catch {}
+    return false
+  }
+  /* The file, or nothing when the host has another answer. One that brings nothing more for 15 seconds is given up. */
+  async function get(path) {
+    const stop = new AbortController()
+    let quiet
+    const wait = () => {
+      clearTimeout(quiet)
+      quiet = setTimeout(() => stop.abort(), 15e3)
+    }
+    try {
+      wait()
+      const r = await fetch(path, { signal: stop.signal })
+      if (!r.ok) return
+      const parts = []
+      for (const from = r.body.getReader(); ; wait()) {
+        const { done, value } = await from.read()
+        if (done) return new Blob(parts)
+        parts.push(value)
+      }
+    } finally {
+      clearTimeout(quiet)
+    }
+  }
+  /* What `read` makes of a file, in three tries. One that was kept and cannot be read is taken out and fetched again. */
+  async function json(path, read) {
     try {
       const had = await kept('readonly', (s) => s.get(path))
-      if (had) return JSON.parse(await had.text())
-    } catch {}
+      if (had) return read(JSON.parse(await had.text()))
+    } catch {
+      kept('readwrite', (s) => s.delete(path))
+    }
     for (let left = 2; ; left--) {
-      let r
       try {
-        r = await fetch(path)
-        if (r.ok) {
-          const file = await r.blob(),
-            all = JSON.parse(await file.text())
+        const file = await get(path)
+        if (file) {
+          const all = read(JSON.parse(await file.text()))
           kept('readwrite', (s) => s.put(file, path))
           return all
         }
       } catch {}
-      if (r?.status === 404) {
-        App.acts.reload = () => location.reload()
-        throw new Error('This copy has been renewed since you opened it. Load the page again to go on.')
-      }
+      if (await gone(path)) throw renewed()
       if (!left) throw new Error('The records did not load. Check your connection and try again.')
       await later(500)
     }
@@ -189,7 +223,7 @@ const Data = (() => {
     p.shown = shown // or as soon as a drawing asks for it on its way
     busy++
     try {
-      const l = (had || (await json(p.path))).map(([type, b64]) => {
+      const l = (had || (await json(p.path, (l) => l.slice()))).map(([type, b64]) => {
         const i = new Image()
         i.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type }))
         return i
@@ -224,11 +258,11 @@ const Data = (() => {
     history = null,
     activity = null
   const getRecords = () =>
-    (records ||= json(files.records).then(
-      (all) => {
+    (records ||= json(files.records, (all) => [all, (raw = unfold(all))]).then(
+      ([all, records]) => {
         all.logos.forEach(know)
         for (const s of all.rest.sources || []) s.name ||= Kit.site(s.url)
-        return { ...all.rest, records: (raw = unfold(all)) }
+        return { ...all.rest, records }
       },
       (e) => {
         records = null
@@ -236,7 +270,7 @@ const Data = (() => {
       },
     ))
   const getHistory = () =>
-    (history ||= Promise.all([json(files.history), getRecords()]).then(
+    (history ||= Promise.all([json(files.history, (all) => all.at && all), getRecords()]).then(
       ([all]) => {
         activity = unroll(all)
         settle()
@@ -274,9 +308,24 @@ const Data = (() => {
     preview: false,
     can,
     files,
+    gone,
+    renewed,
+    /* For Ask, whose file is loaded by its own script (pack.py puts this around it). */
+    forAsk: (path, got) =>
+      got.catch(async (e) => {
+        if (await gone(path)) {
+          e.message = renewed().message
+          App.toast(e.message, 'Load it again', () => location.reload())
+        }
+        throw e
+      }),
     early: () => ({ ...first, records: unfold(first.records), logos, queue: [], readOnly: true, early: true }),
     /* The other scripts: see first.js. */
-    others: (get) => (scripts = () => (scripts.here ||= get())),
+    others: (get) => (scripts = () =>
+      (scripts.here ||= get().catch((e) => {
+        scripts.here = null
+        throw e
+      }))),
     async load() {
       const { name } = App.S.at
       if (name === 'home') await opened

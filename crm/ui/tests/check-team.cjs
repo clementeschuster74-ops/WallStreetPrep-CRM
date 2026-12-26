@@ -141,7 +141,7 @@ const firms = Array.from(
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'team-'))
 
 /* A copy as the one that is shared: the pages of crm/ui/ and the records in files beside them. */
-function copy(name, change = () => {}) {
+function copy(name, change = () => {}, last = () => {}) {
   const from = path.join(tmp, name),
     out = from + '-fast',
     put = (n, x) => (
@@ -164,9 +164,11 @@ function copy(name, change = () => {}) {
     packs: ['data/logos-1.json'],
     logoOf: Object.fromEntries(firms.slice(0, 50).map((_, i) => [`FRM-${String(i).padStart(3, '0')}`, `${i}.png`])),
   })
-  execFileSync('python3', [path.join(UI, 'team/pack.py'), from, out])
+  last(from)
+  pack(from, out)
   return out
 }
+const pack = (from, out) => execFileSync('python3', [path.join(UI, 'team/pack.py'), from, out], { stdio: 'pipe' })
 let browser, fast
 before(async () => {
   fast = copy('one')
@@ -196,6 +198,7 @@ async function open({ dir = () => fast, answer = () => {}, hash = '', context, i
       said = await answer(at, n)
     if (said === 'refuse') return route.abort('connectionreset')
     const file = path.join(dir(), at)
+    if (said === 'page') return route.fulfill({ body: '<!doctype html>', contentType: 'text/html' })
     if (said === 'gone' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' })
     route.fulfill({ body: fs.readFileSync(file), contentType: KIND[path.extname(file)] || 'application/octet-stream' })
   })
@@ -280,11 +283,15 @@ test('Home is there first, with its true numbers, and every other screen is an o
   await p.click('#nav a[href="#programs"]')
   await until(p, () => document.querySelector('#main').getAttribute('aria-busy') === 'true')
   A.equal(await p.locator('#main td').count(), 0)
-  await p.locator('#nav [data-do=find]').click() // its script is not here yet
-  lists.open()
+  await p.locator('#nav [data-do=find]').click()
   await p.waitForSelector('#dialog[open] #findbox')
+  await p.keyboard.type('birch 1')
+  A.match(await p.locator('#findlist').innerText(), /still on their way/)
+  lists.open()
+  await p.waitForSelector('#findlist :text("Birch 1 Partners")')
+  A.equal(await p.inputValue('#findbox'), 'birch 1')
   await p.keyboard.press('Escape')
-  await p.waitForSelector('#main .grid td.title')
+  await p.waitForSelector('#main:not([aria-busy]) .grid td.title')
   A.equal(await p.evaluate(() => App.D.late), true)
   await p.evaluate(() => App.openRecord('PRG-0002'))
   await p.waitForSelector('#peek .panel[aria-busy] h2')
@@ -333,14 +340,14 @@ test('each file may be refused once, and one that never comes is said, with a wa
   await p.waitForSelector('#main [data-do=reload]')
   down = false
   await p.click('#main [data-do=reload]')
-  await p.waitForSelector('#main .grid td.title')
+  await p.waitForSelector('#main:not([aria-busy]) .grid td.title')
   await c.close()
 
   down = true
   const h = await open({ hash: '#firms', answer: (at) => down && /history-/.test(at) && 'refuse' })
-  await h.p.waitForSelector('#main .grid td.title')
+  await h.p.waitForSelector('#main:not([aria-busy]) .grid td.title')
   await until(h.p, () => App.D.trouble)
-  A.ok(await h.p.locator('#main .grid td.title').count(), 'the list stays')
+  A.ok(await h.p.locator('#main:not([aria-busy]) .grid td.title').count(), 'the list stays')
   await h.p.evaluate(() => (location.hash = 'FRM-001'))
   await h.p.waitForSelector('#main [data-do=reload]')
   down = false
@@ -362,7 +369,7 @@ test('a page whose copy was renewed says so, and loads the new one', async () =>
   A.match(await main(p), /renewed since you opened it/)
   dir = next
   await p.click('#main [data-do=reload]')
-  await p.waitForSelector('#main .grid td.title')
+  await p.waitForSelector('#main:not([aria-busy]) .grid td.title')
   A.match(await main(p), /Renamed Partners/)
   A.doesNotMatch(await main(p), /Birch 1 Partners/)
   await c.close()
@@ -392,4 +399,184 @@ test('the logos on the screen come first, and the others after everything else',
   const at = (r) => seen.findIndex((x) => r.test(x))
   A.ok(at(/logos-/) < 0 || at(/logos-/) > at(/history-/))
   await c.close()
+})
+
+test('what counts as one with a last change is there from the start, and what was taken back is not', async () => {
+  const lists = gate(),
+    dir = copy('beside', (d) => {
+      d.rest.campusAt = ''
+      const night = (id, School) => ({ id, type: 'event', values: { Event: 'Info night', Firm: firms[2], School, Date: day(-3), Time: '18:00' } })
+      d.records.push(night('EVT-0002', 'North College'), night('EVT-0003', 'South College'))
+      const told = { at: NOW, by: 'CAL', field: '', old: '', source: '' }
+      d.activity.unshift(
+        { ...told, id: 'c1', record: 'FRM-007', label: firms[7], value: firms[7], undone: true },
+        { ...told, id: 'c2', record: 'EVT-0002', label: 'Info night', value: 'Info night' },
+      )
+    }),
+    { p, c } = await open({ dir: () => dir, answer: (at) => (/records-|more-/.test(at) ? lists.held : null) }),
+    latest = () => p.locator('[data-key="hc-review"]').innerText()
+  await until(p, () => document.querySelector('#main a.item b'))
+  const early = await latest()
+  A.match(early, /Info night/)
+  A.match(early, /2 schools/)
+  A.ok(!early.includes(firms[7]))
+  A.doesNotMatch(await p.locator('#nav .asof').innerText(), /saved/)
+  lists.open()
+  await whole(p)
+  await until(p, () => /saved/.test(document.querySelector('#nav .asof').innerText))
+  A.equal(await latest(), early)
+  await c.close()
+})
+
+test('a change that is unlike the others comes out as it went in, and a value that cannot be kept stops the packer', async () => {
+  const odd = [
+      { id: 'o1', at: NOW, by: 'you', record: 'FRM-950', label: 'A firm that is gone', field: 'HQ', old: 'Oslo', value: '', source: 'https://gone.example' },
+      { id: 'o2', at: '', by: 'you', record: 'FRM-003', label: '', field: 'HQ', old: '', value: 0, source: '' },
+      { id: 'o3', at: NOW, by: 'you', record: 'FRM-003', label: 'An older name', field: 'HQ', old: 'a', value: null, source: '' },
+    ],
+    dir = copy('odd', (d) => d.activity.splice(1, 0, ...odd)),
+    { p, errors, c } = await open({ dir: () => dir })
+  await whole(p)
+  const got = await p.evaluate(() => App.D.activity.slice(0, 5))
+  A.deepEqual(
+    got.map(({ id, quote, ...a }) => a),
+    [activity[0], ...odd, activity[1]].map(({ id, quote, ...a }) => a),
+  )
+  A.deepEqual(errors, [])
+  await c.close()
+  A.throws(() => copy('zero', (d) => (d.records[2].values.HQ = 0)), /FRM-002, HQ: the copy cannot hold 0/)
+})
+
+test('a tap that has to wait goes on only for someone who is still there', async () => {
+  for (const moves of [false, true]) {
+    const lists = gate(),
+      { p, errors, c } = await open({ answer: (at) => (/more-/.test(at) ? lists.held : null) })
+    await until(p, () => document.querySelector('#main a.item b'))
+    await p.click('[data-key="hc-due"] footer a')
+    await p.waitForSelector('#toast :text("still on its way")')
+    if (moves) await p.click('#nav a[href="#firms"]')
+    lists.open()
+    await whole(p)
+    await p.waitForSelector('#main:not([aria-busy]) .grid')
+    A.equal(await p.evaluate(() => location.hash), moves ? '#firms' : '#programs')
+    A.deepEqual(errors, [])
+    await c.close()
+  }
+})
+
+test('while something did not load, Search and a tap that waits say so, and the network coming back is enough', async () => {
+  for (const part of [/records-/, /more-/]) {
+    let down = true
+    const { p, errors, c } = await open({ answer: (at) => down && part.test(at) && 'refuse' })
+    await p.waitForSelector('#toastDo')
+    await p.click('#toastNo')
+    await p.click('#nav [data-do=find]')
+    await p.keyboard.type('birch')
+    A.match(await p.locator('#findlist').innerText(), /Check your connection[^]*Try again/)
+    await p.keyboard.press('Escape')
+    if (part.test('more-')) {
+      await p.click('[data-key="hc-due"] footer a')
+      await p.waitForSelector('#toast :text("Check your connection")')
+    }
+    down = false
+    await p.evaluate(() => dispatchEvent(new Event('online')))
+    await whole(p)
+    A.deepEqual(errors, [])
+    await c.close()
+  }
+})
+
+test('a file that stops coming is asked for again', async () => {
+  const never = new Promise(() => {}),
+    { p, asked, c } = await open({
+      hash: '#firms',
+      answer: (at, n) => (/records-/.test(at) && n === 1 ? never : null),
+      init: () => {
+        const wait = setTimeout
+        window.setTimeout = (f, ms, ...a) => wait(f, ms === 15e3 ? 200 : ms, ...a)
+      },
+    })
+  await whole(p)
+  A.ok(Object.entries(asked).find(([at]) => /records-/.test(at))[1] > 1)
+  await c.close()
+})
+
+test('a browser that keeps files badly is no hindrance', async () => {
+  const slow = await open({
+    init: () => {
+      IDBObjectStore.prototype.get = () => ({})
+    },
+  })
+  await whole(slow.p)
+  await slow.c.close()
+  const { p, c } = await open(),
+    all = (mode, run) =>
+      p.evaluate(
+        ([mode, run]) =>
+          new Promise((done) => {
+            indexedDB.open('crm-copy', 1).onsuccess = ({ target }) => {
+              const s = target.result.transaction('files', mode).objectStore('files')
+              s.getAllKeys().onsuccess = (e) => {
+                if (run) for (const k of e.target.result) s.put(new Blob(['null']), k)
+                s.transaction.oncomplete = () => done(e.target.result)
+              }
+            }
+          }),
+        [mode, run],
+      )
+  await whole(p)
+  await until(p, () => Object.keys(App.D.logos).length === 50)
+  while (!(await all('readonly')).some((k) => /history-/.test(k))) await p.waitForTimeout(50)
+  await all('readwrite', true)
+  for (const again of [true, false]) {
+    const next = await open({ context: c })
+    await whole(next.p)
+    A.equal(Object.keys(next.asked).some((at) => /records-/.test(at)), again, 'what was kept wrongly is fetched, once')
+    await next.p.waitForTimeout(300)
+    await next.p.close()
+  }
+  await c.close()
+})
+
+test('a host that answers a missing file with a page has a renewed copy too, and Ask says the same', async () => {
+  for (const part of [/records-/, /more-/]) {
+    const { p, c } = await open({ hash: '#firms', dir: () => fast, answer: (at) => part.test(at) && 'page' })
+    await p.waitForSelector('#main [data-do=reload]')
+    A.match(await main(p), /renewed since you opened it/)
+    await c.close()
+  }
+  const dir = copy('ask', undefined, (from) => {
+      const load = path.join(from, 'js/load.js')
+      fs.writeFileSync(load, fs.readFileSync(load, 'utf8').replace("  'start',", "  'ask/asker',\n  'start',"))
+      fs.mkdirSync(path.join(from, 'js/ask'))
+      fs.writeFileSync(
+        path.join(from, 'js/ask/asker.js'),
+        `const Asker = (() => {
+          const get = async (path, kind) => { const r = await fetch(path); if (r.ok) return r[kind](); throw new Error('Check your connection') }
+          return { ask: () => get('data/ask.json', 'json') }
+        })()`,
+      )
+      fs.writeFileSync(path.join(from, 'data/ask.json'), '{"tables":1}')
+    }),
+    { p, c } = await open({ dir: () => dir })
+  await whole(p)
+  A.deepEqual(await p.evaluate(() => Data.ask()), { tables: 1 })
+  fs.rmSync(path.join(dir, fs.readdirSync(path.join(dir, 'data')).map((f) => 'data/' + f).find((f) => /ask-/.test(f))))
+  A.match(await p.evaluate(() => Data.ask().catch((e) => e.message)), /renewed since you opened it/)
+  await p.waitForSelector('#toast :text("Load it again")')
+  await c.close()
+})
+
+test('the packer never touches the copy it reads, and leaves the last one alone when it cannot finish', () => {
+  const from = path.join(tmp, 'one'),
+    all = (d) => fs.readdirSync(d, { recursive: true }).sort().join(),
+    was = [all(from), all(fast)]
+  for (const out of [from, path.join(from, 'out'), tmp]) A.throws(() => pack(from, out), /apart from COPY/)
+  const bad = path.join(tmp, 'bad')
+  fs.cpSync(from, bad, { recursive: true })
+  fs.rmSync(path.join(bad, 'js/kit.js'))
+  A.throws(() => pack(bad, fast))
+  A.throws(() => pack(from, bad), /holds something else/)
+  A.deepEqual([all(from), all(fast)], was)
+  A.ok(!fs.readdirSync(tmp).some((f) => f.startsWith('.')), 'nothing half made is left')
 })
