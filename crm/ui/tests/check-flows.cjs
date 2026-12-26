@@ -1450,4 +1450,32 @@ const flow = (name, hash, run, o = {}) =>
     A.match(await row('Pell River Capital'), /No deadline given/)
     A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/)
   })
+  for (const how of ['a pasted link', 'the page of a saved program'])
+    flow(`${how} that is still being read leaves a form started since alone`, 'home', async (p) => {
+      await p.evaluate(() => {
+        PreviewData.read = () => new Promise((done) => (window.answer = () => done({ title: 'Analyst', text: 'Northgate Securities 2028 Summer Analyst. Apply by January 20, 2027.' })))
+      })
+      if (how === 'a pasted link') await add(p, 'https://northgate.example/jobs/99887-analyst')
+      else {
+        await p.evaluate(() => App.go(App.D.records.find((r) => r.type === 'program' && r.values.Status === 'Opened' && r.values['Application link'] && App.asks(r).length).id))
+        await p.click('[data-do=readposting]')
+      }
+      await p.waitForSelector('.steps.live')
+      await p.waitForFunction(() => window.answer)
+      await p.keyboard.press('Escape')
+      await p.evaluate(() => App.go('questions'))
+      await p.click('.head [data-do=addtype]')
+      await p.fill('#add-question', 'How do you value a company with no profits?')
+      await p.evaluate(() => window.answer())
+      await p.waitForTimeout(100)
+      A.equal(await p.inputValue('#add-question'), 'How do you value a company with no profits?')
+    })
+  flow('a form chosen right after typing stays', 'home', async (p) => {
+    await add(p, 'Calder')
+    await p.waitForSelector('.kinds [data-type=firm]')
+    await p.locator('#addbox').pressSequentially(' Row')
+    await p.evaluate(() => document.querySelector('.kinds [data-type=firm]').click())
+    await p.waitForTimeout(400) // the box is read 0.3 s after the last key
+    A.equal(await p.inputValue('#add-firm'), 'Calder Row')
+  })
 })
