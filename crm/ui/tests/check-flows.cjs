@@ -866,6 +866,38 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForTimeout(150)
     A.equal(await p.evaluate(() => App.S.peek || App.S.at.arg), 'FRM-011')
   })
+  flow('typing in the search draws its window, and the page under it is as it would be', 'programs', async (p) => {
+    await p.click('td.title a >> nth=1')
+    await p.waitForSelector('#peek h2')
+    await p.keyboard.press('Control+k')
+    const bad = await p.evaluate(() => {
+      const page = () => ['main', 'peek', 'nav', 'top', 'bar', 'dialog'].map((id) => document.getElementById(id).outerHTML),
+        list = App.screens.list,
+        { draw } = list,
+        box = document.querySelector('#findbox'),
+        bad = []
+      let n = 0
+      list.draw = (...x) => (n++, draw(...x))
+      for (const q of ['b', 'ba', 'ban', 'bank', 'bank zzqq', '', 'star', 'shortcuts']) {
+        n = 0
+        box.value = q
+        box.dispatchEvent(new Event('input', { bubbles: true }))
+        const drawn = n,
+          was = page()
+        App.render()
+        if (drawn) bad.push(`${q}: the list was drawn`)
+        page().forEach((x, i) => x !== was[i] && bad.push(`${q}: ${x.slice(0, 40)}`))
+      }
+      list.draw = draw
+      return bad
+    })
+    A.deepEqual(bad, [])
+    /* What is run from the window shows on the page. */
+    await p.fill('#findbox', 'star this')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('#peek [data-do=star][aria-pressed=true]')
+    A.equal(await p.evaluate(() => document.querySelector('#dialog').open), false)
+  })
   flow('text in a record can never become part of the page', 'home', async (p, { saved }) => {
     await p.keyboard.press('n')
     await p.click('[data-do=blankform][data-type=question]')

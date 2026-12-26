@@ -125,6 +125,8 @@
     findbox: (e) => {
       F.q = e.value
       F.at = 0
+      App.dialog() // the page under the window shows nothing of it, so only the window is drawn
+      return false
     },
   })
   on({ find: () => App.show('find'), findrun: (e) => run(+e.dataset.i), hotkeys: () => App.show('hotkeys') })
