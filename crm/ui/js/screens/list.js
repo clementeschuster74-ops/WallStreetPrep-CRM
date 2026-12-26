@@ -750,10 +750,11 @@
       v = S.bulk?.v || ''
     return html`<form class="bulk" data-form="bulk" aria-label="Change the chosen rows"><b>${n} chosen</b><label class="sr" for="bulkf">Field</label><select id="bulkf" data-in="bulkf">${fs.map((x) => html`<option value="${x.name}" ${x === f ? html`selected` : ''}>${R.label(x)}</option>`)}</select><label class="sr" for="bulkv">New value</label><select id="bulkv" data-in="bulkv"><option value="">Set to</option>${R.schema.lists[f.list].map((x) => html`<option value="${x}" ${x === v ? html`selected` : ''}>${x}</option>`)}</select><button class="btn main" aria-disabled="${!v}">Save</button><button type="button" class="btn" data-do="copyrows">${icon('copy')}Copy for a sheet</button><button type="button" class="btn quiet" data-do="unchoose">Cancel</button></form>`
   }
-  /* Rows as a sheet has them: the headings, then one line for each record. Import reads the same shape back. */
+  /* Rows as a sheet has them: the headings, then one line for each record. Import reads the same shape back. What would start a formula
+     there gets an apostrophe first, whether it is copied or downloaded: anyone may have written it. */
   const sheet = (type, ids) => {
     const fs = T[type].fields,
-      clean = (v) => String(v || '').replace(/\s+/g, ' ')
+      clean = (v) => String(v || '').replace(/\s+/g, ' ').trim().replace(/^(?=[=+\-@])/, "'")
     return [
       fs.map((f) => f.name),
       ...ids.map((id) =>
@@ -1168,10 +1169,7 @@
       if (Data.preview) return App.toast('This preview page cannot save files. In the app, the file downloads.')
       const type = S.at.arg,
         ids = each(type, state()).map((r) => r.id),
-        cell = (v) => {
-          v = /^[=+\-@\t]/.test(v) ? "'" + v : v
-          return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
-        },
+        cell = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v),
         a = document.createElement('a')
       a.href = URL.createObjectURL(
         new Blob(
