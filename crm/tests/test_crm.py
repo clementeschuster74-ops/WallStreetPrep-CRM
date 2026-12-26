@@ -155,18 +155,20 @@ class Watching(Base):
         lead = lambda n, title, **k: dict(firm='Pell River', title=title, place='New York, NY', link=f'https://pell.example/found/{n}', quote='as the page says', **k)
         self.run_(T.format(1, 0), a=[row(1)])
         with tempfile.TemporaryDirectory() as folder:
-            at_home, push = self.repository(folder, [lead(1, '2028 Restructuring Summer Analyst', deadline='2027-02-01'), lead(2, '2028 Private Equity Summer Analyst')])
+            at_home, push = self.repository(folder, [lead(1, '2028 Restructuring Summer Analyst', deadline='2027-02-01'), lead(2, '2028 Private Equity Summer Analyst') | {'place': 'Remote, US'}])
             other = load(Path(folder, 'there', 'crm', 'data'), PUBLIC)
             other['records'].append(dict(other['records'][-1], id='PRG-0099'))  # its own programs stay there
-            other['queue'] += [dict(other['queue'][0], id='z', how='job board', url='https://pell.example/z'), dict(other['queue'][0], id='y', row={'Firm': 'Nobody Knows', 'Program name': '2028 Summer Analyst', 'Application link': 'https://pell.example/y'})]
+            other['queue'] += [dict(other['queue'][0], id='z', how='job board', row=other['queue'][0]['row'] | {'Program name': '2028 Credit Summer Analyst', 'Application link': 'https://pell.example/z'}), dict(other['queue'][0], id='y', row={'Firm': 'Nobody Knows', 'Program name': '2028 Summer Analyst', 'Application link': 'https://pell.example/y'})]
             save(Path(folder, 'there', 'crm', 'data'), PUBLIC, other)
             push()
-            before = load(self.data, PUBLIC)
+            self.store.settle_in()
+            before, shipped = load(self.store.data, PUBLIC), (self.data / PUBLIC).read_bytes()
             with at_home:
                 self.assertEqual(watch.found_there(self.store), ['2028 Restructuring Summer Analyst', '2028 Private Equity Summer Analyst'])
                 aside = self.store.view()['aside']
                 self.assertEqual([(q['how'], q['row'].get('Deadline', ''), q['quote']) for q in aside], [('search', '2027-02-01', 'as the page says'), ('search', '', 'as the page says')])
-                self.assertEqual([load(self.data, PUBLIC)[k] for k in ('records', 'activity')], [before[k] for k in ('records', 'activity')])
+                self.assertEqual([load(self.store.data, PUBLIC)[k] for k in ('records', 'activity')], [before[k] for k in ('records', 'activity')])
+                self.assertEqual((self.data / PUBLIC).read_bytes(), shipped)  # the files git keeps are left alone
                 self.store.decide(aside[0]['id'], 'rejected')
                 self.store.decide(aside[1]['id'], 'approved')
                 self.assertEqual((watch.found_there(self.store), self.store.view()['aside']), ([], []))  # each was answered once
@@ -196,7 +198,7 @@ class Watching(Base):
         def found_there(store):
             looks.append(clock[0])
             if len(looks) == 1:
-                raise subprocess.TimeoutExpired('git', 120)
+                raise KeyError('queue')  # a file from a later version
         with mock.patch.object(watch, 'run', run), mock.patch.object(watch, 'found_there', found_there), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'time', lambda: clock[0]), self.assertRaises(KeyboardInterrupt):
             watch.keep(self.store)
         self.assertEqual(looks, [600, 600 + 3600, 600 + 25 * 3600])

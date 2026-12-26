@@ -445,7 +445,7 @@ def keep(store):
             found = run(sources, data=store.data, sites=sites, most=WORKERS, away=time.monotonic() - SEEN['at'] > AWAY)
         if time.time() >= finds:  # the clock on the wall, which goes on while the computer sleeps
             finds = time.time() + FINDS_AGAIN
-            with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):  # no git, no internet, a broken file: next time
+            with contextlib.suppress(Exception):  # no git, no internet, or a file this version cannot read, which must not stop the updater: next time
                 found_there(store)
                 finds = time.time() + FINDS
         if time.monotonic() - shared > SHARED:
@@ -567,10 +567,12 @@ def found_there(store):
     Only its finds, and each goes through the same checks as on the computer that found it: `join` would also bring that copy's programs."""
     origin = git(HERE, 'remote', 'get-url', 'origin').stdout.strip()
     with tempfile.TemporaryDirectory() as folder:
-        git(folder, 'clone', '-q', '--depth', '1', '--filter=blob:none', '--no-checkout', origin, 'repo', wait=120)  # that one file, not the rest
+        alone = ('-c', 'http.lowSpeedLimit=1', '-c', 'http.lowSpeedTime=60', '-c', 'credential.interactive=false')  # gives up by itself, and opens no sign-in window
+        git(folder, 'clone', '-q', '--depth', '1', '--filter=blob:none', '--no-checkout', *alone, origin, 'repo', wait=120)  # that one file, not the rest
         there = json.loads(git(Path(folder) / 'repo', 'show', f'HEAD:{HERE.name}/data/{PUBLIC}', wait=120).stdout)
     rows = [q['row'] | {'quote': q.get('quote', '')} for q in there['queue'] if q.get('how') == 'search' and q.get('kind') == 'new']
-    said = leads([dict(firm=r.get('Firm'), title=r.get('Program name', ''), place=r.get('Location', ''), link=r.get('Application link', ''), deadline=r.get('Deadline', ''), opened=r.get('Opened on', ''), quote=r['quote']) for r in rows], store.data)
+    place = lambda r, said: said if boards.where(said, r.get('Program name', ''))[0] else f"{said}, {r.get('Region', '')}"  # "Remote" names no country
+    said = leads([dict(firm=r.get('Firm'), title=r.get('Program name', ''), place=place(r, r.get('Location', '')), link=r.get('Application link', ''), deadline=r.get('Deadline', ''), opened=r.get('Opened on', ''), quote=r['quote']) for r in rows], store.data)
     return [title for title, what in said if what == 'left aside']
 
 
