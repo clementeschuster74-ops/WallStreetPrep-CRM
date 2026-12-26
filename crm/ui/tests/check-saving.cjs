@@ -410,6 +410,17 @@ describe('two computers', () => {
     await a.context().close()
     await b.context().close()
   })
+  test('a view kept under a group that was split shows its firms, and is sent that way once something changes', async () => {
+    const p = await computer(),
+      old = 'Private equity, credit and VC'
+    await p.evaluate((old) => Data.mine({ change: { stars: {}, views: { firm: { Old: { name: 'Old', where: { 'Firm group': [old] } } } } } }), old)
+    await again(p)
+    const shown = await p.evaluate(() => App.S.saved.firm.find((v) => v.name === 'Old').where['Firm group'])
+    A.ok(!shown.includes(old))
+    await told(p, star, 'FRM-005')
+    A.deepEqual((await has(p)).views.firm.find((v) => v.name === 'Old').where['Firm group'], shown)
+    await p.context().close()
+  })
   test('an answer from before a save does not make the next undo take that save back too', async () => {
     const p = await computer(),
       id = await p.evaluate(() => App.D.records.find((r) => r.type === 'firm' && !r.values.HQ && !r.values.Notes).id),

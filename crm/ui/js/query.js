@@ -170,17 +170,16 @@ const Query = (() => {
     for (const n of named) if (!at.some((x) => x.name === n)) at.push({ name: n })
     return { say: says.includes(ANY) ? 'Open' : 'Multiple', at, named: named.length > 0, field: 'School' }
   }
+  /* Every word that was searched for begins a word of the record. */
+  const says = (r, q) => {
+    const all = ' ' + R.fold(Object.values(r.values).join(' '))
+    return R.fold(q).split(' ').every((w) => all.includes(' ' + w))
+  }
   function run(records, { type, where, sort, dir = 1, q, stars, apart }) {
     let list = records.filter(
       (r) => r.type === type && matches(r, where, '', records) && (!stars || stars.includes(r.id)),
     )
-    if (q?.trim()) {
-      const words = R.fold(q).split(' ')
-      list = list.filter((r) => {
-        const all = ' ' + R.fold(Object.values(r.values).join(' '))
-        return words.every((w) => all.includes(' ' + w))
-      })
-    }
+    if (q?.trim()) list = list.filter((r) => says(r, q))
     list = leads(list, records, apart)
     if (!sort) return [...list].sort((a, b) => (a.id < b.id ? dir : -dir)) // newest first
     const by = order(type, sort, records),
@@ -229,5 +228,5 @@ const Query = (() => {
     if (w === 'next 400 days') return 'Any day ahead'
     return w === '' ? 'Blank' : w === 'any' ? 'Filled in' : Kit.isDay(w) ? Kit.day(w) : w[0].toUpperCase() + w.slice(1)
   }
-  return { run, lead, leads, reach, several, matches, meant, fits, held, parts, text, column, say, SPAN }
+  return { run, says, lead, leads, reach, several, matches, meant, fits, held, parts, text, column, say, SPAN }
 })()
