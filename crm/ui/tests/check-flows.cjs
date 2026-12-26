@@ -1474,6 +1474,14 @@ const flow = (name, hash, run, o = {}) =>
     A.equal((await saved('material', 'A primer of our own')).values.File, 'Primer (2).pdf')
     A.equal(await p.evaluate(() => window.up), 1)
   })
+  flow('more files or rows than fit say how many were read', 'home', async (p) => {
+    await p.evaluate(() => App.openAdd())
+    await p.setInputFiles('#addfiles', Array.from({ length: 53 }, (_, i) => ({ name: `Guide ${i + 1}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from('x') })))
+    await p.waitForSelector('.many .hint:has-text("Only the first 50 were read. Add the other 3 next.")')
+    await p.evaluate(() => App.acts.clearadd())
+    await p.fill('#addbox', ['Question\tTopic', ...Array.from({ length: 204 }, (_, i) => `What is number ${i}?\tValuation`)].join('\n'))
+    await p.waitForSelector('.many .hint:has-text("Only the first 200 were read. Add the other 4 next.")')
+  })
 })
   flow('rows copied for a sheet start no formula there, as in the download', 'questions', async (p) => {
     const rows = await p.evaluate(async () => {
