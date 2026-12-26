@@ -47,7 +47,7 @@
     } catch (e) {
       A.trouble = e.message
     }
-    render()
+    S.chat ? App.drawPeek() : render()
     settle()
   }
 
@@ -106,7 +106,7 @@
         A.half = t
       },
     }
-    render()
+    App.drawPeek()
     settle()
     box(true)?.focus()
   }
@@ -808,6 +808,8 @@
     chatbox: (e) => {
       S.chat.text = e.value
       App.composer.track(e)
+      App.drawChat() // it shows nowhere but beside the page
+      return false
     },
     askedit: (e) => {
       A.edit.text = e.value
