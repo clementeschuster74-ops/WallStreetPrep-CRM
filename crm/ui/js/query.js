@@ -235,6 +235,7 @@ const Query = (() => {
   function run(records, o) {
     const { type, sort, dir = 1 } = o,
       list = pick(records, o)
+    if (list.length < 2) return list // nothing to compare, so nothing more is read
     if (!sort) return list.sort((a, b) => (a.id < b.id ? dir : -dir)) // newest first
     const by = order(type, sort, records),
       today = Kit.today(),
