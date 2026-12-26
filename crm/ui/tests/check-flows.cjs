@@ -1791,8 +1791,45 @@ const flow = (name, hash, run, o = {}) =>
     await p.setInputFiles('#addfiles', Array.from({ length: 53 }, (_, i) => ({ name: `Guide ${i + 1}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from('x') })))
     await p.waitForSelector('.many .hint:has-text("Only the first 50 were read. Add the other 3 next.")')
     await p.evaluate(() => App.acts.clearadd())
-    await p.fill('#addbox', ['Question\tTopic', ...Array.from({ length: 204 }, (_, i) => `What is number ${i}?\tValuation`)].join('\n'))
-    await p.waitForSelector('.many .hint:has-text("Only the first 200 were read. Add the other 4 next.")')
+    await p.evaluate((text) => App.openAdd({ text }), ['Question\tTopic', ...Array.from({ length: 2004 }, (_, i) => `What is number ${i}?\tValuation`)].join('\n'))
+    await p.waitForSelector('.many .hint:has-text("Only the first 2,000 rows were read, down to “What is number 1999?”. Paste the other 4 next, with the line of headings above them.")')
+  })
+  flow('a long sheet is drawn in parts, never without a row to fix, and typing in a row draws that row and the counts', 'clubs', async (p) => {
+    await add(
+      p,
+      ['University\tClub\tTakes new members', ...Array.from({ length: 500 }, (_, i) => `Carrow College\tQz${i}\t${i === 450 ? 'Summer' : 'Fall'}`)].join('\n'),
+    )
+    await p.waitForSelector('.many-rows')
+    const drawn = () => p.evaluate(() => [...document.querySelectorAll('.many-rows > .new, .many-rows > .fix')].map((x) => +x.dataset.key.slice(5)))
+    A.deepEqual(await drawn(), [...Array(200).keys(), 450])
+    A.match(await p.textContent('[data-key=many-rest]'), /Show 200 more of 299/)
+    A.equal(await p.innerText('.many h3'), '499 new, 1 to fix')
+    A.match(await p.innerText('[data-do=saverows]'), /Save 499 clubs/)
+    await p.focus('#cell-450-takes-new-members')
+    await p.selectOption('#cell-450-takes-new-members', 'Fall')
+    A.equal(await p.innerText('.many h3'), '500 new')
+    A.match(await p.innerText('[data-do=saverows]'), /Save 500 clubs/)
+    A.equal(await p.evaluate(() => document.activeElement.id), 'cell-450-takes-new-members')
+    A.equal((await drawn()).at(-1), 450) // fixed, and still where it was
+    await p.fill('#cell-3-school', '')
+    A.equal(await p.innerText('.many h3'), '499 new, 1 to fix')
+    A.equal(await p.getAttribute('[data-key=many-3]', 'class'), 'fix')
+    // The focus goes on beside what went away, never back to the page.
+    const at = () => p.evaluate(() => document.activeElement.closest('.many-rows > li')?.dataset.key)
+    await p.click('[data-key=many-3] [data-do=droprow]')
+    A.equal(await p.innerText('.many h3'), '499 new')
+    A.equal(await at(), 'many-4')
+    await p.click('[data-do=morerows]')
+    A.equal((await drawn()).length, 400)
+    A.equal(await at(), 'many-rest')
+    await p.click('[data-do=morerows]')
+    // One press of Enter too many takes no row out.
+    const rows = await p.locator('.many-rows > li').count()
+    await p.keyboard.press('Enter')
+    A.equal(await p.locator('.many-rows > li').count(), rows)
+    A.equal(await at(), 'many-400')
+    A.deepEqual(await drawn(), [...Array(500).keys()].filter((i) => i !== 3))
+    A.equal(await p.locator('[data-key=many-rest]').count(), 0)
   })
   flow('rows copied for a sheet start no formula there, as in the download', 'questions', async (p) => {
     const rows = await p.evaluate(async () => {
