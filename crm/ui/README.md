@@ -180,7 +180,7 @@ In `schema.json`, beside fields and views: `groups` is the menu on the left (`"m
 `by` is how a kind's table is grouped at first (`under` when that is a worked column), `now` is the season it starts on, `tags` are fields drawn as colored tags, `filters` are the filters in
 order (the first six get a button), `worked` are columns worked out from other records, and `seasons` is the field
 behind the season switch. `base` is what a list shows with no filter: Internships shows that `Kind`, and discovery programs
-are a tab beside it. A view with `foot` is no tab: full-time jobs come last in the same table, under a heading that stays in sight. The kind comes from the season (`programKind` in `rules.js`).
+are a tab beside it. Full-time jobs are a tab of their own too, never rows among the internships, and carry a tag (`jobTag` in `app.js`) in any list that can hold both. A number of programs says how many of each (`kindsOf` in `rules.js`). The kind comes from the season (`programKind` in `rules.js`).
 
 ## To add something
 
@@ -220,6 +220,7 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
   | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Ask never writes            |
   | `next: ["..."]`                                          | Follow-up questions to offer                                                                        |
   | `plain: {why, back}`                                     | The answer came from the records on this machine, without the assistant, which never sees it        |
+  | `found: "..."`                                           | What the database found on every record: how many fit, or a table of counts. Drawn over the text     |
   | `unseen: "..."`                                          | Says how many records were kept from the assistant, so that its answer leaves out                   |
   | `stopped`, `error` with `why` and `back`                 | How it ended, when not well. `next` then holds questions the records can answer                     |
 

@@ -561,14 +561,19 @@ const flow = (name, hash, run, o = {}) =>
     /* Narrowed, it is still that tab, and so it is after the filters are cleared. */
     await p.click('.head .seg button:has-text("Early insight")')
     A.deepEqual([await on(), await n()], ['Discovery programs', 1])
-    /* Full-time jobs are no tab. Their heading stays in sight under the internships, and brings them up. */
-    A.equal(await p.locator('.footpart').count(), 0)
     await p.click('.viewbar [data-name="All"]') // the season of one kind is not carried to another
     A.deepEqual([await on(), await n()], ['All', all - 3])
-    A.equal(await p.locator('.viewbar [data-name="Full-time"]').count(), 0)
-    A.ok(await p.locator('.footpart [data-do=tofoot]').isVisible())
-    await p.click('.footpart [data-do=tofoot]')
-    A.equal(await p.locator('.footpart tr[data-key^="tr-"]').count(), 1)
+    /* Full-time jobs are never among the internships: they have a tab, a heading and seasons of their own. */
+    const jobs = () => p.evaluate(() => App.order.map((id) => R.programKind(App.rec(id).values) === 'Full-time'))
+    A.ok(!(await jobs()).includes(true))
+    await p.click('.viewbar [data-name="Full-time"]')
+    A.deepEqual([await on(), await n(), await jobs()], ['Full-time', 1, [true]])
+    A.equal(await p.locator('.head h1').textContent(), 'Full-time jobs')
+    A.equal(await p.locator('.grid .jobtag').count(), 0)
+    /* In a list that holds both, each says what it is. */
+    await p.evaluate(() => App.openList('program', { where: {} }))
+    A.equal(await p.locator('.head h1').textContent(), 'All programs')
+    A.ok((await p.locator('.grid .jobtag').count()) > 0)
     await p.click('.viewbar [data-name="Discovery programs"]')
     await p.fill('#q', 'zzz')
     await p.click('.body [data-do=clear]')
@@ -1056,10 +1061,10 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('.viewbar .foldall')
     await p.check('[data-in=chooseall]') // with every group folded, too
     A.ok((await chosen()) >= n)
-    A.ok(await p.locator('[data-in=choosegroup]:not([data-key=foot])').evaluateAll((l) => l.every((e) => e.checked)))
+    A.ok(await p.locator('[data-in=choosegroup]').evaluateAll((l) => l.every((e) => e.checked)))
   })
   flow('groups fold, one or all, and stay folded', 'programs', async (p) => {
-    const rows = p.locator('.grid tbody:not(.footpart) tr:not(.grouphead, .more)'),
+    const rows = p.locator('.grid tbody tr:not(.grouphead, .more)'),
       all = await rows.count(),
       first = p.locator('.grouphead button').first()
     await first.click()

@@ -670,7 +670,7 @@ class People(Base):
             self.assertNotRegex(text, '(?i)secret|2027-03-03|XLSX')
             with tempfile.TemporaryDirectory() as folder:
                 ask.snapshot(Path(folder), seen, {'threads': []})
-                self.assertNotRegex(''.join(f.read_text() for f in Path(folder).iterdir()), '(?i)secret|2027-03-03|XLSX')
+                self.assertNotRegex(''.join(f.read_text(errors='replace') for f in Path(folder).iterdir()), '(?i)secret|2027-03-03|XLSX')
         values = next(r['values'] for r in seen['records'] if r['id'] == 'PRG-0002')
         self.assertEqual([values.get(k) for k in ('Deadline', 'Track', 'Visa sponsorship', 'Location')], ['2027-03-09', 'Shipping', 'Yes', 'New York, NY'])
         self.assertIn('What is new?', text)
@@ -1156,7 +1156,7 @@ class Serving(Base):
         os.environ['CRM_CODEX'] = str(path)
         return lambda: Path(str(path) + '.asked').read_text()
 
-    said = dict(text='One is open.', records=['PRG-0001', 'PRG-0404'], next=[], view=None, items=[])
+    said = dict(sql='', text='One is open.', records=['PRG-0001', 'PRG-0404'], next=[], view=None, items=[])
 
     def parts(self, **q):
         code, raw = self.ask('/api/ask', q)
@@ -1226,7 +1226,7 @@ class Serving(Base):
         self.assertEqual(self.ask('/api/ask')[1]['threads'][0]['messages'][1]['plain']['why'], 'limit')
         # Codex is back, and the person asks the last one again
         asked = self.codex(self.said)
-        with mock.patch.object(ask, 'snapshot', side_effect=lambda folder, *a, real=ask.snapshot: (real(folder, *a), self.seen.append(''.join(f.read_text() for f in folder.iterdir())))[0]):
+        with mock.patch.object(ask, 'snapshot', side_effect=lambda folder, *a, real=ask.snapshot: (real(folder, *a), self.seen.append(''.join(f.read_text(errors='replace') for f in folder.iterdir())))[0]):
             self.seen = []
             self.assertEqual(self.parts(**{'text': 'What is open?', 'thread': thread, 'from': 4})['text'], 'One is open.')
         self.assertIn('Person: What does Hidden Harbor have?', asked())

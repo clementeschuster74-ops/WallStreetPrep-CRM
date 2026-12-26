@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
+import database
 from intake import fold
 
 URL, MODEL = 'https://api.deepseek.com/beta', 'deepseek-flash'  # beta is where a tool call is held to its schema
@@ -39,11 +40,34 @@ def matches(row, field, how, value):
     return want in fold(has) if how == 'contains' else (want in parts) == (how == 'is')
 
 
-def look(folder, file, where=(), words='', fields=(), sort='', count_by='', limit=50):
+def files_in(folder):
+    """What `look` may open by name. The database is asked with sql instead."""
+    return sorted(p.name for p in folder.iterdir() if p.suffix != '.db')
+
+
+def query(folder, sql, limit):
+    try:
+        names, rows = database.ask(database.opened(folder / 'records.db'), sql)
+    except (ValueError, database.sqlite3.Error) as e:
+        return {'error': f'That query does not run: {e}'}
+    out, size = {'total': len(rows), 'columns': names, 'rows': []}, 0
+    for r in rows[:max(0, min(limit, ROWS))]:
+        size += len(json.dumps(r, ensure_ascii=False))
+        if size > LONG:
+            break
+        out['rows'].append(r)
+    if len(out['rows']) < len(rows):
+        out['note'] = f'{len(rows) - len(out["rows"])} more rows are not shown.'
+    return out
+
+
+def look(folder, file='', where=(), words='', fields=(), sort='', count_by='', limit=50, sql=''):
     """What `look` answers: a dict, or text for a file that is not rows."""
-    path = next((p for p in folder.iterdir() if p.name == file), None)  # one of these files, never a path
+    if sql:
+        return query(folder, sql, limit)
+    path = next((folder / n for n in files_in(folder) if n == file), None)  # one of these files, never a path
     if not path:
-        return {'error': f'There is no {file}. There are: {", ".join(sorted(p.name for p in folder.iterdir()))}'}
+        return {'error': f'There is no {file}. There are: {", ".join(files_in(folder))}'}
     if path.suffix != '.jsonl':
         return path.read_text(encoding='utf-8')[:LONG]
     rows = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
@@ -73,6 +97,14 @@ def look(folder, file, where=(), words='', fields=(), sort='', count_by='', limi
     return out
 
 
+def looked_at(given):
+    """What a look reads, for the line the person sees: the name of a file without its ending, or ''."""
+    if given.get('sql'):
+        return next((t.replace('_', '-') for t in re.findall(r'(?i)\b(?:from|join)\s+"?(\w+)', str(given['sql']))), '')
+    name = re.sub(r'\.\w+$', '', str(given.get('file')))
+    return '' if name == 'schema' else name
+
+
 def fits(schema, x):
     """Whether x has the shape the schema asks for."""
     if 'anyOf' in schema:
@@ -89,7 +121,8 @@ def tools(files, answer):
     shape = lambda **p: {'type': 'object', 'properties': p, 'required': list(p), 'additionalProperties': False}
     note = lambda schema, says: dict(schema, description=says)
     tool = lambda name, says, parameters: {'type': 'function', 'function': dict(name=name, description=says, strict=True, parameters=parameters)}
-    return [tool('look', 'Finds rows in one of the files. total counts every row that fits, also those not shown.', shape(
+    return [tool('look', 'Runs a query on records.db, or finds rows in one of the files. total counts every row that fits, also those not shown.', shape(
+        sql=note(text, 'One SELECT on records.db, or "". With it, only limit is used of the rest.'),
         file={'type': 'string', 'enum': files},
         where={'type': 'array', 'description': 'Each has to be true. from and to compare days (2027-01-31) or numbers and leave blanks out. value is "" for blank and filled.', 'items': shape(field=text, how={'type': 'string', 'enum': list(HOW)}, value=text)},
         words=note(text, 'Words that all have to appear somewhere in the row, or "".'), fields=note(words, 'The fields to return. Empty for all of them. id always comes.'),
@@ -122,9 +155,10 @@ def post(url, key, body, seconds):
     return choice['message']
 
 
-def run(folder, asked, step, alive, key, schema, model='', url='', seconds=300):
-    """Runs one question on the files in `folder`. Returns the final message, or raises No. `alive` is called about every second."""
-    files, ends, looked, nudged = sorted(p.name for p in folder.iterdir()), time.monotonic() + seconds, set(), False
+def run(folder, asked, step, alive, key, schema, model='', url='', seconds=300, problem=lambda given: ''):
+    """Runs one question on the files in `folder`. Returns the final message, or raises No. `alive` is called about every second.
+    `problem` says what has to be mended in an answer, or ''. It is asked twice at most; then the answer goes as it is."""
+    files, ends, looked, nudged, mended = files_in(folder), time.monotonic() + seconds, set(), False, 0
     messages = [{'role': 'user', 'content': asked}]
     for _ in range(TURNS):
         came, left = queue.Queue(), ends - time.monotonic()
@@ -161,10 +195,14 @@ def run(folder, asked, step, alive, key, schema, model='', url='', seconds=300):
             except ValueError:
                 given = None
             if name == 'answer' and len(calls) == 1 and fits(schema, given):
-                return json.dumps(given)
-            if name == 'look' and isinstance(given, dict):
-                file = re.sub(r'\.\w+$', '', str(given.get('file')))
-                if file not in looked and file != 'schema':
+                said = problem(given) if mended < 2 else ''
+                if not said:
+                    return json.dumps(given)
+                mended += 1
+                out = {'error': said}
+            elif name == 'look' and isinstance(given, dict):
+                file = looked_at(given)
+                if file and file not in looked:
                     looked.add(file)
                     step(file)
                 try:

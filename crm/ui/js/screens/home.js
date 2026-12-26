@@ -28,7 +28,7 @@
       return line({
         mark: App.mark(r),
         name: r.values.Firm,
-        text: l.length > 1 ? plural(l.length, 'program') : R.titleOf(r).replace(r.values.Firm, '').replace(/^\W+/, ''),
+        text: l.length > 1 ? R.kindsOf(l) : `${R.programKind(r.values) === 'Full-time' ? 'Full-time job: ' : ''}${R.titleOf(r).replace(r.values.Firm, '').replace(/^\W+/, '')}`,
         day,
         soon: soon && left(r) <= 7,
         to:
@@ -197,13 +197,14 @@
     const day = Kit.show(Kit.today(), { weekday: 'long', month: 'long', day: 'numeric' })
     if (!D.loaded) return html`<span>${day}.</span> ${Shape.bar(248)}`
     const l = due(),
-      now = l.filter((r) => left(r) === 0).length,
-      week = l.filter((r) => left(r) <= 7).length
+      now = l.filter((r) => left(r) === 0),
+      week = l.filter((r) => left(r) <= 7),
+      say = (rows, when) => `${R.kindsOf(rows)} ${rows.length === 1 ? 'closes' : 'close'} ${when}`
     return html`<span>${day}.</span> <span>${
-      now
-        ? `${plural(now, 'program')} ${now === 1 ? 'closes' : 'close'} today`
-        : week
-          ? `${plural(week, 'program')} ${week === 1 ? 'closes' : 'close'} in the next seven days`
+      now.length
+        ? say(now, 'today')
+        : week.length
+          ? say(week, 'in the next seven days')
           : 'No program closes in the next seven days'
     }.</span>`
   }

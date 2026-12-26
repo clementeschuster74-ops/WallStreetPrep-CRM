@@ -30,16 +30,17 @@ KINDS = {
     'material': 'material|guide|template|video',
 }
 # Other words for a choice, or for several: {type: {words: (field, choices)}}
-IB, INTERN = 'Investment banking: M&A and coverage', ['Summer analyst', 'Sophomore program', 'Off-cycle']
+IB = 'Investment banking: M&A and coverage'
 BANKS = ['Bulge bracket', 'Elite boutique', 'Merchant bank', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique']
 BOUTIQUES = ['Elite boutique', 'Industry or regional boutique']
+KINDS_OF = ('Internship', 'Discovery program', 'Full-time')  # what a program is, by its season: programKind in ui/js/rules.js
 SAYS = {
     'program': {
         'bank': ('Firm type', BANKS), 'investment bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES),
         'investment banking': ('Track', [IB]), 'ib': ('Track', [IB]), 'm and a': ('Track', [IB]), 'leveraged finance': ('Track', ['Leveraged finance and private credit']),
         'private credit': ('Track', ['Leveraged finance and private credit']), 'asset management': ('Track', ['Asset management and hedge funds']), 'venture capital': ('Track', ['Venture capital and growth equity']),
-        'growth equity': ('Track', ['Venture capital and growth equity']), 's and t': ('Track', ['Sales and trading']), 'pe': ('Track', ['Private equity']), 'internship': ('Program type', INTERN),
-        'full time': ('Program type', ['Full-time analyst']), 'spring week': ('Program type', ['Spring week or insight']), 'insight week': ('Program type', ['Spring week or insight']),
+        'growth equity': ('Track', ['Venture capital and growth equity']), 's and t': ('Track', ['Sales and trading']), 'pe': ('Track', ['Private equity']), 'internship': ('Kind', ['Internship']), 'intern': ('Kind', ['Internship']), 'summer analyst': ('Kind', ['Internship']), 'summer program': ('Kind', ['Internship']),
+        'full time': ('Kind', ['Full-time']), 'full time job': ('Kind', ['Full-time']), 'full time role': ('Kind', ['Full-time']), 'full time program': ('Kind', ['Full-time']), 'full time analyst': ('Kind', ['Full-time']), 'spring week': ('Program type', ['Spring week or insight']), 'insight week': ('Program type', ['Spring week or insight']),
         'discovery': ('Cycle', [c for c in SCHEMA['lists']['Cycle'] if c.startswith(('Early insight', 'Spring'))]),
         'junior': ('Year of study', ['Penultimate year']), 'senior': ('Year of study', ['Final year']), 'freshman': ('Year of study', ['First year']), 'freshmen': ('Year of study', ['First year']), 'sophomore': ('Year of study', ['Second year']),
         'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'rolling basis': ('Review type', ['Rolling']),
@@ -257,7 +258,7 @@ def choices(type_):
         for value in SCHEMA['lists']['Firm type']:
             if value != 'Other':
                 out.setdefault(plain(value), ('Firm type', [value]))
-    return out | {plain(k): v for k, v in SAYS.get(type_, {}).items() if set(v[1]) <= set(SCHEMA['lists'].get('Firm type' if v[0] == 'Firm type' else (field_of(type_, v[0]) or {}).get('list', ''), []))}
+    return out | {plain(k): v for k, v in SAYS.get(type_, {}).items() if set(v[1]) <= set(KINDS_OF if v[0] == 'Kind' and type_ == 'program' else SCHEMA['lists'].get('Firm type' if v[0] == 'Firm type' else (field_of(type_, v[0]) or {}).get('list', ''), []))}
 
 
 def read(question, saved, about=None, base=None):
@@ -460,7 +461,22 @@ def fits(r, field, wanted, saved, today):
     return False
 
 
+def kind(values):
+    """What a program is. A summer internship and a full-time job are never the same thing, whatever its name says."""
+    season = values.get('Cycle', '').lower()
+    return 'Discovery program' if season.startswith(('early insight', 'spring')) and values.get('Program type') != 'Off-cycle' else 'Full-time' if season.startswith('full') else 'Internship'
+
+
+def kinds(rows):
+    """'31 internships and 12 full-time jobs', or '' when the programs are all of one kind."""
+    n = Counter(kind(r['values']) for r in rows if r['type'] == 'program')
+    words = {'Internship': 'internship', 'Discovery program': 'discovery program', 'Full-time': 'full-time job'}
+    return listed([some(n[k], words[k]) for k in KINDS_OF if n[k]]) if len(n) > 1 else ''
+
+
 def held(r, field, saved):
+    if field == 'Kind' and r['type'] == 'program':
+        return kind(r['values'])
     if field == 'Firm type' and r['type'] != 'firm':
         r = saved.parent(r, 'firm') or {'values': {}}
     v = r['values'].get(field, '')
@@ -534,7 +550,10 @@ def said(q, n, adjective=''):
 
 
 def reply(text, rows=(), view=None, next_=()):
-    return dict(text=text, records=[r['id'] for r in rows][:500], view=view, next=[x for x in next_ if x][:3])
+    if mixed := kinds(rows):  # a list of both says how many of each, before anything else could be read as one of them
+        first, more = re.match(r'(.*?)\.(?=\s|$)(.*)', text, re.S).groups() if re.search(r'\.(?=\s|$)', text) else (text, '')
+        text = f'{first}: {mixed}.{more}'
+    return dict(text=text, records=[r['id'] for r in rows][:5000], view=view, next=[x for x in next_ if x][:3])
 
 
 def by_day(field):

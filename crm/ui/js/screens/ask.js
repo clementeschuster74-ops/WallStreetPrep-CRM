@@ -170,6 +170,7 @@
     if (p.text) reply.text += p.text
     if (p.step) reply.steps.push(p.step)
     for (const k of [
+      'found',
       'records',
       'items',
       'view',
@@ -368,7 +369,7 @@
 
   /* ---- What Ask sends back, one drawing for each part. A new kind of part is one line in PARTS. ---- */
   /* Records as a table: what it is, where it stands, when, and the page behind it. Columns keep their width whatever is in them. */
-  const COLS = { program: ['Location', 'Status', 'Deadline'] }
+  const COLS = { program: ['Cycle', 'Location', 'Status', 'Deadline'] } // the season first: it tells an internship from a full-time job
   function answers(l) {
     const type = l.every((r) => r.type === l[0].type) && l[0].type,
       cols = type
@@ -467,7 +468,7 @@
               .filter((x) => x.q !== t.messages[i - 1].text)
               .slice(0, 3)
           : []
-    return html`<div class="them ${m.fresh ? 'fresh' : ''}">${work(m, t.messages[i - 1], k)}${m.text ? html`<div class="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
+    return html`<div class="them ${m.fresh ? 'fresh' : ''}">${work(m, t.messages[i - 1], k)}${m.found ? html`<div class="said tally">${prose(m.found)}</div>` : ''}${m.text ? html`<div class="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
       ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text ? copyTool(k, i, 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
       ${last && !m.live && next.length ? asks(next, 'Ask next') : ''}</div>`
   }
@@ -840,7 +841,7 @@
       App.acts.copy({
         dataset: {
           text: [
-            m.text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1'),
+            [m.found, m.text].filter(Boolean).join('\n').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1'),
             ...(m.records || []).map(App.rec).filter(Boolean).map(listed),
           ].join('\n'),
           say: m.who === 'you' ? 'Question copied.' : 'Answer copied.',

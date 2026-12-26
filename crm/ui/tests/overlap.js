@@ -4,7 +4,7 @@
 const look = () => {
   const out = new Set(),
     LAYER =
-      '#peek, #nav, #top, #bar, #toast, #tip, #preview, dialog, .pop, .head, .viewbar, thead, .footpart .grouphead, .bulk, .composer, .composer-menu, .composer-more, .chats, .further, .rail',
+      '#peek, #nav, #top, #bar, #toast, #tip, #preview, dialog, .pop, .head, .viewbar, thead, .bulk, .composer, .composer-menu, .composer-more, .chats, .further, .rail',
     box = (a, b) => ({
       left: Math.max(a.left, b.left),
       right: Math.min(a.right, b.right),

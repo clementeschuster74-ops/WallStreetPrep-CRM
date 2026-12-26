@@ -569,6 +569,11 @@ const App = (() => {
     const l = x.at.map((y) => y.name.replace(/ Search Partners$/, ''))
     return `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`
   }
+  /* A full-time job says so beside its name wherever it can stand among internships. */
+  const jobTag = (rows) => {
+    const n = rows.filter((r) => r.type === 'program' && R.programKind(r.values) === 'Full-time').length
+    return n ? html`<small class="pill jobtag">${n < rows.length ? 'Some full-time' : 'Full-time'}</small>` : ''
+  }
   const under = (r) =>
     [
       r.type === 'headhunter' ? (r.values.Date ? K.day(r.values.Date) : r.values.Period) : '',
@@ -1076,6 +1081,7 @@ const App = (() => {
     mark,
     markOf,
     titled,
+    jobTag,
     logo,
     keyName,
     tile,

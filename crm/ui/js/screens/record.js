@@ -338,7 +338,7 @@
     if (r.type === 'firm' && open.length > roles(r).length)
       put(
         'case',
-        `${plural(open.length, 'program')} open now`,
+        `${R.kindsOf(open)} open now`,
         open
           .map((x) => x.values.Deadline)
           .filter(Boolean)
