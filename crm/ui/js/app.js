@@ -138,7 +138,7 @@ const App = (() => {
       me: data.me || null,
       names: data.names || {},
       readOnly: !!data.readOnly,
-      loaded: data.early === undefined,
+      loaded: !data.early,
       early: data.early || '',
       late: !!data.late,
       trouble: '',

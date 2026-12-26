@@ -335,8 +335,9 @@ const Data = (() => {
         { trouble, checkedAt, campusAt, names } = D,
         data = at && part(at)?.data
       if (!data && !D.early) return
-      take(data || { logos, checkedAt, campusAt, names, readOnly: true, early: '' })
+      take(data || { logos, checkedAt, campusAt, names, readOnly: true, early: 'nothing' })
       D.trouble = trouble
+      if (!data) D.early = ''
       if (data?.late) throws(['activity', 'gaps', 'openings', 'sources', 'drops', 'aside'], D)
     },
     /* The other scripts: see first.js. */
