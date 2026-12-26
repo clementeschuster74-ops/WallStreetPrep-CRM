@@ -358,7 +358,7 @@ class Store:
         """What view() says, sooner."""
         version, data = self.version(), self.data  # before reading, as in view()
         page = self.folded(self.held(data, PUBLIC), self.held(self.private, OWN))
-        return {**page, 'openings': self.held(data, OPENINGS), **boards(self.held(data, SOURCES)), 'version': version}
+        return {**page, 'openings': list(self.held(data, OPENINGS)), **boards(self.held(data, SOURCES)), 'version': version}
 
     def view(self):
         version = self.version()  # before reading: what changes meanwhile is then fetched again
