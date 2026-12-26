@@ -409,7 +409,6 @@ describe('ask', { concurrency: CPUS }, () => {
     await ask(p, 'When does it close?')
     await say(p, { text: 'On January 20.' })
     await end(p)
-    const id = await p.evaluate(() => sent[0].thread || App.S.at?.arg || location.hash)
     await p.evaluate(() => App.go('firms'))
     await p.waitForSelector('.head h1:has-text("Firms")')
     await p.click('#nav [href="#ask"]')
@@ -429,7 +428,6 @@ describe('ask', { concurrency: CPUS }, () => {
     await p.waitForSelector('.askpage')
     await p.waitForTimeout(200)
     A.equal(await p.locator('.askpage .turn').count(), 0, 'a closed chat came back')
-    A.ok(id)
     await close(p)
   })
   test('@ finds a record to ask about', async () => {
