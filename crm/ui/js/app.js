@@ -917,7 +917,7 @@ const App = (() => {
     const l = new Set([...document.querySelectorAll('.popwrap > .pop')].map((p) => p.parentElement))
     if (S.pop) l.add(document.getElementById(S.pop)?.parentElement)
     const ids = [...l].map((w) => w?.dataset.key?.slice(4))
-    if (!D.loaded || S.menu || S.dialog || S.cell || !ids.every((id) => menus.has(id))) return render()
+    if (!D.loaded || document.body.classList.contains('menu') || S.dialog || S.cell || !ids.every((id) => menus.has(id))) return render()
     popped.forEach((f) => f())
     ;[...l].forEach((w, i) => K.draw(w, inMenu(ids[i], ...menus.get(ids[i]))))
     drawn.forEach((f) => f())
@@ -926,7 +926,7 @@ const App = (() => {
   /* The record beside a list, and the rows that are marked as open there: each says in data-of which records it stands for,
      and `here` is the first word of its class. */
   function drawPeek() {
-    if (!D.loaded || S.at.name !== 'list' || S.dialog || S.menu || $('.popwrap > .pop, #main .cellpop') || (S.peek && !rec(S.peek))) return render()
+    if (!D.loaded || S.at.name !== 'list' || S.dialog || document.body.classList.contains('menu') || $('.popwrap > .pop, #main .cellpop') || (S.peek && !rec(S.peek))) return render()
     for (const e of document.querySelectorAll('#main tr.here')) e.className = e.className.replace(/^here/, '')
     if (S.peek) for (const e of document.querySelectorAll(`#main tr[data-of~="${CSS.escape(S.peek)}"]`)) e.className = 'here' + e.className
     drawPanel()
@@ -938,6 +938,7 @@ const App = (() => {
     if (!S.chat) return
     drawPanel()
     drawn.forEach((f) => f())
+    placeMenus()
   }
   /* The panel keeps what it holds while it slides away, inert, and is emptied once it is gone. On the way to another screen and
      in a narrow window, where it has moved into the page, it goes at once. */

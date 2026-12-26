@@ -1951,5 +1951,17 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForFunction(() => !document.querySelector('#peek').firstChild)
     A.equal(await p.locator('#main tr.here').count(), 0)
     await alone('open a record', () => p.click('td.title a >> nth=1'))
+    /* Compare marks the firm that is open beside it. */
+    await p.evaluate(() => App.openList('program', { look: 'compare', where: {} }))
+    await alone('a firm in Compare', () => p.click('.compare a.refchip >> nth=1'))
+    A.equal(await p.locator('#main tr.here').count(), 1)
+    /* On a phone, a menu of the list closes the one behind More. */
+    await p.setViewportSize({ width: 390, height: 844 })
+    await p.waitForFunction(() => !App.S.peek) // it is a page of its own there
+    await p.evaluate(() => App.openList('program', { where: {} }))
+    await p.waitForSelector('#f-more')
+    await p.click('#bar [data-do=menu]')
+    await p.locator('#f-more').evaluate((e) => e.click())
+    A.deepEqual(await p.evaluate(() => [document.body.classList.contains('menu'), document.querySelector('#bar [data-do=menu]').getAttribute('aria-expanded'), !!document.querySelector('#f-more-pop')]), [false, 'false', true])
   })
 })
