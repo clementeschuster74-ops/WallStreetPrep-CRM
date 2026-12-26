@@ -293,6 +293,33 @@ const flow = (name, hash, run, o = {}) =>
     A.match((await find('birch main office')).join(), /: Main office: New Town$/)
   })
 
+  flow('evidence: the newest first, counted by kind, and never older than the records', 'home', async (p) => {
+    const go = (s) => p.evaluate((s) => App.go(s), s),
+      rows = async () => {
+        await go('evidence')
+        await p.waitForSelector('.grid')
+        return p.locator('.grid tbody tr').evaluateAll((l) => l.map((r) => r.dataset.key))
+      },
+      tabs = () => p.locator('[data-do=evkind]').evaluateAll((l) => l.map((b) => [b.dataset.name, b.textContent.replace(/\D/g, '')].join(':')))
+    const ids = await p.evaluate(() => {
+      const l = ['firm', 'firm', 'school'].map((t, i, all) => App.D.records.filter((r) => r.type === t)[all.slice(0, i).filter((x) => x === t).length]),
+        fact = (at, url = 'https://pages.example/a') => ({ at, url, by: 'you', quote: '' }),
+        from = [{ Firm: fact('2020-01-02'), HQ: fact('2020-01-01', '') }, { Firm: fact('2020-01-02'), Gone: fact('2020-01-09') }, { School: fact('2020-01-03') }]
+      App.take({ ...App.D, records: l.map((r, i) => ({ ...r, values: { ...r.values, ...(i === 0 && { HQ: 'Old Town' }) }, from: from[i] })) })
+      return l.map((r) => r.id)
+    })
+    const [a, b, c] = ids
+    A.deepEqual(await rows(), [`ev-${c}-School`, `ev-${b}-Firm`, `ev-${a}-Firm`, `ev-${a}-HQ`]) // of two saved together, the last record first; a fact without its value is none
+    A.deepEqual((await tabs()).sort(), [':4', 'firm:3', 'none:1', 'school:1'])
+    /* Away from the log and back: the same, and after a change what is there now. */
+    await go('home')
+    A.equal((await rows()).length, 4)
+    await go('home')
+    await p.evaluate((id) => App.take({ ...App.D, records: App.D.records.map((r) => (r.id === id ? { ...r, from: { HQ: { ...r.from.HQ, at: '2020-01-08' } } } : r)) }), a)
+    A.deepEqual(await rows(), [`ev-${a}-HQ`, `ev-${c}-School`, `ev-${b}-Firm`])
+    A.deepEqual((await tabs()).sort(), [':3', 'firm:2', 'none:1', 'school:1'])
+  })
+
   flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
     await p.evaluate(() => App.openList('program', { look: 'tracker' }))
     const d = await data(),
