@@ -1453,7 +1453,7 @@ const flow = (name, hash, run, o = {}) =>
   for (const hash of ['%', '100%25%', 'constructor', 'toString-x'])
     flow(`an address nobody has, #${hash}, opens Home`, hash, async (p) => {
       A.equal(await p.evaluate(() => App.S.at.name), 'home')
-    })
+  })
   flow('a file that got another name keeps it when the save is tried again', 'home', async (p, { toast, saved }) => {
     await p.evaluate(() => {
       const add = PreviewData.add
@@ -1482,7 +1482,6 @@ const flow = (name, hash, run, o = {}) =>
     await p.fill('#addbox', ['Question\tTopic', ...Array.from({ length: 204 }, (_, i) => `What is number ${i}?\tValuation`)].join('\n'))
     await p.waitForSelector('.many .hint:has-text("Only the first 200 were read. Add the other 4 next.")')
   })
-})
   flow('rows copied for a sheet start no formula there, as in the download', 'questions', async (p) => {
     const rows = await p.evaluate(async () => {
       const mk = (n, q) => ({ id: 'QST-990' + n, type: 'question', values: { Question: q, Topic: 'Valuation' }, from: {} }),
@@ -1502,3 +1501,4 @@ const flow = (name, hash, run, o = {}) =>
     A.match(rows.file, /^'-2\+3,/m)
     A.match(rows.file, /^"'=HYPERLINK/m)
   })
+})
