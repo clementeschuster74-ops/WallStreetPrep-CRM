@@ -1036,6 +1036,7 @@ const App = (() => {
       if (S.peek && !wide()) {
         const id = S.peek
         S.peek = ''
+        if (S.edit?.record === id && S.cell?.in === 'record') S.nextEdit = S.edit // what is typed there goes along
         go(id)
       } else render()
     })

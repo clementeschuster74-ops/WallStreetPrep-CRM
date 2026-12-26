@@ -1520,4 +1520,17 @@ const flow = (name, hash, run, o = {}) =>
     await hold('s')
     A.equal(await skipped(), was + 1)
   })
+  flow('a window made narrower keeps what is being typed about a record', 'firms', async (p) => {
+    const id = await p.evaluate(() => {
+      const id = App.D.records.find((r) => r.type === 'firm').id
+      App.openRecord(id)
+      App.acts.edit({ dataset: { id, f: 'Notes' } })
+      return id
+    })
+    await p.fill('#edit-notes', 'Half a paragraph')
+    await p.setViewportSize({ width: 1100, height: 800 })
+    await p.waitForFunction((id) => location.hash === '#' + id, id)
+    await p.waitForSelector('#main h1:not([aria-busy] h1)')
+    A.equal(await p.inputValue('#edit-notes'), 'Half a paragraph')
+  })
 })
