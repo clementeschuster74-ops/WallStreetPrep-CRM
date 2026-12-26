@@ -659,6 +659,14 @@ test('a season is compared with the one before it, by the same kind of program',
   const gap = [l[0], role('26', { Cycle: 'Summer 2026', 'Opened on': '2024-12-02' })]
   A.equal(R.seasons(house, [house, ...gap], ['Summer 2028', 'Summer 2027', 'Summer 2026'])[0].moved, null)
 })
+test('rows read back from a download change nothing, also notes of several lines', () => {
+  const firm = { ...house, values: { ...house.values, Notes: '- One office only\n- No second try\n\nAsk again in spring.' } },
+    read = (notes) => R.read(`Firm\tNotes\n${firm.values.Firm}\t${notes}\nMerrow Lane Partners\t'- New here`, [firm], '2026-12-24').rows
+  A.equal(read("'- One office only - No second try Ask again in spring.")[0].state, 'same')
+  const [r, other] = read("'- Two offices now")
+  A.deepEqual([r.changes, r.values.Notes], [['Notes'], '- Two offices now'])
+  A.equal(other.values.Notes, '- New here')
+})
 test('a fact leads back to the page it is from, through what it was worked out from', () => {
   const src = (quote) => ({ url: job(10007), quote, at: '2026-12-20', by: 'watcher' }),
     r = role('28', { Deadline: '2027-01-08', Location: 'New York, NY' }, { Deadline: src('Apply by January 8, 2027.'), Location: src('') }),
