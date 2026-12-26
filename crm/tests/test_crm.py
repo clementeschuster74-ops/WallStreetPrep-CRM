@@ -554,6 +554,38 @@ class Watching(Base):
             watch.read(A, seen, None, T.format(1, 6))
             self.assertEqual(len(asked), 3)  # once a day is enough
 
+    def test_a_page_that_always_fails_keeps_no_other_page_unread(self):
+        """Its list still names it. It is asked for again after an hour, after the others, and the one that failed longest ago first."""
+        for code, turns in ((404, ([0, 1, 2], [3, 4, 5], [], [0, 1, 2], [3], [0, 1, 2], [3])), (500, ([0], [1], [2], [3], [4, 5, 0], [1], [2]))):
+            with self.subTest(code=code):
+                found, asked, seen, bad = [dict(role=f'2028 Summer Analyst {n}', url=f'https://pell.example/{n}', location='New York, NY', posted='', deadline='') for n in range(6)], [], {}, [0, 1, 2, 3]
+
+                def detail(src, url, client):
+                    asked.append(int(url[-1]))
+                    if asked[-1] in bad:
+                        raise boards.HTTPError(url, code, 'no', {}, None)
+                    return {'text': 'The application deadline is January 9, 2027.'}
+
+                def look(hour, minute):
+                    asked.clear()
+                    rows, _ = watch.read(A, seen, None, f'2027-01-01T{hour}:{minute}:00+00:00')
+                    self.assertEqual([r['title'][-1] for r in rows], list('012345'))  # in the order of the list
+                    return list(asked)
+                with mock.patch.object(boards, 'read', lambda src, client: found), mock.patch.object(boards, 'detail', detail):
+                    self.assertEqual([look(*at) for at in ((12, '00'), (12, '20'), (12, '40'), (13, 10), (13, 30), (14, 20), (14, 40))], list(turns))
+                    self.assertEqual(seen['unread'], 4)
+                    bad.clear()
+                    look(16, '00')
+                    self.assertEqual((seen['unread'], seen['odd']), (0, {}))
+
+    def test_a_posting_abroad_is_not_asked_about_when_only_its_page_says_so(self):
+        posting, page = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='2 Locations', url='https://pell.example/jobs/1001', posted=''), {'text': '', 'place': 'Singapore; Hong Kong'}
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: page):
+            go = lambda day, hour: (watch.run([A], data=self.data, at=T.format(day, hour), sites=object(), every=0), [r['values']['Region'] for r in self.programs()], self.store.view()['aside'])[1:]
+            self.assertEqual([go(1, hour) for hour in (6, 7, 8)], [([], [])] * 3)  # its page is opened the first time only
+            page['place'] = 'London, UK; Hong Kong'  # and what it says the next day counts from then on
+            self.assertEqual([go(2, hour) for hour in (6, 7)], [(['UK'], [])] * 2)
+
     def test_what_a_posting_says_is_saved_with_its_words(self):
         told = lambda n, visa, **k: row(n, facts={'Visa sponsorship': (visa, f'We say {visa}.'), **k}, page=True, words='', ends=False, maybe=[], form='')
         self.run_(T.format(1, 0), a=[told(1, 'No', Pay=('$110,000 a year', 'It pays.'))])
