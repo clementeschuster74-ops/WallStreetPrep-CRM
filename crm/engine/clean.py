@@ -50,6 +50,7 @@ class Clean:
         self.ids = {x['id'] for x in public['activity']}
         hidden = [x for x in [*own['activity'], *own['queue']] if kept(x)]
         texts = [t for x in hidden for t in [*x.values(), *(x.get('values') or x.get('row') or {}).values()] if isinstance(t, str) and t.startswith('http')]
+        self.told = {q['id']: q['told'] for q in own['queue'] if 'told' in q}  # what the writer saw, of an edit that waited
         self.secret = {link_key(t) for t in texts} - self.links
         self.own = {'version': 1, 'activity': [y for x in own['activity'] if not kept(x) and (y := self.line(x))], 'decided': own['decided']}
         self.own['queue'] = [y for q in own['queue'] if not kept(q) and (y := self.waiting(q))]
@@ -77,7 +78,7 @@ class Clean:
         if f and f.get('many') and new:  # of several choices, those a person put there are free. An edit that still holds another one of a kept value is not
             typed, stood = self.typed.setdefault((self.same.get(record, record), field), set()), {c for b in before for c in several(f, b)}
             typed |= set(several(f, new)) - stood
-            if {c for b in before if b not in known for c in several(f, b) if c in several(f, new)} - typed:
+            if {c for b in before if b not in known for c in several(f, b) if c in several(f, new)} - typed - {c for v in known for c in several(f, v)}:
                 return None
         if not f or not good and new and f['kind'] in WRITTEN:
             return None
@@ -104,9 +105,15 @@ class Clean:
             return None
         if x['field'] == '':
             if x.get('into'):  # two records made one: only when both may be read, and then without what was filled in
-                return out | dict(into=x['into'], type=type_, fills={}) if x['into'] in self.type_of else None
+                if x['into'] not in self.type_of:
+                    return None
+                for part in (self.seen, self.typed) if not x.get('undone') else ():  # what filled its blanks is as free there
+                    for (i, field), had in list(part.items()):
+                        if i == self.same.get(x['record'], x['record']):
+                            part.setdefault((self.same.get(x['into'], x['into']), field), set()).update(had)
+                return out | dict(into=x['into'], type=type_, fills={})
             return out
-        got = self.change(type_, x['record'], x['field'], x['value'], x['old'])
+        got = self.change(type_, x['record'], x['field'], x['value'], x['old'], *(self.told[i] for i in x.get('finds', [])[:1] if i in self.told))
         if not got:
             return None
         if not x.get('undone'):

@@ -782,6 +782,34 @@ class People(Base):
         self.assertEqual((change('AB', 3, 'Private credit; Hedge fund', 'Private credit'), reads()), ('saved', 'Private credit'))  # what the person put there, by itself
         self.assertEqual((change('XLSX', 4, 'Private credit', 'Merchant bank'), change('AB', 5, 'Merchant bank', 'Bulge bracket'), reads()), ('saved', 'saved', 'Bulge bracket'))  # another answer altogether
 
+    def test_an_edit_that_waited_is_judged_by_what_its_writer_saw(self):
+        firm = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
+        send = lambda by, n, type_, record, field, told, value: self.store.add([dict(id=f'w{n}', kind='change', type=type_, record=record, label='x', field=field, old=told, value=value, source='', at=self.at, by=by)], approve=True)[0]['result']
+        reads = lambda record, field: next(r for r in self.store.for_ask()['records'] if r['id'] == record)['values'].get(field, '')
+        self.assertEqual([send('XLSX', 1, 'firm', firm, 'Firm type', 'Elite boutique', 'Hedge fund'), send('CD', 2, 'firm', firm, 'Firm type', 'Hedge fund', 'Merchant bank'),
+                          send('AB', 3, 'firm', firm, 'Firm type', 'Hedge fund', 'Hedge fund; Private credit')], ['saved', 'saved', 'waiting'])  # AB's page still showed the first
+        self.store.decide(self.store.view()['queue'][0]['id'], 'approved')
+        self.assertEqual(reads(firm, 'Firm type'), 'Merchant bank')
+        self.assertEqual(send('XLSX', 4, 'program', 'PRG-0001', 'Location', 'New York, NY', 'Hushed Town'), 'saved')
+        self.store.undo(self.store.view()['activity'][0]['id'])
+        self.assertEqual(send('AB', 5, 'program', 'PRG-0001', 'Location', 'Hushed Town', 'Hushed Town, Boston'), 'waiting')
+        self.store.decide(self.store.view()['queue'][0]['id'], 'approved')
+        self.assertEqual(reads('PRG-0001', 'Location'), 'New York, NY')
+
+    def test_a_choice_of_the_updater_or_of_a_joined_record_may_be_read(self):
+        firm = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
+        send = lambda by, n, record, told, value: self.store.add([dict(id=f'u{n}', kind='change', type='firm', record=record, label='x', field='Firm type', old=told, value=value, source='', at=self.at, by=by)], approve=True)[0]['result']
+        reads = lambda record: next(r for r in self.store.for_ask()['records'] if r['id'] == record)['values'].get('Firm type', '')
+        was = lambda record: next(r for r in self.store.view()['records'] if r['id'] == record)['values'].get('Firm type', '')
+        send('XLSX', 1, firm, was(firm), 'Elite boutique; Hedge fund')
+        send('AB', 2, firm, was(firm), 'Elite boutique; Private credit')  # the updater says Elite boutique too
+        self.assertEqual(reads(firm), was(firm))
+        self.store.add([self.item('firm', {'Firm': n, 'Website domain': f'{n[:4].lower()}.example', **more}) for n, more in (('Left Partners', {'Firm type': 'Private equity'}), ('Kept Partners', {}))], approve=True)
+        gone, kept = (next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == n) for n in ('Left Partners', 'Kept Partners'))
+        self.store.merge(kept, gone)
+        send('AB', 3, kept, 'Private equity', 'Private equity; Private credit')
+        self.assertEqual((was(kept), reads(kept)), ('Private equity; Private credit',) * 2)
+
     def test_the_names_of_what_the_workbooks_added_are_kept_from_ask(self):
         """A field, a kind of record and a list, in every file the assistant gets and in what it is told. What people made is there."""
         kind = lambda name, prefix, field: {'type': fold_(name), 'make': dict(one=name, many=f'{name}s', menu=f'{name} menu', prefix=prefix, title='Title', link='Link', fields=[{'name': 'Title', 'kind': 'text'}, {'name': 'Link', 'kind': 'link'}, {'name': field, 'kind': 'text'}])}
