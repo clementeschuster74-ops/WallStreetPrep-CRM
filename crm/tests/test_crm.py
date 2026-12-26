@@ -1741,5 +1741,16 @@ class Kept(unittest.TestCase):
         self.assertEqual(intake._fold.cache_info().currsize, 1)  # 'Hollis', and none of the long ones
 
 
+class Saving(Base):
+    def test_a_saved_file_has_the_bytes_json_dump_writes(self):
+        value = {'name': 'Zoë Ångström – “Pell” 東京 \u2028', 'nested': {'deep': [[1, {'a': None}], []], 'none': {}}, 'empty': [], 'numbers': [0, -1, 2.5, 1e30, True, False, 10**20]}
+        for name in (store.OWN, PUBLIC):
+            save(self.private, name, value)
+            with open(self.data.parent / 'dumped', 'w', encoding='utf-8') as out:
+                json.dump(value, out, ensure_ascii=False, indent=1)
+                out.write('\n')
+            self.assertEqual((self.private / name).read_bytes(), (self.data.parent / 'dumped').read_bytes())
+
+
 if __name__ == '__main__':
     unittest.main()
