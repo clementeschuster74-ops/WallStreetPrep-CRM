@@ -201,13 +201,15 @@
     top = (type) => T[kinOf(type)[0]],
     adds = (type) => html`${icon('plus')}<span class="word">Add ${kinOf(type).length < 2 ? an(T[type]) : html`<span class="sr">${an(T[type])}</span>`}</span>`
   on({ kin: (e) => (e.dataset.name === T[state().type]?.many ? App.acts.view({ dataset: { name: 'All' } }) : App.go(e.dataset.name)) })
+  /* The number on the tab Starred. A star puts it right without drawing the list: see drawStar in app.js. */
+  App.starred = (type) => Query.run(D.records, { type, stars: S.stars }).length
   /* Ready-made and saved views, as tabs with their counts. What a saved one can do sits behind its own button. */
   function views(type, L) {
     const l = viewsOf(type),
       now = viewOf(type, L),
       moved = now?.own && !viewIs(now, L, type),
       t = T[type],
-      starred = Query.run(D.records, { type, stars: S.stars }).length
+      starred = App.starred(type)
     const tab = (name, on, n, act) => ({ name: name === 'All' ? allOf(type) : l.find((v) => v.name === name)?.short || name, on, n, do: act, data: name })
     const own = now?.own && !L.stars
     return html`${App.tabs('Views', [...l.flatMap((v) => (v.name === 'All' && !v.own ? family(type, tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view')) : tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view'))), tab('Starred', L.stars, starred, 'starred')], Query.run(D.records, { type }).length)}
