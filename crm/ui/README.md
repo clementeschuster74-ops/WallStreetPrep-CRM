@@ -247,10 +247,11 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
 `python3 crm/ui/team/pack.py COPY OUT` takes the finished copy (the pages, and `data/` with the records in files) and writes one
 that opens in steps, with the same screens:
 
-1. `index.html` holds the frame, the styles and the scripts Home needs. Its first lines (`head.js`) ask at once for what the address
-   shows: Home's few records, or the columns of one list and the scripts of the lists. Home counts from what the copy knew on its day,
-   and stays right on later days.
-2. Every record. Until then every other screen is its outline. A list that is opened meanwhile gets its own columns.
+1. `index.html` holds the frame, the styles, the scripts Home needs and the few records it shows. So Home is there after one file. It
+   counts from what the copy knew on its day, and stays right on later days. The first lines of the page (`head.js`) ask at once for the
+   columns of the list of the address, and for the scripts of the lists.
+2. Every record. Until then every other screen is its outline. A list that is opened meanwhile gets its own columns, and Search opens
+   and keeps what is typed.
 3. The logos of the screen, the other scripts and then the history. Until then so are a record's page, the panel, Updates and the
    evidence log, because without it a value would look as if it came from nowhere (`complete` in `js/app.js`).
 4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do.
@@ -261,7 +262,8 @@ one of `LOOKS` in `js/app.js`. Which columns a list comes with stands in `LISTS`
 a wrong list, and `Data.WAIT.what` says which it was. The next time the browser has every record, and no list needs a file of its own.
 
 Every name has the content in it, and the page names the files, so a browser keeps them (also in IndexedDB) and never shows
-an old one. A page whose copy was renewed while it was open says so. What Home reads of a record stands in `READS` in `pack.py`:
+an old one. A page whose copy was renewed while it was open says so. The packer writes beside `OUT` and
+swaps at the end, so a stop halfway leaves the last copy as it was. What Home reads of a record stands in `READS` in `pack.py`:
 a field Home begins to show goes there too, and `tests/check-team.cjs` fails while its numbers differ.
 
 ## Tests

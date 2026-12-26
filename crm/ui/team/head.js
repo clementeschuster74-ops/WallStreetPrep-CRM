@@ -1,18 +1,19 @@
-/* The first lines of the page of the team copy. They ask at once for what the address shows, so that it comes beside the rest of the
-   page and not after it: see data.js. */
+/* The first lines of the page of the team copy. They ask at once for the list of the address, so that it comes beside the rest of the
+   page and not after it: see data.js. What Home shows is in the page. */
 const Copy = ((files) => {
   const sent = {},
     at = location.hash.slice(1) || 'home',
-    path = files.first[at] || files.records
+    path = files.first[at] || files.records,
+    stop = new AbortController()
   let before = '' // the file of the records that this browser has kept (`json` in data.js)
   try {
     before = JSON.parse(localStorage.getItem('crm-copy'))
   } catch {}
   const kept = before === files.records // they are all here, which is sooner than anything else
-  if (!kept) {
-    sent[path] = fetch(path)
-    sent[path].catch(() => {})
-    if (at !== 'home') document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: files.scripts.list }))
+  if (!kept && at !== 'home') {
+    sent[path] = { stop, answer: fetch(path, { signal: stop.signal }) }
+    sent[path].answer.catch(() => {})
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: files.scripts.list }))
   }
-  return { files, sent, before, kept }
+  return { files, at, sent, before, kept }
 })(/* files */)

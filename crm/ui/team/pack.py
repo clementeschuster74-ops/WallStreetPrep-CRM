@@ -3,10 +3,9 @@
 COPY is the finished copy: the pages of crm/ui/ with js/ask/, data/records.json, data/activity.json, data/rest.json and the
 logos beside them. OUT is the same copy in files that come in the order a person needs them (data.js here says which):
 
-  index.html        the frame, the styles and the scripts Home needs
+  index.html        the frame, the styles, the scripts Home needs and what it shows
   js/list-*.js      the scripts of the lists
   js/more-*.js      the other scripts
-  data/home-*       what Home shows
   data/programs-*   the columns that this list shows, and so for each list
   data/records-*    every record, as one list for each field
   data/history-*    what changed and where each value came from, without what the records say already
@@ -23,6 +22,7 @@ import re
 import shutil
 import sys
 from collections import Counter
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,7 +30,7 @@ sys.path[:0] = [str(HERE.parents[1] / 'engine')]
 from intake import fold
 
 # What Home and the frame are made of. Every other script of js/load.js comes after them.
-FIRST = ('kit', 'motion', 'rules', 'query', 'data', 'shape', 'app', 'screens/timeline', 'screens/home')
+FIRST = ('kit', 'motion', 'rules', 'query', 'data', 'shape', 'app', 'screens/timeline', 'screens/home', 'screens/find')
 LIST = ('groups', 'screens/list', 'screens/tracker', 'screens/compare')
 # What Home reads of a record. Of any other field of an event it only has to know that it is filled in.
 READS = {
@@ -77,6 +77,9 @@ def records(all_, types):
     """Every record: for each kind, the ids and one list for each field, with 0 where a record has none."""
     order, out, more = [], {}, {}
     for r in all_:
+        for f, x in r['values'].items():
+            if f == '__proto__' or type(x) in (int, float) and not x:
+                sys.exit(f'{r["id"]}, {f}: the copy cannot hold {x!r} there')
         if not order or order[-1][0] != r['type']:
             order.append([r['type'], 0])
         order[-1][1] += 1
@@ -97,19 +100,26 @@ def records(all_, types):
 
 def history(activity, all_, types):
     """Every change, newest first. 0 stands for what the record says itself: its name, the value it has now, its own link. A 1 for a
-    source is that of the change before, and a number for the words of a page points at the change that has them, from 1."""
+    source is that of the change before, and a number for the words of a page points at the change that has them, from 1.
+    A change that does not fit this, such as one whose record is gone, stands in `more` as it is."""
     at = {r['id']: i for i, r in enumerate(all_)}
-    names, words, out, before, last = [], {}, {k: [] for k in ('at', 'by', 'record', 'label', 'field', 'old', 'value', 'source', 'quote')}, {}, 0
+    names, words, out, last = [], {}, {k: [] for k in ('at', 'by', 'record', 'label', 'field', 'old', 'value', 'source', 'quote')}, 0
+    day = link = ''
     known = {'id', *out}
     more = {}
     for i, a in enumerate(activity):
+        if a['record'] not in at or not all(isinstance(a.get(k, '' if k == 'quote' else None), str) for k in out) or not all(a.get(k) for k in ('at', 'by', 'label')):
+            more[i] = {k: x for k, x in a.items() if k != 'id'}
+            for k, l in out.items():
+                l.append(1 if k == 'source' else '' if k == 'quote' else 0)
+            continue
         r = all_[at[a['record']]]
         t, v = types[r['type']], r['values']
         title = v.get(t['title'])
         name = f"{v.get('Firm')}, {title}" if r['type'] == 'program' else title
         if a['by'] not in names:
             names.append(a['by'])
-        out['at'].append(0 if a['at'] == before.get('at') else a['at'])
+        out['at'].append(0 if a['at'] == day else a['at'])
         out['by'].append(names.index(a['by']))
         out['record'].append(at[a['record']] - last)
         last = at[a['record']]
@@ -117,14 +127,14 @@ def history(activity, all_, types):
         out['field'].append(a['field'])
         out['old'].append(a['old'])
         out['value'].append(0 if a['value'] == (v.get(a['field']) if a['field'] else title) else a['value'])
-        out['source'].append(1 if a['source'] == before.get('source') else 0 if a['source'] == v.get(t['link']) else a['source'])
+        out['source'].append(1 if a['source'] == link else 0 if a['source'] == v.get(t['link']) else a['source'])
+        day, link = a['at'], a['source']
         q = a.get('quote', '')
         out['quote'].append(words[q] if q in words else q)
         if q:
             words.setdefault(q, i + 1)
         if set(a) - known:
             more[i] = {k: x for k, x in a.items() if k not in known}
-        before = a
     return dict(out, names=names, more=more)
 
 
@@ -141,12 +151,18 @@ def for_home(all_, activity, rest, types, logo_of):
     events = [r for r in of('event') if v(r, 'Date') >= day]
     lines, latest = [], []
     for a in activity:
+        if a.get('undone'):
+            continue
         lines.append(a)
-        if not a.get('undone') and a['record'] in by_id and a['record'] not in latest:
+        if a['record'] in by_id and a['record'] not in latest:
             latest.append(a['record'])
             if len(latest) == 5:
                 break
     latest = [by_id[i] for i in latest]
+    # One that several search firms or schools list is a line that names or counts them all.
+    beside = lambda r: (r['type'], v(r, 'Date'), v(r, 'Period'))
+    days = {beside(r) for r in latest if r['type'] in ('headhunter', 'event')}
+    shared = [r for r in all_ if beside(r) in days]
     short = lambda x: re.sub(r' (and co|and company|partners|capital|securities|advisors|university|college|llc|lp|inc)$', '', fold(x))  # as in rules.js
     named = {}
     for r in all_:
@@ -155,7 +171,7 @@ def for_home(all_, activity, rest, types, logo_of):
             for k in {fold(t), short(t)}:
                 named.setdefault((r['type'], k), []).append(r)
     refs = lambda r: [x for f in types[r['type']]['fields'] if f.get('kind') == 'ref' and v(r, f['name']) for k in (fold(v(r, f['name'])), short(v(r, f['name']))) for x in named.get((f['to'], k), [])]
-    mine = [*programs, *events, *latest]
+    mine = [*programs, *events, *latest, *shared]
     ids = {r['id'] for r in mine} | {x['id'] for r in mine for x in refs(r)}
     reads = lambda r: [*READS.get(r['type'], r['values']), types[r['type']]['title']]
     cut = lambda r: dict(id=r['id'], type=r['type'], values={k: x if k in reads(r) else 1 for k, x in r['values'].items() if k in reads(r) or r['type'] == 'event'})
@@ -211,15 +227,28 @@ def in_order(all_, types, schema, logo_of):
 
 
 def pack(copy, out):
-    copy, out = Path(copy), Path(out)
-    if out.exists() and any(out.iterdir()) and not (out / 'data').is_dir():
+    """Written beside OUT, which it replaces when all of it is there."""
+    copy, out = Path(copy).resolve(), Path(out).resolve()
+    if copy == out or copy in out.parents or out in copy.parents:
+        sys.exit('OUT has to be a folder apart from COPY')
+    if out.exists() and any(out.iterdir()) and (not (out / 'data').is_dir() or (out / 'js/load.js').exists()):
         sys.exit(f'{out} holds something else')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f'.{out.name}-', dir=out.parent) as t:
+        new, old = Path(t) / 'new', Path(t) / 'old'
+        write(copy, new)
+        if out.exists():
+            out.rename(old)
+        new.rename(out)
+
+
+def write(copy, out):
+    """Every file of the copy that opens fast, in OUT, a new folder."""
     read = lambda n: (copy / n).read_text(encoding='utf-8')
     load = lambda n: json.loads(read(n))
     schema, all_, activity, rest = load('schema.json'), load('data/records.json'), load('data/activity.json'), load('data/rest.json')
     types = schema['types']
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    out.mkdir()
 
     def put(name, text):
         """A file with its content in its name."""
@@ -263,18 +292,19 @@ def pack(copy, out):
         sys.exit('A script holds words that would end it inside a page')
     if 'ask/asker' in code and (copy / 'data/ask.json').is_file():
         path, asker = put('data/ask.json', read('data/ask.json')), code['ask/asker']
-        if asker.count("'data/ask.json'") != 1:
+        call = "get('data/ask.json', 'json')"
+        if asker.count(call) != 1 or asker.count("'data/ask.json'") != 1:
             sys.exit('js/ask/asker.js does not load data/ask.json once')
-        code['ask/asker'] = asker.replace("'data/ask.json'", f"'{path}'")
+        code['ask/asker'] = asker.replace(call, f"Data.forAsk('{path}', get('{path}', 'json'))")
     lists, later = [n for n in order if n in LIST], [n for n in order if n not in FIRST and n not in LIST]
     joined = lambda l: '\n'.join(f'/* {n} */\n{code[n]}' for n in l)
     screens = lambda l, more='': {m[1] for n in l for m in re.finditer(r"\bscreen\(\s*'(\w+)'(.*?)(?=\bscreen\(|\Z)", code[n], re.S) if more in m[2]}
     files = dict(
         records=put('data/records.json', small(all_rest)),
         history=put('data/history.json', small(history(activity, all_, types))),
-        first=dict(home=put('data/home.json', small(home)), **{types[t]['many']: put(f"data/{types[t]['many']}.json", small(for_list(all_, rest, types, reads))) for t, reads in LISTS.items() if t in has}),
+        first={types[t]['many']: put(f"data/{types[t]['many']}.json", small(for_list(all_, rest, types, reads))) for t, reads in LISTS.items() if t in has},
         logos=[[put('data/logos.json', folded(l)), [whose[n] for n in l]] for l in (first, *packs)],
-        scripts=dict(list=put('js/list.js', joined(lists)), more=put('js/more.js', joined(later))),
+        scripts=dict(list=put('js/list.js', joined(lists) + "\nApp.here('list')\n"), more=put('js/more.js', joined(later))),
         screens=dict(list=sorted(screens(lists)), more=sorted(screens(later))),
         told=sorted(screens([*lists, *later], 'history: true')),
     )
@@ -291,9 +321,9 @@ def pack(copy, out):
     page = page.replace('</head>', f'<style>\n{css}</style>\n  </head>').replace(script, f'''<script>
 const SCHEMA = {inside(schema)}
 {joined(n for n in order if n in FIRST)}
-{(HERE / 'first.js').read_text(encoding='utf-8')}</script>''')
+{(HERE / 'first.js').read_text(encoding='utf-8')}</script>
+    <script type="application/json" id="home">{inside(home)}</script>''')
     (out / 'index.html').write_text(page, encoding='utf-8')
-    return files
 
 
 if __name__ == '__main__':

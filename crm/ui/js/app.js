@@ -193,7 +193,7 @@ const App = (() => {
         fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
       if (first) await Promise.race([logosHere, new Promise((r) => setTimeout(r, 600))])
       render()
-      for (const f of waited.splice(0)) f()
+      App.here?.('records') // what was pressed meanwhile goes on (team/first.js)
       if (fresh.length) tellDrops(fresh)
     } catch (e) {
       if (!D.loaded) D.trouble = e.message
@@ -728,7 +728,7 @@ const App = (() => {
     <div class="side-mid"><div class="links">${link('home')}${link('programs', T.program.menu, tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
     ${groups().map((g) => html`<div class="links" role="group" aria-label="${g.name}"><b>${g.name}</b>${g.types.map((k) => link(T[k].many, T[k].menu, tile(k)))}</div>`)}
     <div class="links" role="group" aria-label="Tools"><b>Tools</b>${link('blanks')}${link('fields')}<button class="keys" data-do="hotkeys" ${S.fold ? html`aria-label="Shortcuts"` : ''}>${tile('keys')}<span>Shortcuts</span></button></div>
-    ${kept()}</div><div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? html`Job boards read ${K.ago(D.checkedAt)}.<br>${D.campusAt ? `School calendars read ${K.ago(D.campusAt)}.` : K.plural(D.records.length, 'record') + ' saved.'}` : D.loaded ? '' : html`${Shape.bar(104)}<br>${Shape.bar(116)}<br>${Shape.bar(40)}`}</p>`}</div>`
+    ${kept()}</div><div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? html`Job boards read ${K.ago(D.checkedAt)}.<br>${D.campusAt ? `School calendars read ${K.ago(D.campusAt)}.` : D.loaded ? K.plural(D.records.length, 'record') + ' saved.' : ''}` : D.loaded ? '' : html`${Shape.bar(104)}<br>${Shape.bar(116)}<br>${Shape.bar(40)}`}</p>`}</div>`
   const bar = () =>
     html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`
   /* While the records load: the page as it was last time, without its words (shape.js). The first time, what the page draws by
@@ -756,8 +756,7 @@ const App = (() => {
   const at = () => `${S.at.name}/${S.at.arg}`,
     complete = () => (D.loaded ? !screens[S.at.name].soon && (!D.late || !screens[S.at.name].history) : D.early === at())
   /* A list with only its columns can be read, narrowed and opened. Whatever else is pressed on it is done once every record is here. */
-  const LOOKS = 'open star pop shut shutall bank moreof kin view starred season split by group sort turnsort unfilter unbunch clear filterfield'.split(' '),
-    waited = []
+  const LOOKS = 'open star pop shut shutall bank moreof kin view starred season split by group sort turnsort unfilter unbunch clear filterfield'.split(' ')
   let short = '' // a list that turned out to need more than its columns
   function wait() {
     short = at()
@@ -1001,7 +1000,7 @@ const App = (() => {
     if (inner && inner !== e && e.contains(inner)) return
     if (D.early && S.at.name === 'list' && e.closest('#main') && !LOOKS.includes(e.dataset.do)) {
       ev.preventDefault()
-      waited.push(() => acts[e.dataset.do]?.(e, ev))
+      App.waits('records', () => acts[e.dataset.do]?.(e, ev))
       return wait()
     }
     if (acts[e.dataset.do]?.(e, ev) !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()

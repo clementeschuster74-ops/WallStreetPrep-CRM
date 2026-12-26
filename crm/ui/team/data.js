@@ -1,6 +1,7 @@
 /* The records of the read-only team copy, which open in steps, so that a slow phone shows what was asked for before the rest has come:
 
-     1  Home from the few records it shows, or a list from the columns it shows. head.js asks for those of the address
+     1  Home from the few records it shows, which are in index.html, or a list from the columns it shows. head.js asks for those
+        of the address
      2  every record
      3  where each value came from and what changed, and with them a record's page, Updates and the evidence log
      4  the other logos: those on the screen first, the rest when nothing else is left to do
@@ -40,6 +41,7 @@ const Data = (() => {
         const r = run(files)
         r.onsuccess = () => done(r.result)
         r.onerror = failed
+        if (mode === 'readonly') setTimeout(done, 1000) // one that never answers is as good as none
       })
     } catch {}
   }
@@ -47,30 +49,62 @@ const Data = (() => {
     for (const k of (await kept('readonly', (s) => s.getAllKeys())) || [])
       if (!names.has(k)) kept('readwrite', (s) => s.delete(k))
   }
-  /* Three tries. A file that is gone will not come back: the copy was renewed while this page was open, so only a new page helps. */
-  async function json(path) {
+  /* A file that is gone will not come back: the copy was renewed while this page was open, so only a new page helps. Some hosts say so
+     with 404, others with a page of their own. */
+  const RENEWED = 'This copy has been renewed since you opened it. Load the page again to go on.'
+  function renewed() {
+    App.acts.reload = () => location.reload()
+    return new Error(RENEWED)
+  }
+  async function gone(path) {
+    try {
+      const r = await fetch(path, { signal: AbortSignal.timeout(5000) })
+      return r.status === 404 || (r.ok && (await r.body.getReader().read()).value?.[0] === 60) // "<", with which none of the files begins
+    } catch {}
+    return false
+  }
+  /* The file, or nothing when the host has another answer. One that brings nothing more for 15 seconds is given up. */
+  async function get(path, { stop = new AbortController(), answer = fetch(path, { signal: stop.signal }) } = {}) {
+    let quiet
+    const wait = () => {
+      clearTimeout(quiet)
+      quiet = setTimeout(() => stop.abort(), 15e3)
+    }
+    try {
+      wait()
+      const r = await answer
+      if (!r.ok) return
+      const parts = []
+      for (const from = r.body.getReader(); ; wait()) {
+        const { done, value } = await from.read()
+        if (done) return new Blob(parts)
+        parts.push(value)
+      }
+    } finally {
+      clearTimeout(quiet)
+    }
+  }
+  /* What `read` makes of a file, in three tries. One that was kept and cannot be read is taken out and fetched again. */
+  async function json(path, read) {
     const early = sent[path], // by head.js
       look = !early && (path === files.records ? Copy.kept : Copy.before) // looking takes a while, in which a list would be drawn first
     delete sent[path]
     try {
       const had = look && (await kept('readonly', (s) => s.get(path)))
-      if (had) return JSON.parse(await had.text())
-    } catch {}
+      if (had) return read(JSON.parse(await had.text()))
+    } catch {
+      kept('readwrite', (s) => s.delete(path))
+    }
     for (let left = 2; ; left--) {
-      let r
       try {
-        r = await ((left === 2 && early) || fetch(path))
-        if (r.ok) {
-          const file = await r.blob(),
-            all = JSON.parse(await file.text())
+        const file = await get(path, left === 2 ? early : undefined)
+        if (file) {
+          const all = read(JSON.parse(await file.text()))
           kept('readwrite', (s) => s.put(file, path)).then((k) => k === files.records && Kit.store.set('copy', k)) // for head.js, next time
           return all
         }
       } catch {}
-      if (r?.status === 404) {
-        App.acts.reload = () => location.reload()
-        throw new Error('This copy has been renewed since you opened it. Load the page again to go on.')
-      }
+      if (await gone(path)) throw renewed()
       if (!left) throw new Error('The records did not load. Check your connection and try again.')
       await later(500)
     }
@@ -190,24 +224,29 @@ const Data = (() => {
       if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p, false)))
     }
   }
+  const bytes = (b64) => (Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
   async function bring(p, shown) {
     if (p.state) return
     p.state = 'coming'
     p.shown = shown // or as soon as a drawing asks for it on its way
     busy++
     try {
-      const l = (await (p.file = json(p.path))).map(([type, b64]) => {
+      const l = []
+      let since = performance.now()
+      for (const [type, b64] of await (p.file ||= json(p.path, (l) => l.slice()))) {
         const i = new Image()
-        i.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type }))
-        return i
-      })
+        i.src = URL.createObjectURL(new Blob([bytes(b64)], { type }))
+        l.push(i)
+        if (performance.now() - since > 8) since = (await later(0), performance.now()) // a tap never waits for a whole pack
+      }
       await Promise.all(l.map((i) => i.decode().catch(() => {})))
       held.push(...l)
       l.forEach((i, n) => p.ids[n].forEach((id) => (logos[id] = i.src)))
       p.state = 'here'
       fresh ||= p.shown
     } catch {
-      p.state = p.path && ++p.tries < 3 ? '' : 'gone' // its records keep their first letters
+      p.file = null
+      p.state = ++p.tries < 3 ? '' : 'gone' // its records keep their first letters
     }
     if (--busy) return
     if (fresh) draw()
@@ -230,6 +269,7 @@ const Data = (() => {
 
   /* ---- The steps ---- */
   files.logos.forEach(know)
+  if (Copy.at === 'home' && !Copy.kept) (packs[0].file = json(packs[0].path, (l) => l.slice())).catch(() => {}) // they come while it is drawn
   /* Reading any of `names` of what stands on this waits for every record. */
   const throws = (names, on = {}) => {
     for (const k of names)
@@ -265,33 +305,38 @@ const Data = (() => {
   /* Where the network is quick every record follows at once, and one drawing of all is sooner than one of a part before it. */
   const quick = () => performance.now() < 1000
   const parts = {},
-    /* What Home or a list opens with, asked for once. A list for which every record is kept here already does without. */
+    /* What Home or a list opens with. Home's stands in the page, and that of a list is asked for once, unless every record is kept
+       here already. */
     part = ({ name, arg }) => {
-      const type = name === 'list' && arg,
-        path = files.first[type ? Rules.T[type].many : name],
-        key = `${name}/${arg}`
-      if (!path || (type && whole)) return
-      if (!parts[key]) {
-        const p = (parts[key] = { files: Promise.all([json(path), type && scripts('list')]) })
-        p.files.then(
-          ([all]) => {
-            p.data = { ...all, records: type ? some(all) : unfold(all.records), logos, queue: [], readOnly: true, early: key, late: !!type }
-            const { D, S } = App
-            if (S.at.name === name && S.at.arg === arg) setTimeout(() => D.loaded || App.render(), type && quick() ? 60 : 0)
-          },
-          () => delete parts[key],
-        )
-      }
-      return parts[key]
+      const key = `${name}/${arg}`,
+        path = name === 'list' && !whole && files.first[Rules.T[arg].many],
+        ready = (all, records) => ({ data: { ...all, records, logos, queue: [], readOnly: true, early: key, late: !!path } })
+      if (parts[key]) return parts[key]
+      if (name === 'home')
+        try {
+          const all = JSON.parse(document.getElementById('home').textContent)
+          return (parts[key] = ready(all, unfold(all.records)))
+        } catch {} // the page broke off here, so Home waits for every record
+      if (!path) return
+      const p = (parts[key] = { files: Promise.all([json(path, (all) => ready(all, some(all))), scripts('list')]) })
+      p.files.then(
+        ([{ data }]) => {
+          p.data = data
+          const { D, S } = App
+          if (S.at.name === name && S.at.arg === arg) setTimeout(() => D.loaded || App.render(), quick() ? 60 : 0)
+        },
+        () => delete parts[key],
+      )
+      return p
     }
   let records = null,
     history = null,
     activity = null
   const getRecords = () =>
-    (records ||= json(files.records).then(
-      (all) => {
+    (records ||= json(files.records, (all) => [all, (raw = unfold(all))]).then(
+      ([all, records]) => {
         for (const s of all.rest.sources || []) s.name ||= Kit.site(s.url)
-        return { ...all.rest, records: (raw = unfold(all)) }
+        return { ...all.rest, records }
       },
       (e) => {
         records = null
@@ -299,7 +344,7 @@ const Data = (() => {
       },
     ))
   const getHistory = () =>
-    (history ||= Promise.all([json(files.history), getRecords(), scripts('more')]).then(
+    (history ||= Promise.all([json(files.history, (all) => all.at && all), getRecords(), scripts('more')]).then(
       ([all]) => {
         activity = unroll(all)
         settle()
@@ -321,7 +366,7 @@ const Data = (() => {
     if (waits()) App.render()
     idle = true
     more()
-    tidy(new Set([files.records, files.history, files.first.home, ...packs.map((p) => p.path)]))
+    tidy(new Set([files.records, files.history, ...packs.map((p) => p.path)]))
   }
   let scripts
   return {
@@ -329,6 +374,17 @@ const Data = (() => {
     can,
     files,
     WAIT,
+    gone,
+    renewed,
+    /* For Ask, whose file is loaded by its own script (pack.py puts this around it). */
+    forAsk: (path, got) =>
+      got.catch(async (e) => {
+        if (await gone(path)) {
+          e.message = renewed().message
+          App.toast(e.message, 'Load it again', () => location.reload())
+        }
+        throw e
+      }),
     /* Gives App what the screen it is at can be drawn from before every record is here, and nothing of another one. */
     early(at) {
       const { D, take } = App,
@@ -346,7 +402,7 @@ const Data = (() => {
       const { name } = App.S.at
       /* What the opened screen shows comes before everything else, and Home's logos with it, unless this browser has it all. */
       if (!Copy.kept) {
-        await part(App.S.at)?.files.catch(() => {})
+        await part(App.S.at)?.files?.catch(() => {})
         if (name === 'home') bring(packs[0], true)
         if (!quick()) await packs[0].file?.catch(() => {})
       }
