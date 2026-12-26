@@ -1047,6 +1047,10 @@ const flow = (name, hash, run, o = {}) =>
       await press('after ' + k, () => {})
     }
     await press('and on', key('x'))
+    /* A question may start with an empty line, and the caret stays where it is. */
+    await p.fill('#askbox', '')
+    for (const k of ['Shift+Enter', 'a', 'b', 'ArrowLeft']) await press('an empty line, ' + k, key(k))
+    A.deepEqual(await p.evaluate(() => [document.querySelector('#askbox').value, document.activeElement.selectionStart]), ['\nab', 2])
   })
   flow('a star closes an open menu, plays once, shows on Home, and stays when the server refuses it or the page is read again', 'firms', async (p, { toast }) => {
     await p.emulateMedia({ reducedMotion: 'no-preference' })
