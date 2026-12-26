@@ -1676,4 +1676,87 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.textContent('#main h1'), 'Internships')
     A.equal(await p.locator('table.grid tbody tr.child').count(), n)
   })
+  for (const how of ['a pasted link', 'the page of a saved program'])
+    flow(`${how} that is still being read leaves a form started since alone`, 'home', async (p) => {
+      await p.evaluate(() => {
+        PreviewData.read = () => new Promise((done) => (window.answer = () => done({ title: 'Analyst', text: 'Northgate Securities 2028 Summer Analyst. Apply by January 20, 2027.' })))
+      })
+      if (how === 'a pasted link') await add(p, 'https://northgate.example/jobs/99887-analyst')
+      else {
+        await p.evaluate(() => App.go(App.D.records.find((r) => r.type === 'program' && r.values.Status === 'Opened' && r.values['Application link'] && App.asks(r).length).id))
+        await p.click('[data-do=readposting]')
+      }
+      await p.waitForSelector('.steps.live')
+      await p.waitForFunction(() => window.answer)
+      await p.keyboard.press('Escape')
+      await p.evaluate(() => App.go('questions'))
+      await p.click('.head [data-do=addtype]')
+      await p.fill('#add-question', 'How do you value a company with no profits?')
+      await p.evaluate(() => window.answer())
+      await p.waitForTimeout(100)
+      A.equal(await p.inputValue('#add-question'), 'How do you value a company with no profits?')
+    })
+  flow('a form chosen right after typing stays', 'home', async (p) => {
+    await add(p, 'Calder')
+    await p.waitForSelector('.kinds [data-type=firm]')
+    await p.locator('#addbox').pressSequentially(' Row')
+    await p.evaluate(() => document.querySelector('.kinds [data-type=firm]').click())
+    await p.waitForTimeout(400) // the box is read 0.3 s after the last key
+    A.equal(await p.inputValue('#add-firm'), 'Calder Row')
+  })
+  flow('what is typed stays when the page is drawn again by itself', 'programs', async (p) => {
+    /* A box whose words no screen keeps says so with data-keep. */
+    const stays = async (box, words) => {
+      await p.fill(box, words)
+      await p.evaluate(() => App.hold({ ...App.D, activity: [{ id: 'z' + Math.random(), at: new Date().toISOString(), by: 'you', record: 'PRG-0001', label: 'x', field: 'Notes', value: 'y' }, ...App.D.activity] }))
+      A.equal(await p.inputValue(box), words)
+    }
+    await p.click('#saveview')
+    await stays('#viewname', 'My London list')
+    await p.evaluate(() => App.go('fields'))
+    await p.locator('[data-do=fopen]').first().click()
+    await stays('#termnew', 'Quant trading')
+    await p.evaluate(() => {
+      App.waiting()[0].url = ''
+      App.S.updates.tab = 'wait'
+      App.go('updates')
+    })
+    await p.waitForSelector('[data-form=addlink] input')
+    await stays(`[id="${await p.locator('[data-form=addlink] input').first().getAttribute('id')}"]`, 'https://northgate.example/students/2028')
+  })
+  flow('a key held down answers or skips one blank, not the ones after it', 'blanks', async (p) => {
+    await p.evaluate(() => {
+      const add = PreviewData.add
+      window.sent = 0
+      PreviewData.add = (...a) => (window.sent++, add(...a))
+    })
+    const hold = async (key) => {
+      for (let i = 0; i < 12; i++) {
+        await p.keyboard.down(key)
+        await p.waitForTimeout(30)
+      }
+      await p.keyboard.up(key)
+    }
+    await p.locator('.viewbar [data-name=club]').click()
+    const skipped = () => p.evaluate(() => App.S.blanks.skip.length)
+    for (let i = 0; i < 9 && !(await p.locator('.answers .btn').count()); i++) await p.click('[data-do=bskip]')
+    await hold('1')
+    A.equal(await p.evaluate(() => window.sent), 1)
+    const was = await skipped()
+    await hold('s')
+    A.equal(await skipped(), was + 1)
+  })
+  flow('a window made narrower keeps what is being typed about a record', 'firms', async (p) => {
+    const id = await p.evaluate(() => {
+      const id = App.D.records.find((r) => r.type === 'firm').id
+      App.openRecord(id)
+      App.acts.edit({ dataset: { id, f: 'Notes' } })
+      return id
+    })
+    await p.fill('#edit-notes', 'Half a paragraph')
+    await p.setViewportSize({ width: 1100, height: 800 })
+    await p.waitForFunction((id) => location.hash === '#' + id, id)
+    await p.waitForSelector('#main h1:not([aria-busy] h1)')
+    A.equal(await p.inputValue('#edit-notes'), 'Half a paragraph')
+  })
 })
