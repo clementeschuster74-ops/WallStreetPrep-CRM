@@ -1546,4 +1546,134 @@ const flow = (name, hash, run, o = {}) =>
     A.match(await row('Pell River Capital'), /No deadline given/)
     A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/)
   })
+  /* data/openings.json holds a firm, a day and a page, and names no program. */
+  flow('an announced opening of next summer in the US shows only in lists it belongs to', 'programs', async (p) => {
+    const firm = 'Test Firm 8'
+    await p.evaluate((firm) => {
+      App.take({
+        ...App.D,
+        records: [
+          ...App.D.records,
+          { id: 'FIR-908', type: 'firm', values: { Firm: firm, 'Firm type': 'Bulge bracket' } },
+          { id: 'PRG-9801', type: 'program', values: { Firm: firm, 'Program name': 'Analyst', Cycle: 'Full-time 2027', Region: 'US', Status: 'Closed' } },
+          { id: 'PRG-9802', type: 'program', values: { Firm: firm, 'Program name': 'London analyst', Cycle: 'Summer 2027', Region: 'UK', Status: 'Closed' } },
+        ],
+        openings: [{ firm, on: Kit.plus(Kit.today(), 9), url: '' }],
+      })
+    }, firm)
+    const days = async (where) => {
+        await p.evaluate((where) => {
+          App.openList('program', { where, look: 'calendar' })
+          App.S.lists.program.month = Kit.plus(Kit.today(), 9).slice(0, 7)
+          App.render()
+        }, where)
+        await p.waitForSelector('.cal')
+        return p.locator('.cal li.opens').count()
+      },
+      told = async (where) => {
+        await p.evaluate((where) => App.openList('program', { where, look: 'tracker' }), where)
+        await p.waitForSelector('.tracker')
+        return p.locator(`.tracker tbody tr:has-text("${firm}") .pill:has-text("Opens")`).count()
+      },
+      lists = {
+        ours: { Kind: ['Internship'], 'Recruiting region': ['US and Canada'] },
+        season: { Cycle: ['Summer 2028'], 'Program type': ['Summer analyst'] },
+        firm: { Firm: [firm] },
+        type: { 'Firm type': ['Bulge bracket'] },
+        jobs: { Kind: ['Full-time'], 'Recruiting region': ['US and Canada'] },
+        europe: { Kind: ['Internship'], 'Recruiting region': ['Europe'] },
+        other: { Firm: ['Northgate Securities'] },
+      },
+      got = {}
+    for (const [k, where] of Object.entries(lists)) got[k] = await days(where)
+    A.deepEqual(got, { ours: 1, season: 1, firm: 1, type: 1, jobs: 0, europe: 0, other: 0 }, 'the calendar')
+    A.deepEqual([await told(lists.ours), await told(lists.jobs), await told(lists.europe)], [1, 0, 0], 'the tracker')
+    await days(lists.ours)
+    await p.fill('#q', 'northgate')
+    await p.waitForFunction(() => !document.querySelector('.cal li.opens'))
+  })
+  flow('a London program shows the days its firm opened in London, and Compare seasons has them too', 'home', async (p) => {
+    await p.evaluate(() => {
+      const mk = (n, v) => ({ id: 'PRG-96' + n, type: 'program', values: { Firm: 'Test Firm 9', 'Program name': 'Banking analyst ' + n, 'Program type': 'Summer analyst', Status: 'Closed', ...v }, from: {} })
+      App.take({
+        ...App.D,
+        records: [
+          ...App.D.records,
+          { id: 'FIR-909', type: 'firm', values: { Firm: 'Test Firm 9', 'Firm type': 'Bulge bracket' } },
+          mk('01', { Cycle: 'Summer 2027', Region: 'US', 'Opened on': '2026-01-05' }),
+          mk('02', { Cycle: 'Summer 2026', Region: 'US', 'Opened on': '2025-01-15' }),
+          mk('03', { Cycle: 'Summer 2027', Region: 'UK', 'Opened on': '2026-09-01', Deadline: '2026-11-30' }),
+          mk('04', { Cycle: 'Summer 2026', Region: 'UK', 'Opened on': '2025-09-03', Deadline: '2025-11-20' }),
+        ],
+      })
+      App.go('PRG-9603')
+    })
+    const days = async () => (await p.locator('.timing li small').allTextContents()).map((t) => t.replace(/,? ?clos.*/, ''))
+    await p.waitForSelector('.timing')
+    A.deepEqual((await days()).map((t) => /\w{3,9} \d+/.exec(t)[0].slice(0, 5)), ['Sep 1', 'Sep 3'])
+    await p.evaluate(() => App.go('PRG-9601'))
+    await p.waitForSelector('.timing :text("Jan 5")')
+    await p.evaluate(() => App.openList('program', { where: { Kind: ['Internship'], 'Recruiting region': ['Europe'] }, look: 'compare' }))
+    const row = p.locator('.compare tr:has-text("Test Firm 9")')
+    await row.locator(':text("Opened Sep 1")').first().waitFor()
+    A.match(await row.textContent(), /Sep 1, 2026.*Nov 30, 2026.*Sep 3, 2025.*Nov 20, 2025/)
+  })
+  flow('a view saved under a group that has since been split still shows its firms', 'home', async (p) => {
+    const old = { name: 'Funds', where: { 'Firm group': ['Private equity, credit and VC', 'Hedge fund'] } },
+      now = ['Private equity', 'Venture capital', 'Private credit', 'Growth equity or VC, to sort', 'Hedge fund'],
+      of = () => p.evaluate(() => App.S.saved.firm[0].where['Firm group'])
+    await p.evaluate((v) => localStorage.setItem('crm-views', JSON.stringify({ firm: [v] })), old)
+    await p.reload()
+    await p.waitForSelector('#main h1:not([aria-busy] h1)')
+    A.deepEqual(await of(), now)
+    await p.evaluate(() => App.go('firms'))
+    await p.click('[data-do=view][data-name=Funds]')
+    await p.waitForSelector('.viewbar [aria-pressed=true]:has-text("Funds")')
+    A.ok((await p.locator('#main table.grid tbody tr[data-key^=tr]').count()) > 0)
+    /* The same for one that the server kept for the person. */
+    await p.evaluate((v) => {
+      App.D.loaded = false
+      App.take({ ...App.D, mine: { stars: [], views: { firm: [{ ...v, where: { 'Firm group': ['Growth equity', 'Private equity'] } }] } } })
+    }, old)
+    A.deepEqual(await of(), ['Private equity'])
+  })
+  flow('a calendar and a timeline of all programs say which are full-time or in Europe, and a line opens only its own', 'home', async (p) => {
+    const day = await p.evaluate(
+      (l) => {
+        const day = Kit.plus(Kit.today(), 3)
+        App.take({ ...App.D, records: [...App.D.records, ...l.map((r) => ({ ...r, values: { ...r.values, ...(r.id < 'PRG-9003' ? { Deadline: day } : {}) } }))] })
+        App.openList('program', { where: {}, look: 'calendar' })
+        App.S.lists.program.month = day.slice(0, 7)
+        App.render()
+        return day
+      },
+      [
+        program(1, { Firm: 'Stonevale Bank', Cycle: 'Full-time 2027' }),
+        program(2, { Firm: 'Calder Row Partners', Region: 'UK', Cycle: 'Summer 2027' }),
+        program(3, {}),
+        program(4, {}),
+        program(5, { Cycle: 'Full-time 2027' }),
+        program(6, { Region: 'UK' }),
+      ],
+    )
+    const at = (firm) => p.locator(`.cal ol > li:has(time[datetime="${day}"]) ul li`, { hasText: firm }),
+      line = (firm) => p.locator('.lanes li', { hasText: firm }),
+      look = (where, look) => p.evaluate((o) => App.openList('program', o), { where, look })
+    await at('Stonevale Bank').locator('.jobtag:has-text("Full-time")').waitFor()
+    await at('Calder Row Partners').locator('.jobtag:text-is("Europe")').waitFor()
+    await look({}, 'timeline')
+    await line('Stonevale Bank').locator('.jobtag:has-text("Full-time")').first().waitFor()
+    await line('Calder Row Partners').locator('.jobtag:text-is("Europe")').first().waitFor()
+    const pell = line('Pell River Capital').filter({ hasText: 'internships' })
+    A.match(await pell.textContent(), /internships and 1 full-time job.*Some Europe/)
+    /* Among internships in the US nothing has to be said, and the line stands for those alone. */
+    await look(undefined, 'timeline')
+    await pell.waitFor()
+    A.equal(await p.locator('.lanes .jobtag').count(), 0)
+    const n = parseInt(/\d+ internships/.exec(await pell.textContent()))
+    await pell.locator('a').click()
+    await p.waitForSelector('table.grid')
+    A.equal(await p.textContent('#main h1'), 'Internships')
+    A.equal(await p.locator('table.grid tbody tr.child').count(), n)
+  })
 })
