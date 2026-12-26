@@ -19,6 +19,7 @@ const App = (() => {
     gaps: null, // what is missing, worked out by the server (engine/gaps.py)
     names: {},
     loaded: false,
+    readOnly: !!Data.NO, // the team copy says so itself, so that no button to add shows while it loads and then goes away
     trouble: '',
   }
   const S = {

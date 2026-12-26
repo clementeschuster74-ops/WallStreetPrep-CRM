@@ -520,7 +520,7 @@
     const s = R.sponsors(r, D.records)
     if (!s.value) return html`<span class="none" title="No posting read yet" aria-label="Not known yet">–</span>`
     return s.firm
-      ? html`<span class="share" title="${App.visaFrom(s)}">${s.value}<small>firm</small></span>`
+      ? html`<span class="share" title="${App.visaFrom(s)}">${fit(s.value)}<small>firm</small></span>`
       : html`<span class="${s.by === 'silence' ? 'silent' : 'fit'}" title="${s.by === 'silence' ? 'The posting says nothing about visas' : s.value}">${s.value}</span>`
   }
   /* One cell: a firm or school as its mark and name, a choice as a colored tag, a number to the right, a dash for nothing. */
@@ -555,7 +555,7 @@
       chosen = new Set(L.chosen),
       span = cols.length + 1,
       left = groups.reduce((n, g) => n + (g.shut ? 0 : g.n - g.shown.length), 0),
-      W = columns(type, cols, [72])
+      W = columns(type, cols, [D.readOnly ? 44 : 76]) // the star, and a box to choose the row
     /* A box that picks many rows at once: checked when all of them are, a dash when some are. */
     const pick = (attrs, rows, words) => {
       if (D.readOnly) return ''
@@ -639,7 +639,7 @@
       cols = [...(bare ? [] : [t.title]), ...t.columns.filter((n) => n !== t.title && !skip?.includes(n))]
         .map((n) => Query.column(type, n))
         .filter(Boolean),
-      W = columns(type, cols, stars ? [40] : [])
+      W = columns(type, cols, stars ? [44] : [])
     return html`<div class="boxed-grid"><table class="grid">${W.cols}<thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === (bare || t.title) ? 'title' : isNumber(f) ? 'num' : ''}"><span>${App.fieldIcon(f)}<span class="lbl" title="${R.label(f)}">${R.label(f)}</span></span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody data-g="${g.key ?? ''}">${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}">${App.foldHead(['grid', type, g.key].join('|'), html`<b class="pill h${g.tint ?? 6}">${g.label}</b><small>${plural(g.rows.length, t.one, R.many(t))}</small>`)}</td></tr>` : ''}${(g.label && App.isShut(['grid', type, g.key].join('|')) ? [] : g.rows).map((r) => html`<tr data-key="gr-${r.id}" class="${S.peek === r.id ? 'here' : ''}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === (bare || t.title) && bare ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${r.values[bare] ? html`${App.markOf(f.to, r.values[bare])}${App.fit(r.values[bare])}` : App.fit(r.values['Club or channel'] || 'No university')}</a></td>` : f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}${App.fit(R.titleOf(r))}${App.jobTag([r])}</a>${App.lock(r)}</td>` : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
   }
   function board(type, L, rows) {
@@ -754,7 +754,7 @@
     const t = T[type],
       L = list(type),
       cols = [...(L.cols.includes(t.title) ? [] : [t.title]), ...L.cols].map((n) => Query.column(type, n)).filter((f) => f && !headed(f, L)),
-      W = columns(type, cols, [72]),
+      W = columns(type, cols, [D.readOnly ? 44 : 76]),
       now = viewOf(type, L),
       line = (f, i) => {
         const w = f.name === t.title ? [208, 168, 232, 184, 152][i % 5] : f.kind === 'date' ? 104 : isNumber(f) ? 16 : f.kind === 'ref' ? [88, 120, 104][i % 3] : [72, 96, 56, 84][i % 4]

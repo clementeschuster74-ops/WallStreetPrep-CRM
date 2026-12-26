@@ -484,7 +484,7 @@
       tab = [...all.map(key), 'activity', 'sources'].includes(S.tab) ? S.tab : full[0] ? key(full[0]) : 'activity',
       now = all.find((x) => key(x) === tab),
       steps = next(r)
-    return html`${App.head({ mark: App.tile(r.type), crumb: [t.many, t.menu], title: R.titleOf(r), h1: false, acts: html`${walk}${go}` })}
+    return html`${App.head({ mark: App.tile(r.type), crumb: [t.many, t.menu], title: html`<span title="${R.titleOf(r)}">${R.titleOf(r)}</span>`, h1: false, acts: html`${walk}${go}` })}
       <div class="record"><header class="hero">${top}${path(r)}</header>
         <div class="card-of what-it-is">${details}</div>
         <aside class="card-of beside">${roles}${steps}${timing}${long}${posts}${roles || steps || timing || long.length || posts ? '' : html`<section class="block"><header><h3>Next steps</h3></header><p class="blank">Nothing to do here now.</p></section>`}</aside>

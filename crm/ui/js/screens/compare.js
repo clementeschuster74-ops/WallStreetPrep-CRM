@@ -25,7 +25,7 @@
         .filter((r) => r.type === 'firm' && names.has(R.titleOf(r)))
         .map((f) => ({ f, l: R.seasons(f, D.records, cycles), k: R.groupOf(f.values['Firm type']) }))
         .filter((x) => x.l.some((y) => y.opened || y.due)),
-      W = App.columns([40, [240, 150], ...cycles.map(() => [200, 128]), 0]),
+      W = App.columns([44, [240, 150], ...cycles.map(() => [200, 128]), 0]),
       groups = [...R.schema.lists['Firm group'], ''].map((k) => ({ k, l: firms.filter((x) => x.k === k) })).filter((g) => g.l.length)
     /* The nearest opening first, so the firms that moved ahead stand on top; those with no day for the newest season follow. */
     for (const g of groups) g.l.sort((a, b) => (a.l[0].opened || '9' + (a.l[1]?.opened || '9') < (b.l[0].opened || '9' + (b.l[1]?.opened || '9')) ? -1 : 1))

@@ -79,9 +79,9 @@
                   : '',
       [152, 98],
     ],
-    ['Sponsors', (r) => (R.sponsors(r, D.records).value ? App.visa(r) : ''), [132, 110]],
+    ['Sponsors', (r) => (R.sponsors(r, D.records).value ? App.visa(r) : ''), [148, 130]],
     ['Location', (r) => (v(r, 'Location') ? App.several(v(r, 'Location')) : ['', 'US'].includes(v(r, 'Region')) ? '' : v(r, 'Region')), [160, 102]],
-    ['Class year', years, [150, 118]],
+    ['Class year', years, [150, 122]],
   ]
   /* A column nobody has filled in yet stays out of the way. Which ones show depends on what is saved, never on the filters. */
   let filled = { of: null, cols: [] }
@@ -129,7 +129,7 @@
       by = new Map()
     for (const r of rows) by.has(v(r, 'Firm')) ? by.get(v(r, 'Firm')).push(r) : by.set(v(r, 'Firm'), [r])
     const cols = columns(),
-      W = App.columns([40, [208, 136], 80, 0, ...cols.map((c) => c[2])]),
+      W = App.columns([44, [208, 148], 80, 0, ...cols.map((c) => c[2])]),
       field = Query.column('firm', 'Firm group'),
       kinds = [...R.schema.lists[field.list], ''],
       span = cols.length + 4
