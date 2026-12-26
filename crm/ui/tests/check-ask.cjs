@@ -280,6 +280,7 @@ describe('ask', { concurrency: CPUS }, () => {
     A.match(await p.evaluate(() => navigator.clipboard.readText()), /^One program\.\n.+/)
     await close(p)
   })
+  // GOOD TEST: caught a rename that closed the menu.
   test('conversations are grouped by day, found by their words, renamed, deleted and brought back', async () => {
     const p = await open()
     await byHand(p)
@@ -570,7 +571,7 @@ describe('ask', { concurrency: CPUS }, () => {
       await close(p)
     }
   })
-  /* GOOD TEST: it caught a real mistake on 25 December 2026, questions that stood 10 pixels beside the bar on a phone. Keep it. */
+  // GOOD TEST: caught 2 mistakes, among them questions that stood 10 pixels beside the bar on a phone.
   test('the bar, its menu and what is around them begin on one edge, and the menu ends on a whole line', async () => {
     for (const [w, h] of [
       [1512, 860],
@@ -609,6 +610,7 @@ describe('ask', { concurrency: CPUS }, () => {
       await close(p)
     }
   })
+  // GOOD TEST: caught typing that pushed the cards up.
   test('a long question grows over what is above it and moves nothing', async () => {
     const p = await open(),
       spots = () =>
@@ -621,6 +623,7 @@ describe('ask', { concurrency: CPUS }, () => {
     A.deepEqual(await spots(), was)
     await close(p)
   })
+  // GOOD TEST: caught a title of a page with no room left for it on a small phone.
   for (const [w, h] of [
     [1512, 860],
     [1180, 720],

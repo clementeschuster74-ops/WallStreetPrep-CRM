@@ -1492,6 +1492,7 @@ class Shared(Base):
             self.assertEqual([self.call(path, {}, c)[0] for c in (ad, ed)], [403, 403])
         self.assertEqual(self.call('/api/people', cookie=ed)[0], 403)
 
+    # GOOD TEST: caught a crash on a field that was missing.
     def test_a_change_is_kept_under_the_name_of_the_account(self):
         self.assertEqual(self.call('/api/people', {'email': 'maya.ortiz@prep.example', 'role': 'editor'}, self.owner)[0], 200)  # nobody chooses letters
         maya = self.sign_in('maya.ortiz@prep.example', name='Maya  Ortiz-Lund')

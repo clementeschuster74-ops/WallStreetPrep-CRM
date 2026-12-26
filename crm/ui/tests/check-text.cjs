@@ -66,6 +66,7 @@ describe('text', { concurrency: CPUS }, () => {
     [390, 844],
     [320, 640],
   ])
+    // GOOD TEST: caught 9 mistakes, among them two pages that scrolled sideways.
     test(`nothing over anything else at ${w}${folded ? ', menu folded' : ''}`, async () => {
       const still = w !== 1512 || folded, // a click waits until a menu has stopped moving; once with motion is enough
         p = await browser.newPage({ viewport: { width: w, height: h }, reducedMotion: still ? 'reduce' : null }),

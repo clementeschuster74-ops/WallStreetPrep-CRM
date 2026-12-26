@@ -15,6 +15,7 @@ const ui = path.join(__dirname, '..'),
   rules = css.replace(root, '')
 const token = (n) => new RegExp(`--${n}: ([^;]+);`).exec(root)[1].trim()
 
+// GOOD TEST: caught 2 mistakes, among them a corner of its own.
 test('styles use the shared values and no others', () => {
   const bad = [],
     ok = {
@@ -70,6 +71,7 @@ const SCREENS = [
   'QUE-0001',
 ]
 describe('drawn', { concurrency: true }, () => {
+  // GOOD TEST: caught 3 mistakes, among them two parts with one name, which broke every page.
   for (const [w, h] of [
     [1440, 900],
     [390, 844],
