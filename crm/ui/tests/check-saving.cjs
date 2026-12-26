@@ -316,4 +316,21 @@ describe('saving', { concurrency: 4 }, () => {
     await toast(p, 'Something newer was saved there. Undo that first.')
     A.equal(await p.evaluate((id) => App.rec(id).values.HQ, id), 'Bergen')
   })
+  flow('undo of several is one call, and all or nothing', 'questions', async (p) => {
+    await paste(p, 'Question\tTopic\n' + [1, 2, 3].map((n) => `Why number ${n}?\tValuation`).join('\n'))
+    await p.click('[data-do=saverows]')
+    await p.waitForSelector('[data-do=undoadd]')
+    const left = () => p.evaluate(() => App.D.records.filter((r) => /^Why number/.test(r.values.Question)).length),
+      ids = await p.getAttribute('[data-do=undoadd]', 'data-ids')
+    await p.evaluate(() => {
+      const undo = PreviewData.undo
+      window.calls = 0
+      PreviewData.undo = (ids) => (calls++, undo(ids))
+    })
+    A.equal(await p.evaluate((l) => App.undo([...l, 'nothing'], 'Undone.'), ids.split(' ')), false)
+    A.equal(await left(), 3)
+    await p.click('[data-do=undoadd]')
+    await toast(p, 'Undone. Nothing was kept.')
+    A.deepEqual([await left(), await p.evaluate(() => calls)], [0, 2])
+  })
 })

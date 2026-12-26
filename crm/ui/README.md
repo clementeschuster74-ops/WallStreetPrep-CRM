@@ -203,7 +203,7 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 
 ## What the server is asked
 
-`GET /api/data`, and POST `/api/add {items, approve}`, `/api/decide {id, answer, url?}`, `/api/undo {id}`, `/api/read {url}`,
+`GET /api/data`, and POST `/api/add {items, approve}`, `/api/decide {id, answer, url?}`, `/api/undo {id}` or `{ids}`, `/api/read {url}`,
 `/api/file` as in `crm/README.md`. A part whose call answers 404 is hidden, or says so:
 
 - `/api/check {}` gives `{data}` as it is now.

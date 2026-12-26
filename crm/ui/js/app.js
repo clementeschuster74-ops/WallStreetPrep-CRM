@@ -241,19 +241,15 @@ const App = (() => {
     }
     render()
   }
-  /* Takes changes back, and answers whether that worked. `what` is said only then. */
+  /* Takes changes back, all of them or none, and answers whether that worked. `what` is said only then. */
   async function undo(ids, what) {
     let ok = true
-    // One save that changed two fields of a record names both changes twice.
-    for (const id of new Set(ids)) {
-      try {
-        const r = await Data.undo(id)
-        takeStill(r.data)
-      } catch (e) {
-        toast(e.message)
-        ok = false
-        break
-      }
+    try {
+      // One save that changed two fields of a record names both changes twice.
+      takeStill((await Data.undo([...new Set(ids)])).data)
+    } catch (e) {
+      toast(e.message)
+      ok = false
     }
     render()
     if (what && ok) toast(what)

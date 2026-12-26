@@ -121,7 +121,8 @@ const Data =
       },
       add: async (items, { approve } = {}) => settle(await json('/api/add', { body: { items, approve: !!approve } })),
       decide: async (id, answer, more) => settle(await json('/api/decide', { body: { id, answer, ...more } })),
-      undo: async (id) => settle(await json('/api/undo', { body: { id } })),
+      // One is asked for as it always was, so that a server from before still takes it.
+      undo: async (ids) => settle(await json('/api/undo', { body: ids.length === 1 ? { id: ids[0] } : { ids } })),
       read: (url) => optional('read', () => json('/api/read', { body: { url } }), { unread: true }),
       file: (file) =>
         optional(

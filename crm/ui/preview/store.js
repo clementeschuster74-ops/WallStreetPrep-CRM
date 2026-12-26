@@ -195,17 +195,18 @@ window.PreviewData = (() => {
       D.queue = D.queue.filter((x) => x !== q)
       return out([res])
     },
-    async undo(aid) {
+    async undo(ids) {
       await wait(120)
-      const i = D.activity.findIndex((x) => x.id === aid),
-        a = D.activity[i]
-      // The server refuses these two as well: Store.undo in engine/store.py.
-      if (!a || a.undone) throw new Error('That was already undone.')
-      if (D.activity.slice(0, i).some((x) => x.record === a.record && !x.undone && (!a.field || x.field === a.field)))
-        throw new Error('Something newer was saved there. Undo that first.')
-      const r = rec(a.record)
-      a.undone = now()
-      if (r) {
+      const l = D.activity.filter((x) => ids.includes(x.id)) // the newest first, as they are kept
+      // The server refuses these two as well, and then takes none of them back: Store.undo in engine/store.py.
+      if (l.length < ids.length || l.some((a) => a.undone)) throw new Error('That was already undone.')
+      for (const a of l)
+        if (D.activity.slice(0, D.activity.indexOf(a)).some((x) => x.record === a.record && !x.undone && !l.includes(x) && (!a.field || x.field === a.field)))
+          throw new Error('Something newer was saved there. Undo that first.')
+      for (const a of l) {
+        const r = rec(a.record)
+        a.undone = now()
+        if (!r) continue
         if (!a.field) D.records = D.records.filter((x) => x !== r)
         else {
           if (a.old) r.values[a.field] = a.old
@@ -213,7 +214,7 @@ window.PreviewData = (() => {
           delete r.from?.[a.field]
         }
       }
-      return out([{ id: aid, result: 'undone' }])
+      return out(l.map((a) => ({ id: a.id, result: 'undone' })))
     },
     async read(url) {
       await wait(700)

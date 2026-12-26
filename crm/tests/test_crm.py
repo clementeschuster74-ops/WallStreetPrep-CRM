@@ -1437,6 +1437,19 @@ class Serving(Base):
         self.assertEqual((code, got['results'][0]['result']), (200, 'saved'))
         self.assertIn('Why banking?', [r['values'].get('Question') for r in self.ask('/api/data')[1]['records']])
 
+    def test_undo_through_the_page_takes_one_or_several(self):
+        items = [dict(id=f'q{n}', kind='new', type='question', values={'Question': f'Why number {n}?'}, source='', by='AB', at=self.at) for n in range(3)]
+        lines = [a['id'] for a in self.ask('/api/add', {'items': items, 'approve': True})[1]['data']['activity'] if a['by'] == 'AB']
+        left = lambda got: [r['values']['Question'] for r in got['data']['records'] if r['type'] == 'question']
+        code, got = self.ask('/api/undo', {'id': lines[0]})  # as a page that was opened before asks
+        self.assertEqual((code, got['results'][0]['result'], len(left(got))), (200, 'undone', 2))
+        self.assertEqual(self.ask('/api/undo', {'ids': lines}), (400, {'error': 'That was already undone.'}))
+        for bad in ({'ids': 'x'}, {'ids': []}, {'ids': None}, {'ids': [1]}, {}):
+            self.assertEqual(self.ask('/api/undo', bad)[0], 400, bad)
+        self.assertEqual(len(left({'data': self.ask('/api/data')[1]})), 2)
+        code, got = self.ask('/api/undo', {'ids': lines[1:]})
+        self.assertEqual((code, [x['id'] for x in got['results']], left(got)), (200, lines[1:], []))
+
     def test_a_choice_from_the_workbooks_keeps_its_signature(self):
         self.addCleanup(intake.SCHEMA['lists'].update, copy.deepcopy({'Track': intake.SCHEMA['lists']['Track']}))
         self.ask('/api/schema', {'list': 'Track', 'term': 'SECRET track', 'by': 'XLSX'})
