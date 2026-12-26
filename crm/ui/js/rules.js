@@ -251,11 +251,12 @@ const Rules = ((schema) => {
   const label = (f) => f.label || { School: 'University' }[f.name] || f.name
   /* A field that points at another record holds its name, or its ID for programs, whose names repeat. */
   const refValue = (r) => (r.type === 'program' ? r.id : titleOf(r))
-  /* Who goes by each id and name, made once for each set of records. The first in the set wins, as with find(). */
+  /* Who goes by each id and name, made once for each set of records. The first in the set wins, as with find(). A set is never
+     changed where it stands: whoever has new records passes a new list. */
   const names = new WeakMap()
   function byName(records, type) {
     let all = names.get(records)
-    if (all?.n !== records.length) names.set(records, (all = { n: records.length, of: {} }))
+    if (all?.n !== records.length) names.set(records, (all = { n: records.length, of: Object.create(null) }))
     let x = all.of[type]
     if (x) return x
     x = all.of[type] = { id: new Map(), title: new Map(), short: null }
