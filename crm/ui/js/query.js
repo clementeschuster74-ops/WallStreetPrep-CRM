@@ -27,14 +27,19 @@ const Query = (() => {
     known = new WeakMap() // for one set of records: the full name of each city, and of each firm or university
   const seen = (records) => {
     let k = known.get(records)
-    if (k?.n !== records.length) {
-      const full = new Map(Object.values(R.schema.places).flatMap((l) => Object.entries(l)))
-      for (const r of records)
-        for (const f of PLACES)
-          for (const t of split(r.values[f] || '')) if (/, [A-Z]{2}$/.test(t)) full.has(city(t)) || full.set(city(t), t)
-      known.set(records, (k = { n: records.length, full, names: new Map() }))
-    }
+    if (k?.n !== records.length) known.set(records, (k = { n: records.length, full: null, names: new Map() }))
     return k
+  }
+  /* Read from every record of the kinds that have a place, once one is asked about. */
+  const cities = (records) => {
+    const k = seen(records)
+    if (k.full) return k.full
+    const full = new Map(Object.values(R.schema.places).flatMap((l) => Object.entries(l))),
+      where = Object.fromEntries(Object.keys(R.T).map((t) => [t, PLACES.filter((f) => R.fieldOf(t, f))]))
+    for (const r of records)
+      for (const f of where[r.type] || PLACES)
+        for (const t of split(r.values[f] || '')) if (/, [A-Z]{2}$/.test(t)) full.has(city(t)) || full.set(city(t), t)
+    return (k.full = full)
   }
   const split = (v) =>
       v
@@ -46,7 +51,7 @@ const Query = (() => {
   const parts = (type, name, v, records) => {
     if (!v) return ['']
     if (PLACES.includes(name)) {
-      const l = split(v).map((t) => (/, [A-Z]{2}$/.test(t) ? city(t) + t.slice(-4) : seen(records).full.get(city(t)) || t))
+      const l = split(v).map((t) => (/, [A-Z]{2}$/.test(t) ? city(t) + t.slice(-4) : cities(records).get(city(t)) || t))
       return l.length ? [...new Set(l)] : ['']
     }
     if (R.worksOut(type, name)?.show === 'each') return v.split('; ')
@@ -101,14 +106,17 @@ const Query = (() => {
       [i, j] = [v, w].map((x) => +(x.has('info') || x.has('information'))) // with that word, and without it
     return alike(both, v.size, w.size) || (i !== j && alike(both, v.size - i, w.size - j))
   }
+  /* All that a record says. A list of the team copy that has only its columns waits here (WAIT in team/data.js). */
+  const every = (r) => (r.whole, Object.values(r.values))
   const joined = new WeakMap()
-  function together(records) {
-    let of = joined.get(records)
-    if (of) return of
-    joined.set(records, (of = new Map()))
-    const days = new Map()
+  function together(records, kind) {
+    if (!joined.has(records)) joined.set(records, new Map())
+    const done = joined.get(records)
+    if (done.has(kind)) return done.get(kind)
+    const of = new Map(),
+      days = new Map()
     for (const r of records)
-      if (r.type === 'event' && r.values.Firm && r.values.Date && r.values.School) {
+      if (kind === 'event' && r.type === 'event' && r.values.Firm && r.values.Date && r.values.School) {
         const k = R.fold(r.values.Firm) + r.values.Date
         days.has(k) ? days.get(k).push(r) : days.set(k, [r])
       }
@@ -121,7 +129,7 @@ const Query = (() => {
       for (const s of sets) {
         const at = new Map([...s].sort((a, b) => (a.values.School < b.values.School ? -1 : 1)).map((r) => [r.values.School, r]))
         if (at.size < 2) continue
-        const full = (r) => Object.values(r.values).filter(Boolean).length,
+        const full = (r) => r.filled ?? every(r).filter(Boolean).length,
           lead = [...s].sort((a, b) => full(b) - full(a) || (a.id < b.id ? -1 : 1))[0]
         for (const r of s) of.set(r.id, { lead, all: s, at: [...at.values()], field: 'School' })
       }
@@ -142,13 +150,14 @@ const Query = (() => {
     }
     const ONE = ['Partnership', 'Resume book'] // these have no day of their own; "Fall 2025" alone can be two visits
     for (const [type, { shared }] of Object.entries(R.T))
-      if (shared) alike(type, shared.by, shared.each, type === 'headhunter' ? (v) => (v.Date || (v.Period && ONE.includes(v.Format))) && (v.School || v['Club or channel']) : undefined)
-    alike('headhunter', ['Search firm', 'Date', 'Period'], 'School', (v) => v.Format === 'Webinar' && (v.Date || /^\d{4}-\d\d$/.test(v.Period || '')))
+      if (shared && type === kind) alike(type, shared.by, shared.each, type === 'headhunter' ? (v) => (v.Date || (v.Period && ONE.includes(v.Format))) && (v.School || v['Club or channel']) : undefined)
+    if (kind === 'headhunter') alike('headhunter', ['Search firm', 'Date', 'Period'], 'School', (v) => v.Format === 'Webinar' && (v.Date || /^\d{4}-\d\d$/.test(v.Period || '')))
+    done.set(kind, of) // only once it is whole
     return of
   }
   /* `apart`: true for every record by itself, or the field that a list is grouped by. */
   const lead = (r, records, apart) => {
-    const s = apart !== true && together(records).get(r.id)
+    const s = apart !== true && together(records, r.type).get(r.id)
     return s && s.field !== apart ? s.lead : r
   }
   const leads = (l, records, apart) => [...new Set(l.map((r) => lead(r, records, apart)))]
@@ -161,7 +170,7 @@ const Query = (() => {
   const ANY = 'Students at any college',
     SOME = 'Students at some colleges'
   function reach(r, records) {
-    const s = together(records).get(r.id)
+    const s = together(records, r.type).get(r.id)
     if (r.type !== 'event') return s ? { say: 'Multiple', at: s.at.map((x) => ({ name: x.values[s.field], event: x })), field: s.field } : null
     const says = (s?.all || [r]).map((x) => x.values['Who may attend'])
     const named = (r.values.Colleges || '').split(/;\s*/).filter(Boolean)
@@ -172,7 +181,7 @@ const Query = (() => {
   }
   /* Every word that was searched for begins a word of the record. */
   const says = (r, q) => {
-    const all = ' ' + R.fold(Object.values(r.values).join(' '))
+    const all = ' ' + R.fold(every(r).join(' '))
     return R.fold(q).split(' ').every((w) => all.includes(' ' + w))
   }
   function run(records, { type, where, sort, dir = 1, q, stars, apart }) {

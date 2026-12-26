@@ -28,7 +28,7 @@ const App = (() => {
     gaps: null, // what is missing, worked out by the server (engine/gaps.py)
     names: {},
     loaded: false,
-    early: false, // only what Home shows is here (team/data.js), and so only Home is drawn
+    early: '', // the screen whose own part of the records is here (team/data.js), and so the only one that is drawn
     late: false, // the records are here, and where each value came from and what changed is still on its way
     readOnly: !!Data.NO, // the team copy says so itself, so that no button to add shows while it loads and then goes away
     trouble: '',
@@ -171,6 +171,8 @@ const App = (() => {
     clearTimeout(mineTimer)
     mineTimer = setTimeout(() => (sending = sending.then(sendMine)), 400) // one after the other
   }
+  /* Also of a record of which some is still on its way: what it lacks, it goes on waiting for. */
+  const copyOf = (x, more) => Object.assign(Object.create(Object.getPrototypeOf(x)), x, more)
   function take(data) {
     const before = D.loaded && new Set(D.activity.map((a) => a.id))
     D.next = null
@@ -192,13 +194,13 @@ const App = (() => {
       names: data.names || {},
       readOnly: !!data.readOnly,
       loaded: !data.early,
-      early: !!data.early,
+      early: data.early || '',
       late: !!data.late,
       trouble: '',
     })
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
     D.records = D.records.map((r) =>
-      R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r,
+      !r.away && R.over(r, K.today()) ? copyOf(r, { over: true, values: copyOf(r.values, { Status: 'Closed' }) }) : r,
     )
     if (D.me) {
       S.me = D.me.by
@@ -217,7 +219,7 @@ const App = (() => {
       S.saved = renamedAll(JSON.parse(JSON.stringify(mine.views))) // a view is changed where it stands, and `agreed` must not change with it
       change ? keepMine() : keepHere()
     }
-    D.byId = new Map(D.records.map((r) => [r.id, r]))
+    D.byId = new Map(D.records.filter((r) => !r.away).map((r) => [r.id, r]))
     pictures()
     return before ? D.activity.filter((a) => !before.has(a.id)) : []
   }
@@ -249,6 +251,7 @@ const App = (() => {
     try {
       const fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
       render()
+      App.here?.('records') // what was pressed meanwhile goes on (team/first.js)
       if (fresh.length) tellDrops(fresh)
     } catch (e) {
       if (!D.loaded) D.trouble = e.message
@@ -534,15 +537,17 @@ const App = (() => {
   /* A record's own picture when the server has one, its first letters when not. */
   const logoOf = (r) =>
     r && D.logos?.[r.id] ? html`<img class="mono" src="${D.logos[r.id]}" alt="" decoding="sync">` : ''
-  const mono = (name) => {
+  /* What stands there meanwhile says whose logo it waits for, so that team/data.js puts it in its place without a drawing. */
+  const till = (r) => (r && Data.coming?.(r.id) ? html` data-logo="${r.id}"` : '')
+  const mono = (name, waits) => {
     const w = String(name || '')
       .replace(/[^\p{L}\p{N} ]/gu, '')
       .split(' ')
       .filter((x) => x && !/^(and|of|the|co|university)$/i.test(x))
-    return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true">${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>`
+    return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true"${waits}>${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>`
   }
-  const tile = (type) =>
-    html`<i class="tile-icon t-${type}" aria-hidden="true">${icon(T[type] ? iconOf(type) : type)}</i>`
+  const tile = (type, waits) =>
+    html`<i class="tile-icon t-${type}" aria-hidden="true"${waits}>${icon(T[type] ? iconOf(type) : type)}</i>`
   /* The record a name stands for. Rows ask for the same few again and again, so each answer is kept until the records change. */
   let known = { of: null, by: new Map() }
   const named = (type, name) => {
@@ -551,21 +556,27 @@ const App = (() => {
     if (!known.by.has(key)) known.by.set(key, R.refRecord({ to: type }, name, D.records))
     return known.by.get(key)
   }
-  const markOf = (type, name) => logoOf(D.logos && named(type, name)) || mono(name)
+  const markOf = (type, name) => {
+    const r = D.logos && named(type, name)
+    return logoOf(r) || mono(name, till(r))
+  }
   /* The mark in front of a record: its own picture, else that of the firm or university it belongs to, else first letters for
      an organization and the icon of its kind for the rest. */
   const mark = (r) => {
+    const logo = logoOf(r)
+    if (logo) return logo
     const own = T[r.type].mark || (r.type === 'event' && r.values.Firm && Query.reach(r, D.records) ? 'Firm' : T[r.type].parent), // of no one school
       up = R.fieldOf(r.type, own || ''),
-      name = up && r.values[up.name]
+      name = up && r.values[up.name],
+      of = D.logos && name && named(up.to, name),
+      waits = till(r) || till(of)
     return (
-      logoOf(r) ||
-      (D.logos && name && logoOf(named(up.to, name))) ||
+      logoOf(of) ||
       (r.type === 'program' || (T[r.type].mark && name)
-        ? mono(name)
+        ? mono(name, waits)
         : ['firm', 'school', 'club', 'search'].includes(r.type)
-          ? mono(R.titleOf(r))
-          : tile(r.type))
+          ? mono(R.titleOf(r), waits)
+          : tile(r.type, waits))
     )
   }
   /* A picture that does not load is asked for twice more, and then gives way to the first letters. The count is of one address:
@@ -820,14 +831,42 @@ const App = (() => {
     if (D.loaded && complete() && !S.pop && !S.cell && !S.dialog && !S.peek && !S.chat && !document.querySelector('#main > .page > .empty')) Shape.keep(shapeName(), $('#main'))
   }
   addEventListener('pagehide', keepShape)
-  /* A screen is drawn when what it shows is here: Home with what came first, a list with the records, and a screen that says where
-     values came from or what changed (`history`) with the history. Until then it is an outline, never half of what is saved. */
-  const complete = () => (D.loaded ? !D.late || !screens[S.at.name].history : D.early && S.at.name === 'home')
+  /* A screen is drawn when what it shows is here: Home and a list with their own part of the records, any other with all of them, and
+     one that says where values came from or what changed (`history`) with the history. Until then it is an outline, never half of what
+     is saved. */
+  const at = () => `${S.at.name}/${S.at.arg}`,
+    complete = () => (D.loaded ? !screens[S.at.name].soon && (!D.late || !screens[S.at.name].history) : D.early === at())
+  /* A list with only its columns can be read, narrowed and opened. Whatever else is pressed on it is done once every record is here. */
+  const LOOKS = 'open star pop shut shutall bank moreof kin view starred season split by group sort turnsort unfilter unbunch clear filterfield'.split(' ')
+  let short = '' // a list that turned out to need more than its columns
+  function wait() {
+    short = at()
+    render()
+  }
+  /* Does it now, or once every record is here, wherever it was pressed: on the list or in Search. True when it waits. */
+  function later(what, run) {
+    if (!D.early || S.at.name !== 'list' || LOOKS.includes(what)) return run()
+    App.waits('records', run)
+    wait()
+    return true
+  }
   const broken = () =>
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
   let last = ''
-  function render() {
+  function trying(draw) {
+    try {
+      draw()
+    } catch (e) {
+      if (!Data.WAIT || e !== Data.WAIT) throw e
+      wait()
+    }
+  }
+  const render = () => trying(drawAll),
+    dialog = () => trying(drawDialog)
+  function drawAll() {
+    /* Its part is taken when it is needed, and no other screen is drawn from it. */
+    if (!D.loaded && Data.early && (short === at() || !complete())) Data.early(short === at() ? null : S.at)
     /* Nothing in an outline can be pressed yet. */
     const ready = complete()
     $('#main').inert = !ready && !D.trouble
@@ -852,7 +891,7 @@ const App = (() => {
     K.draw($('#bar'), bar())
     document.body.classList.toggle('menu', S.menu)
     document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024)
-    dialog()
+    drawDialog()
     drawn.forEach((f) => f())
     // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
     for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop, .cellpop)')) {
@@ -909,7 +948,7 @@ const App = (() => {
     else return render()
     drawn.forEach((f) => f())
   }
-  function dialog() {
+  function drawDialog() {
     const e = $('#dialog'),
       d = dialogs[S.dialog]
     if (!d) {
@@ -1071,7 +1110,12 @@ const App = (() => {
     if (!e || e.getAttribute('aria-disabled') === 'true') return
     const inner = ev.target.closest('a,button,input,select,label,textarea')
     if (inner && inner !== e && e.contains(inner)) return
-    if (acts[e.dataset.do]?.(e, ev) !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
+    const act = () => acts[e.dataset.do]?.(e, ev)
+    if (D.early && S.at.name === 'list' && e.closest('#main') && !LOOKS.includes(e.dataset.do)) {
+      ev.preventDefault()
+      return later(e.dataset.do, act)
+    }
+    if (act() !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
   })
   document.addEventListener('input', (ev) => {
     const f = inputs[ev.target.dataset?.in]
@@ -1208,7 +1252,6 @@ const App = (() => {
     history.replaceState({ entry }, '')
     S.at = read(location.hash)
     screens[S.at.name].enter?.(S.at.arg, {})
-    if (Data.early) take(Data.early())
     render()
     return refresh()
   }
@@ -1269,6 +1312,8 @@ const App = (() => {
     place,
     count,
     bones,
+    broken,
+    later,
     tabs,
     star,
     limit,

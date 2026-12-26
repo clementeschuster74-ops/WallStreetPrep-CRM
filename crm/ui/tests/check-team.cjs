@@ -260,7 +260,7 @@ test('Home is there first, with its true numbers, and every other screen is an o
   const lists = gate(),
     told = gate(),
     { p, errors, c } = await open({
-      answer: (at) => (/records-|more-/.test(at) ? lists.held : /history-/.test(at) ? told.held : null),
+      answer: (at) => (/(records|programs|more)-/.test(at) ? lists.held : /history-/.test(at) ? told.held : null),
       mine: { recent: ['PRG-0000', 'FRM-059'], stars: ['PRG-0001'] },
     }),
     home = () =>
@@ -268,7 +268,10 @@ test('Home is there first, with its true numbers, and every other screen is an o
         [
           document.querySelector('.welcome'),
           ...['due', 'opened', 'review', 'campus'].map((k) => document.querySelector(`[data-key="hc-${k}"]`)),
-        ].map((e) => e.innerText),
+        ].map((e) => {
+          for (const i of (e = e.cloneNode(true)).querySelectorAll('.mono')) i.remove() // a logo, or the letters until it is here
+          return e.textContent.replace(/\s+/g, ' ')
+        }),
       )
   await until(p, () => document.querySelector('#main a.item b'))
   await p.waitForSelector('[data-key="hc-due"] a.item img') // the initials that stand in for a logo are text too
@@ -284,7 +287,7 @@ test('Home is there first, with its true numbers, and every other screen is an o
   A.equal(await p.locator('[data-key="hc-stars"] a.item').count(), 1, 'one that is here shows')
   await p.click('#nav a[href="#programs"]')
   await until(p, () => document.querySelector('#main').getAttribute('aria-busy') === 'true')
-  A.equal(await p.locator('#main td').count(), 0)
+  A.equal(await p.locator('#main td a, #main .howmany').count(), 0)
   await p.locator('#nav [data-do=find]').click()
   await p.waitForSelector('#dialog[open] #findbox')
   await p.keyboard.type('birch 1')
@@ -312,6 +315,106 @@ test('Home is there first, with its true numbers, and every other screen is an o
   await c.close()
 })
 
+test('a list opens from its own columns as it is with everything, and what needs more waits for all of it', async () => {
+  const drawn = (p) =>
+    p.evaluate(() => {
+      const e = document.querySelector('#main').cloneNode(true)
+      for (const i of e.querySelectorAll('.mono')) i.remove() // a logo, or the letters until it is here
+      return e.textContent.replace(/\s+/g, ' ')
+    })
+  for (const hash of ['programs', 'firms', 'universities', 'events']) {
+    const rest = gate(),
+      { p, asked, errors, c } = await open({ hash: '#' + hash, answer: (at) => (/(records|more|history)-/.test(at) ? rest.held : null) }),
+      stands = () => until(p, () => document.readyState !== 'loading' && App.D.early && document.querySelector('#main .howmany .count') && !document.querySelector('#main').inert)
+    await stands()
+    const early = await drawn(p)
+    A.match(early, /Partners|College|session/, hash)
+    A.equal(await p.evaluate(() => App.D.loaded), false)
+    /* The words of a search can stand in a column that is not here. So nothing is found or counted, and typing goes on. */
+    await p.click('#q')
+    await p.keyboard.type('example')
+    A.equal(await p.locator('#main .howmany .count, #main .empty, #main td').count(), 0, hash + ' says nothing it does not know')
+    A.equal(await p.inputValue('#q'), 'example')
+    await p.fill('#q', '')
+    await stands()
+    A.equal(await drawn(p), early)
+    /* Another kind of screen, and no word of the first one in it. */
+    await p.evaluate(() => (location.hash = 'updates'))
+    await until(p, () => document.querySelector('#main').inert)
+    A.equal(await p.evaluate(() => App.D.records.length), 0)
+    await p.evaluate(() => history.back())
+    await stands()
+    /* What reads every column, such as a copy for a sheet, is done once and when all is here. */
+    await p.evaluate(() => {
+      const copyall = App.acts.copyall
+      App.acts.copyall = () => ((window.copied = (window.copied || 0) + 1), copyall())
+    })
+    await p.click('#export')
+    await p.click('[data-do=copyall]')
+    await until(p, () => document.querySelector('#main').inert && !document.querySelector('#main .howmany'))
+    A.equal(await p.evaluate(() => window.copied), undefined)
+    rest.open()
+    await whole(p)
+    A.equal(await p.evaluate(() => window.copied), 1)
+    A.equal(await drawn(p), early, hash + ' is the same with everything')
+    A.deepEqual(errors, [])
+    /* The next time every record is here at once, and nothing is asked for again. */
+    await until(p, () => localStorage.getItem('crm-copy'))
+    const again = await open({ context: c, hash: '#' + hash })
+    await whole(again.p)
+    A.equal(await drawn(again.p), early)
+    A.deepEqual(Object.keys(again.asked).filter((x) => /data\/(?!logos)/.test(x)), [])
+    A.ok(asked[Object.keys(asked).find((x) => x.includes(`/${hash}-`))], 'the first time its own file came')
+    await c.close()
+  }
+})
+
+test('what Search does to a list that has only its columns waits as well', async () => {
+  const rest = gate(),
+    { p, errors, c } = await open({ hash: '#firms', answer: (at) => (/records-/.test(at) ? rest.held : null) })
+  await until(p, () => document.readyState !== 'loading' && document.querySelector('#main .howmany .count'))
+  await p.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (x) => (window.copied = x) } }))
+  await p.keyboard.press('Control+k')
+  await p.keyboard.type('to a sheet')
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('#toast :text("still on its way")')
+  A.equal(await p.evaluate(() => window.copied), undefined)
+  rest.open()
+  await p.waitForSelector('#toast :text("copied")')
+  A.match(await p.evaluate(() => window.copied), /Birch 1 Partners/)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
+test('Search that needs a column which is not in the file of the list behind it waits for it too', async () => {
+  const rest = gate(),
+    { p, errors, c } = await open({ hash: '#programs', answer: (at) => (/records-/.test(at) ? rest.held : null) })
+  await until(p, () => document.readyState !== 'loading' && document.querySelector('#main .howmany .count'))
+  await p.evaluate(() => App.offers.push(() => (App.D.records.find((r) => r.type === 'program')?.values.Notes, [])))
+  await p.keyboard.press('Control+k')
+  await until(p, () => document.querySelector('#main').hasAttribute('aria-busy'))
+  A.equal(await p.locator('#dialog .finder').count(), 1)
+  rest.open()
+  await whole(p)
+  A.match(await main(p), /Alder 0 Partners/)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
+test('a list kept with a filter on a column that is not in its file waits as an outline', async () => {
+  const rest = gate(),
+    lists = { program: { laid: 5, q: '', where: { Notes: ['any'] }, whole: true, sort: 'Deadline', dir: 1, look: 'table', by: '', cols: ['Firm', 'Program name'], most: 200, chosen: [] } },
+    { p, errors, c } = await open({ hash: '#programs', mine: { lists }, answer: (at) => (/records-/.test(at) ? rest.held : null) })
+  await until(p, () => document.readyState !== 'loading' && Data.WAIT.what)
+  A.equal(await p.evaluate(() => Data.WAIT.what), 'Notes')
+  A.equal(await p.locator('#main .howmany, #main .empty, #main td a').count(), 0)
+  rest.open()
+  await whole(p)
+  A.match(await main(p), /Alder 0 Partners/)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('a link to a record or a list opens it', async () => {
   for (const [hash, says] of [
     ['#FRM-001', /Birch 1 Partners/],
@@ -329,13 +432,13 @@ test('a link to a record or a list opens it', async () => {
 })
 
 test('each file may be refused once, and one that never comes is said, with a way to try again', async () => {
-  for (const part of [/records-/, /history-/, /more-/]) {
+  for (const part of [/records-/, /history-/, /list-/, /more-/]) {
     const { p, c } = await open({ answer: (at, n) => part.test(at) && n === 1 && 'refuse' })
     await whole(p)
     await c.close()
   }
   let down = true
-  const { p, c } = await open({ answer: (at) => down && /records-/.test(at) && 'refuse' })
+  const { p, c } = await open({ answer: (at) => down && /(records|firms)-/.test(at) && 'refuse' })
   await p.waitForSelector('#toastDo')
   A.ok(await p.locator('#main a.item').count(), 'Home stays')
   await p.click('#nav a[href="#firms"]')
@@ -364,7 +467,7 @@ test('a page whose copy was renewed says so, and loads the new one', async () =>
   let dir = fast
   const { p, c } = await open({
     dir: () => dir,
-    answer: (at) => (dir === fast && /records-/.test(at) ? 'gone' : null),
+    answer: (at) => (dir === fast && /(records|firms)-/.test(at) ? 'gone' : null),
     hash: '#firms',
   })
   await p.waitForSelector('#main [data-do=reload]')
@@ -399,7 +502,32 @@ test('the logos on the screen come first, and the others after everything else',
   await until(p, () => document.querySelector('#main img.mono'))
   await until(p, () => Object.keys(App.D.logos).length === 50)
   const at = (r) => seen.findIndex((x) => r.test(x))
-  A.ok(at(/logos-/) < 0 || at(/logos-/) > at(/history-/))
+  A.ok(at(/logos-/) >= 0 && at(/logos-/) < at(/records-/), 'those of Home come with it')
+  A.ok(seen.findLastIndex((x) => /logos-/.test(x)) > at(/history-/))
+  await c.close()
+})
+
+test('a logo takes the place of its letters without a drawing, and the page is what a drawing makes', async () => {
+  const pictures = gate(),
+    { p, errors, c } = await open({ hash: '#firms', answer: (at) => (/logos-/.test(at) ? pictures.held : null) })
+  await whole(p)
+  A.equal(await p.locator('#main img.mono').count(), 0)
+  A.ok(await p.locator('#main .mono[data-logo]').count())
+  await p.evaluate(() => {
+    const { draw } = Kit
+    window.draws = 0
+    Kit.draw = (...a) => (draws++, draw(...a))
+  })
+  pictures.open()
+  await until(p, () => Object.keys(App.D.logos).length === 50)
+  const main = () => p.locator('#main').innerHTML(),
+    had = await main()
+  A.equal(await p.evaluate(() => draws), 0)
+  A.equal(await p.locator('#main [data-logo]').count(), 0)
+  A.equal(await p.locator('#main .title img.mono').count(), 50)
+  await p.evaluate(() => App.render())
+  A.equal(await main(), had)
+  A.deepEqual(errors, [])
   await c.close()
 })
 
@@ -415,7 +543,7 @@ test('what counts as one with a last change is there from the start, and what wa
         { ...told, id: 'c2', record: 'EVT-0002', label: 'Info night', value: 'Info night' },
       )
     }),
-    { p, c } = await open({ dir: () => dir, answer: (at) => (/records-|more-/.test(at) ? lists.held : null) }),
+    { p, c } = await open({ dir: () => dir, answer: (at) => (/(records|list|more)-/.test(at) ? lists.held : null) }),
     latest = () => p.locator('[data-key="hc-review"]').innerText()
   await p.waitForSelector('[data-key="hc-review"] a.item img')
   const early = await latest()
@@ -455,7 +583,7 @@ test('a change that is unlike the others comes out as it went in, and a value th
 test('a tap that has to wait goes on only for someone who is still there', async () => {
   for (const then of ['waits', 'moves', 'puts it away']) {
     const lists = gate(),
-      { p, errors, c } = await open({ answer: (at) => (/more-/.test(at) ? lists.held : null) })
+      { p, errors, c } = await open({ answer: (at) => (/list-/.test(at) ? lists.held : null) })
     await until(p, () => document.querySelector('#main a.item b'))
     await p.click('[data-key="hc-due"] footer a')
     await p.waitForSelector('#toast :text("still on its way")')
@@ -472,7 +600,7 @@ test('a tap that has to wait goes on only for someone who is still there', async
 })
 
 test('while something did not load, Search and a tap that waits say so, and the network coming back is enough', async () => {
-  for (const part of [/records-/, /more-/]) {
+  for (const part of [/records-/, /list-/]) {
     let down = true
     const { p, errors, c } = await open({ answer: (at) => down && part.test(at) && 'refuse' })
     await p.waitForSelector('#toastDo')
@@ -482,7 +610,7 @@ test('while something did not load, Search and a tap that waits say so, and the 
     A.match(await p.locator('#findlist').innerText(), /Check your connection[^]*Try again/)
     A.doesNotMatch(await p.locator('#findlist').innerText(), /Ask the assistant/, 'a name nobody could look up yet is no question')
     await p.keyboard.press('Escape')
-    if (part.test('more-')) {
+    if (part.test('list-')) {
       await p.click('[data-key="hc-due"] footer a')
       await p.waitForSelector('#toast :text("Check your connection")')
     } else {
@@ -496,6 +624,60 @@ test('while something did not load, Search and a tap that waits say so, and the 
     A.deepEqual(errors, [])
     await c.close()
   }
+})
+
+test('of what waits for the two script files and for the records, only the newest press goes on', async () => {
+  const lists = gate(),
+    rest = gate(),
+    { p, errors, c } = await open({ answer: (at) => (/list-/.test(at) ? lists.held : /more-/.test(at) ? rest.held : null) })
+  await until(p, () => document.querySelector('#main a.item b'))
+  await p.evaluate(() => {
+    window.did = []
+    App.waits('more', () => did.push('more'))
+    App.waits('list', () => did.push('list'))
+  })
+  await p.waitForSelector('#toast :text("still on its way")')
+  lists.open()
+  await until(p, () => did.length)
+  await until(p, () => !document.querySelector('#toast').textContent)
+  await p.evaluate(() => {
+    App.waits('more', () => did.push('old'))
+    App.waits('more', () => did.push('new'))
+  })
+  rest.open()
+  await whole(p)
+  await until(p, () => did.length > 1)
+  A.deepEqual(await p.evaluate(() => did), ['list', 'new'])
+  A.deepEqual(errors, [])
+  await c.close()
+
+  /* On a list that has only its columns: what was pressed there is not done to someone who went on. */
+  const all = gate(),
+    q = await open({ hash: '#programs', answer: (at) => (/records-/.test(at) ? all.held : null) })
+  await until(q.p, () => document.readyState !== 'loading' && document.querySelector('#main .howmany .count'))
+  await q.p.evaluate(() => (App.acts.copyall = () => (window.copied = true)))
+  await q.p.click('#export')
+  await q.p.click('[data-do=copyall]')
+  await q.p.click('#nav a[href="#firms"]')
+  all.open()
+  await whole(q.p)
+  A.equal(await q.p.evaluate(() => window.copied), undefined)
+  A.deepEqual(q.errors, [])
+  await q.c.close()
+})
+
+test('when the last scripts do not come the list stays, and what needs them says so', async () => {
+  let down = true
+  const { p, errors, c } = await open({ hash: '#firms', answer: (at) => down && /more-/.test(at) && 'refuse' })
+  await until(p, () => document.readyState !== 'loading' && App.D.trouble)
+  A.ok(await p.locator('#main:not([aria-busy]) .grid td.title').count())
+  await p.evaluate(() => App.askNow('which firms are new'))
+  await p.waitForSelector('#toast :text("Check your connection")')
+  down = false
+  await p.click('#toastDo')
+  await whole(p)
+  A.deepEqual(errors, [])
+  await c.close()
 })
 
 test('the logos that were given up come when the network is back', async () => {
@@ -536,14 +718,14 @@ test('a file that stops coming is asked for again', async () => {
   const never = new Promise(() => {}),
     { p, asked, c } = await open({
       hash: '#firms',
-      answer: (at, n) => (/records-/.test(at) && n === 1 ? never : null),
+      answer: (at, n) => (/(records|firms)-/.test(at) && n === 1 ? never : null),
       init: () => {
         const wait = setTimeout
         window.setTimeout = (f, ms, ...a) => wait(f, ms === 15e3 ? 200 : ms, ...a)
       },
     })
   await whole(p)
-  A.ok(Object.entries(asked).find(([at]) => /records-/.test(at))[1] > 1)
+  for (const x of [/records-/, /firms-/]) A.ok(Object.entries(asked).find(([at]) => x.test(at))[1] > 1)
   await c.close()
 })
 
@@ -555,6 +737,28 @@ test('a browser that keeps files badly is no hindrance', async () => {
   })
   await whole(slow.p)
   await slow.c.close()
+  /* One that answers while the page is busy with something long is not taken for one that never does. */
+  const long = () => {
+    const { get } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.get = function (k) {
+      const real = get.call(this, k),
+        r = {}
+      real.onsuccess = () => setTimeout(() => ((r.result = real.result), r.onsuccess()), 50)
+      queueMicrotask(() => {
+        const t = performance.now()
+        while (performance.now() - t < 1100);
+      })
+      return r
+    }
+  }
+  const busy = await open({ init: long })
+  await whole(busy.p)
+  await until(busy.p, () => localStorage.getItem('crm-copy'))
+  await busy.p.waitForTimeout(300)
+  const kept = await open({ context: busy.c, init: long })
+  await whole(kept.p)
+  A.deepEqual(Object.keys(kept.asked).filter((at) => /records-/.test(at)), [])
+  await busy.c.close()
   const { p, c } = await open(),
     all = (mode, run) =>
       p.evaluate(
@@ -585,7 +789,7 @@ test('a browser that keeps files badly is no hindrance', async () => {
 })
 
 test('a host that answers a missing file with a page has a renewed copy too, and Ask says the same', async () => {
-  for (const part of [/records-/, /more-/]) {
+  for (const part of [/(records|firms)-/, /list-/]) {
     const { p, c } = await open({ hash: '#firms', dir: () => fast, answer: (at) => part.test(at) && 'page' })
     await p.waitForSelector('#main [data-do=reload]')
     A.match(await main(p), /renewed since you opened it/)
@@ -727,6 +931,9 @@ test('the packer never touches the copy it reads, and leaves the last one alone 
   const site = path.join(tmp, 'site')
   fs.cpSync(fast, site, { recursive: true })
   fs.mkdirSync(path.join(site, '.git'))
+  fs.rmSync(path.join(fast, 'logo.svg'))
+  pack(from, fast) // over the last one, which is its own
+  A.ok(fs.existsSync(path.join(fast, 'logo.svg')))
   for (const out of [bad, project, site]) A.throws(() => pack(from, out), /holds something else/)
   A.ok(fs.existsSync(path.join(project, 'data/crm.json')))
   A.deepEqual([all(from), all(fast)], was)

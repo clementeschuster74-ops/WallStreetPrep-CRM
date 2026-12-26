@@ -261,14 +261,14 @@ const Rules = ((schema) => {
     if (all?.n !== records.length) names.set(records, (all = { n: records.length, of: Object.create(null) }))
     let x = all.of[type]
     if (x) return x
-    x = all.of[type] = { id: new Map(), title: new Map(), short: null }
+    x = { id: new Map(), title: new Map(), short: null }
     records.forEach((r, i) => {
       if (r.type !== type) return
       const t = fold(titleOf(r))
       if (!x.id.has(r.id)) x.id.set(r.id, i)
       if (!x.title.has(t)) x.title.set(t, i)
     })
-    return x
+    return (all.of[type] = x) // only once it is whole: a list of the team copy may stop in the middle
   }
   function refRecord(f, value, records) {
     if (!value) return undefined
@@ -421,12 +421,13 @@ const Rules = ((schema) => {
     const all = pointing.get(records),
       f = T[from].fields.find((f) => f.kind === 'ref' && f.to === r.type)?.name
     if (!all[from]) {
-      all[from] = new Map()
+      const of = new Map()
       for (const x of records)
         if (x.type === from) {
           const k = x.values[f]
-          all[from].has(k) ? all[from].get(k).push(x) : all[from].set(k, [x])
+          of.has(k) ? of.get(k).push(x) : of.set(k, [x])
         }
+      all[from] = of // only once it is whole
     }
     return all[from].get(titleOf(r)) || []
   }
