@@ -37,11 +37,15 @@ const Kit = (() => {
   /* ---- Drawing: the new markup is matched to the page, so focus, scroll and typing survive ---- */
   const keyOf = (n) => (n.nodeType === 1 ? n.id || n.dataset.key || '' : '')
   const same = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && keyOf(a) === keyOf(b)
+  /* These may hold a state that is not in the markup, such as a tick or a typed word, so two that look equal may not be.
+     Whatever patch() sets as a property and not as an attribute has to be on this list. */
+  const OWN = 'input,select,textarea,details,dialog'
   function patch(from, to) {
     if (from.nodeType !== 1) {
       if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue
       return
     }
+    if (from.isEqualNode(to) && !from.matches(OWN) && !from.querySelector(OWN)) return
     for (const a of [...from.attributes]) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name)
     for (const a of to.attributes) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value)
     if (from.hasAttribute('data-keep')) return
