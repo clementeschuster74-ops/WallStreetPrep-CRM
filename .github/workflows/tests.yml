@@ -26,5 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install --no-save --no-audit --no-fund playwright@1 && npx playwright install --with-deps chromium
+      - run: npm install --no-save --no-audit --no-fund playwright@1
+      - name: The browser without a window # the runner already has the libraries it needs; a download that hangs is started again
+        run: for i in 1 2 3; do timeout -k 5 60 npx playwright install --only-shell chromium && exit; done; exit 1
       - run: python crm/ui/build.py && node --test crm/ui/tests/*.cjs
