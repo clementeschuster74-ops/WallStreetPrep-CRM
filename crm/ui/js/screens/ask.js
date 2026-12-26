@@ -165,22 +165,13 @@
       if (a) a.onfinish = sight // the arrow to the end measured it on its way
     }
   }
-  /* What changed around the answer: the panel coming out, and Send and Stop taking each other's place. */
+  /* What changed around the answer: a record in the panel giving way to the chat (app.js slides the panel itself), and Send and Stop taking each other's place. */
   let side = '',
     busy = false
   function turned() {
     const now = S.chat ? 'chat' : S.peek ? 'record' : '',
       peek = document.getElementById('peek')
-    if (now === 'chat' && !side)
-      Motion.play(
-        peek,
-        [
-          { opacity: 0, translate: '24px 0' },
-          { opacity: 1, translate: '0 0' },
-        ],
-        { length: 'glide' },
-      )
-    else if (now === 'chat' && side === 'record') Motion.play(peek.firstElementChild, RISE)
+    if (now === 'chat' && side === 'record') Motion.play(peek.firstElementChild, RISE)
     side = now
     if (busy !== !!A.now) {
       busy = !!A.now
@@ -579,7 +570,7 @@
               .slice(0, 3)
           : []
     return html`<div class="them"><div class="worked" data-key="worked">${work(m, t.messages[i - 1], k)}</div>${m.found ? html`<div class="said tally" data-key="tally">${prose(m.found)}</div>` : ''}${m.text ? html`<div class="said" data-key="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
-      ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text ? copyTool(k, i, 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
+      ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text || m.found ? copyTool(k, i, 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
       ${last && !m.live && next.length ? asks(next, 'Ask next') : ''}</div>`
   }
   function talk(t) {
