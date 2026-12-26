@@ -432,7 +432,7 @@
             : R.schema.lists[f.list]
           ).map((w) => html`<option value="${w}">${w}</option>`)}</select>`,
       )}</div>
-      ${m.left.length ? html`<p class="hint">Left out, because there is no field for ${m.left.length > 1 ? 'them' : 'it'}: ${m.left.join(', ')}</p>` : ''}${m.more > 0 ? html`<p class="hint">Only the first 200 were read. Paste the other ${m.more} next.</p>` : ''}
+      ${m.left.length ? html`<p class="hint">Left out, because there is no field for ${m.left.length > 1 ? 'them' : 'it'}: ${m.left.join(', ')}</p>` : ''}${m.more > 0 ? html`<p class="hint">Only the first ${m.rows.length} were read. Add the other ${m.more} next.</p>` : ''}
       <ol class="many-rows">${m.rows.map((r, i) =>
         r.gone
           ? ''

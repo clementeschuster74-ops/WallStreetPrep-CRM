@@ -1299,7 +1299,7 @@ const Rules = ((schema) => {
       const c = cells(l, by),
         given = {}
       map.forEach((n, i) => {
-        if (n && c[i]) given[n] = c[i]
+        if (n && c[i]) given[n] = c[i].replace(/^'(?=[=+\-@])/, '') // put there by a download, so that no sheet takes it for a formula
       })
       return { given, source: source < 0 ? '' : c[source] || '' }
     })
@@ -1312,6 +1312,7 @@ const Rules = ((schema) => {
       rows: rows.map((r) => judgeRow(type, r, records, today)),
     }
   }
+  const flat = (v) => (v || '').replace(/\s+/g, ' ').trim()
   /* One row is new, or changes something that is saved, or says nothing new, or needs a fix first. */
   function judgeRow(type, row, records, today) {
     const t = T[type],
@@ -1343,7 +1344,8 @@ const Rules = ((schema) => {
             n !== t.title &&
             !(row.guessed || []).includes(n) &&
             (needsSource(type) || !record.values[n]) &&
-            !equal(type, n, values[n], record.values[n]),
+            !equal(type, n, values[n], record.values[n]) &&
+            flat(values[n]) !== flat(record.values[n]), // a sheet has each value on one line, and saying it that way changes nothing
         )
       : []
     const state = Object.keys(problems).length ? 'fix' : !record ? 'new' : changes.length ? 'change' : 'same'

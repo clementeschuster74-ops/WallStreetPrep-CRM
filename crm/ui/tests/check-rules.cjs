@@ -669,6 +669,14 @@ test('summer programs in Europe open in the fall before, and are compared with e
   A.deepEqual([a.opened, a.due, a.moved, b.opened], ['2026-09-01', '2026-11-30', 2, '2025-09-03'])
   A.equal(R.seasons(house, [house, ...l], ['Summer 2027'])[0].opened, '')
 })
+test('rows read back from a download change nothing, also notes of several lines', () => {
+  const firm = { ...house, values: { ...house.values, Notes: '- One office only\n- No second try\n\nAsk again in spring.' } },
+    read = (notes) => R.read(`Firm\tNotes\n${firm.values.Firm}\t${notes}\nMerrow Lane Partners\t'- New here`, [firm], '2026-12-24').rows
+  A.equal(read("'- One office only - No second try Ask again in spring.")[0].state, 'same')
+  const [r, other] = read("'- Two offices now")
+  A.deepEqual([r.changes, r.values.Notes], [['Notes'], '- Two offices now'])
+  A.equal(other.values.Notes, '- New here')
+})
 test('a fact leads back to the page it is from, through what it was worked out from', () => {
   const src = (quote) => ({ url: job(10007), quote, at: '2026-12-20', by: 'watcher' }),
     r = role('28', { Deadline: '2027-01-08', Location: 'New York, NY' }, { Deadline: src('Apply by January 8, 2027.'), Location: src('') }),
