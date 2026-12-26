@@ -400,6 +400,29 @@ class Watching(Base):
         self.assertEqual(self.programs()[0]['values']['Status'], 'Opened')
         self.assertEqual(self.programs()[0]['values']['Location'], 'New York, NY')
 
+    def test_a_us_and_a_uk_program_of_one_name_are_two(self):
+        us, uk, more = row(1, due='2027-02-20'), row(2, place='London, UK', region='UK', due='2027-01-08'), row(3, place='Chicago, IL')
+        said = lambda: [(r['values']['Region'], r['values']['Location'], r['values'].get('Deadline')) for r in self.programs()]
+        want = [('US', 'New York, NY; Chicago, IL', '2027-02-20'), ('UK', 'London, UK', '2027-01-08')]
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            self.data = there
+            self.run_(T.format(3, 6), a=[us, uk, more])
+            self.data = here
+            for order in ([uk, us, more], [us, uk, more]):
+                with self.subTest(first=order[0]['region']):
+                    self.data = self.store.shipped = here / order[0]['region']
+                    for hour in (6, 7):
+                        self.run_(T.format(1, hour), a=order)
+                        self.assertEqual(sorted(said(), reverse=True), want)
+                    if order[0] is us:  # another copy that read the board later knows the same two
+                        watch.join(there, self.data, T.format(3, 7))
+                        self.assertEqual(sorted(said(), reverse=True), want)
+        lead = lambda place, n: dict(firm='Pell River', title=us['title'], place=place, link=f'https://pell.example/found/{n}')
+        self.data = self.store.shipped = here / 'one'
+        self.run_(T.format(1, 6), a=[us])
+        self.assertEqual([what for _, what in watch.leads([lead('Boston, MA', 1), lead('London', 2)], self.data, self.at)], ['saved already', 'left aside'])
+
     def test_the_same_posting_on_two_boards_is_one(self):
         self.run_(T.format(1, 0), sources=(A, B), a=[row(1)], b=[row(9, place='New York, New York, United States')])
         self.assertEqual(len(self.programs()[0]['postings']), 1)

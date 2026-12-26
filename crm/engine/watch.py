@@ -184,6 +184,11 @@ def listed_by(p, board):
         p['missing'] = left
 
 
+def one_region(r, region):
+    """A US and a UK program of one name are two: each has its own offices and deadline."""
+    return not region or r['values'].get('Region', region) == region
+
+
 class Book:
     """The public records, and the only place the updater changes them."""
 
@@ -208,7 +213,7 @@ class Book:
                     if r['values']['Cycle'] == row['cycle']:
                         return r, p
                     p.update(closed=p.get('closed') or self.today, src=[])  # the firm put next year's program behind the same link
-        r = next((r for r in own if r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(row['title'])), None)
+        r = next((r for r in own if r['values']['Cycle'] == row['cycle'] and one_region(r, row['region']) and fold(r['values']['Program name']) == fold(row['title'])), None)
         # The same posting on the firm's other board has another link, and may word its place differently.
         twin = r and next((p for p in r['postings'] if src not in p['src'] and not p.get('closed') and boards.feeds.same_place(p['place'], row['place'])), None)
         return r, twin or None
@@ -472,7 +477,7 @@ def leads(found, data=DATA, at=None):
             why = 'its firm is not on the list' if x.get('firm') not in book.firm else wrong or 'not a program we track' if wrong or not program else 'not in the US or UK' if region in ('abroad', '') \
                 else 'its deadline is not a date' if due and intake.read_date(due)[0] != due else 'its opening day is not a date' if opened and intake.read_date(opened)[0] != opened else 'its deadline has passed' if due and due < at[:10] else ''
             row = why or dict(title=title, link=link, place=places, region=region, cycle=program[0], kind=program[1], due=due, opened=opened)
-            if not why and any(r['values']['Firm'] == x['firm'] and r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(title) for r in book.programs):
+            if not why and any(r['values']['Firm'] == x['firm'] and r['values']['Cycle'] == row['cycle'] and one_region(r, region) and fold(r['values']['Program name']) == fold(title) for r in book.programs):
                 why = 'saved already'
             if not why and not book.ask({'firm': x['firm']}, row, 'Found by a web search, because the firm’s board could not be read.', how='search', quote=str(x.get('quote', ''))):
                 why = 'known already'
@@ -503,7 +508,7 @@ def join(there, data=DATA, at=None):
             open_ = lambda r: {p['link'] for p in r['postings'] if not p.get('closed')}
             links, up = {p['link'] for p in x['postings']}, open_(x)
             same = [r for r in own if r['values']['Cycle'] == v['Cycle']]
-            r = next((r for r in same if any(p['link'] in links for p in r['postings'])), None) or next((r for r in same if fold(r['values']['Program name']) == fold(v['Program name'])), None) \
+            r = next((r for r in same if any(p['link'] in links for p in r['postings'])), None) or next((r for r in same if one_region(r, v.get('Region')) and fold(r['values']['Program name']) == fold(v['Program name'])), None) \
                 or next((r for r in own if open_(r) and open_(r) <= up), None)  # one of the two has since read which season it is
             moved = bool(r) and r['values']['Cycle'] != v['Cycle']
             here = {p['link']: p for p in r['postings']} if r else {}
