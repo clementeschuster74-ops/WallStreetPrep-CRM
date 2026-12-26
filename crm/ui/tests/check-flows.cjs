@@ -2093,6 +2093,50 @@ const flow = (name, hash, run, o = {}) =>
     await p.locator('#f-more').evaluate((e) => e.click())
     A.deepEqual(await p.evaluate(() => [document.body.classList.contains('menu'), document.querySelector('#bar [data-do=menu]').getAttribute('aria-expanded'), !!document.querySelector('#f-more-pop')]), [false, 'false', true])
   })
+  flow('the assistant beside a list opens, is typed to and closes without the list, and the page is as it would be', 'programs', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const { draw } = App.screens.list
+      App.screens.list.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart, value } = document.activeElement
+        return JSON.stringify([...['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML), document.body.className, document.querySelector('#peek').inert, [id, { ...dataset }, selectionStart, value]])
+      }
+    })
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const key = (k) => () => p.keyboard.press(k),
+      chat = (open) => p.waitForFunction((open) => !!document.querySelector('#chatbox') === open, open)
+    for (const beside of [false, true]) {
+      const what = beside ? 'over a record: ' : ''
+      if (beside) await p.locator('#main td.title a, #main [data-do=open]').first().click()
+      await press(what + 'open', async () => (await p.evaluate(() => App.askAbout(App.rec(App.S.peek))), await chat(true)))
+      A.equal(await p.evaluate(() => document.activeElement.id), 'chatbox')
+      for (const k of ['W', 'h', 'o', 'Backspace', 'ArrowLeft', 'x', 'Space', '@', 'a']) await press(`${what}type ${k}`, key(k))
+      A.equal(await p.inputValue('#chatbox'), 'Wx @ah')
+      await press(what + 'close', () => p.evaluate(() => App.acts.unpeek()))
+      await chat(false)
+      await p.evaluate(() => (App.askAbout(), (App.S.chat.text = ''), App.acts.unpeek()))
+      await chat(false)
+    }
+    /* A menu that is open on the page is closed by the same press: that takes a whole drawing. */
+    await p.locator('#f-more').evaluate((e) => e.click())
+    await press('open over a menu', () => p.evaluate(() => App.askAbout()), 1)
+    A.equal(await p.locator('.popwrap > .pop').count(), 0)
+    /* By keyboard the box can be reached while a menu is open. The assistant's own menu then closes that one. */
+    await p.locator('#f-more').press('Enter')
+    await p.locator('#chatbox').focus()
+    await press('type W under a menu', key('W'))
+    A.equal(await p.locator('#main .popwrap > .pop').count(), 1)
+    await press('type a space', key('Space'))
+    await press('type @ under a menu', key('@'), 1)
+    A.equal(await p.locator('#main .popwrap > .pop').count(), 0)
+  })
   flow('a cell that opens and closes, a tick and a group that folds draw only what changes, and the page is as it would be', 'programs', async (p, { toast }) => {
     await p.evaluate(() => {
       window.draws = 0
