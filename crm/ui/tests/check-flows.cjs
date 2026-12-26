@@ -2128,6 +2128,14 @@ const flow = (name, hash, run, o = {}) =>
     await p.locator('#f-more').evaluate((e) => e.click())
     await press('open over a menu', () => p.evaluate(() => App.askAbout()), 1)
     A.equal(await p.locator('.popwrap > .pop').count(), 0)
+    /* By keyboard the box can be reached while a menu is open. The assistant's own menu then closes that one. */
+    await p.locator('#f-more').press('Enter')
+    await p.locator('#chatbox').focus()
+    await press('type W under a menu', key('W'))
+    A.equal(await p.locator('#main .popwrap > .pop').count(), 1)
+    await press('type a space', key('Space'))
+    await press('type @ under a menu', key('@'), 1)
+    A.equal(await p.locator('#main .popwrap > .pop').count(), 0)
   })
   flow('a cell that opens and closes, a tick and a group that folds draw only what changes, and the page is as it would be', 'programs', async (p, { toast }) => {
     await p.evaluate(() => {
