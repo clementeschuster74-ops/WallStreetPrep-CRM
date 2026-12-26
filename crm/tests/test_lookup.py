@@ -145,6 +145,33 @@ class Asked(unittest.TestCase):
         self.assertIn('does not follow', self.ask('When does it close?')[1])
         self.assertIn('Miami Tech or', self.ask('clubs at Miami')[1])
 
+    def test_internships_and_full_time_jobs_are_told_apart(self):
+        rows = [*RECORDS, record('FRM-020', 'firm', Firm='J.R. Tarn', Firm_type='Hedge fund', HQ='Boston'), record('FRM-021', 'firm', Firm='DC Partners', Firm_type='Other'),
+                program(20, 'J.R. Tarn', 'Summer Analyst', place='Washington, DC'), program(21, 'J.R. Tarn', 'Analyst', cycle='Full-time 2028'), program(22, 'DC Partners', 'Summer Analyst'),
+                program(23, 'J.R. Tarn', 'Spring Analyst', status='Expected', cycle='Spring 2029', Program_type='Off-cycle'), program(24, 'J.R. Tarn', 'Insight Day', status='Expected', cycle='Early insight 2029'), program(25, 'J.R. Tarn', 'Analyst II', status='Expected', cycle='Full-time 2029')]
+
+        def shows(question, *ids, says='', before=()):
+            got, no = lookup.answer(dict(SEEN, records=rows), question, None, before, TODAY)
+            self.assertEqual((no, sorted(got['records'])), ('', sorted(ids)), question)
+            self.assertIn(says, got['text'], question)
+            return got['text']
+        for q in ('Which hedge fund internships are open?', 'What hedge fund internships are open?'):  # "in" is not the start of "internships"
+            shows(q, 'PRG-0020')
+        shows('Which hedge funds are open?', 'FRM-020', says='has an open program')
+        shows('and full-time?', 'PRG-0021', 'PRG-0025', before=['Summer 2028 internships at J.R. Tarn'])  # the summer season does not stay
+        shows('and full-time 2028?', 'PRG-0021', before=['Internships at J.R. Tarn'])
+        shows('and in Boston?', before=['Summer 2028 internships at J.R. Tarn'], says='Summer 2028')
+        self.assertTrue(shows('open programs at J.R. Tarn', 'PRG-0020', 'PRG-0021').startswith('2 open programs at J.R. Tarn are saved: 1 internship and 1 full-time job.'))
+        self.assertIn('expected but not open yet: 2 internships, 1 discovery program and 1 full-time job.', shows('What opens in January?', 'PRG-0006'))
+        shows('discovery programs', 'PRG-0024')
+        shows('Which internships are in DC?', 'PRG-0020')
+        shows('internships at DC', 'PRG-0022')
+        shows('internships in Chicago or DC', 'PRG-0002', 'PRG-0020')
+        shows('What opens at J.R. Tarn?', 'PRG-0023', 'PRG-0024', 'PRG-0025', says='2 are open already: 1 internship and 1 full-time job.')
+        shows('and which hedge funds have open full-time jobs?', 'FRM-020', before=['Which hedge funds have open Summer 2028 internships?'])
+        saint = [*RECORDS, record('FRM-030', 'firm', Firm='St. Orme Park', Firm_type='Other'), program(30, 'St. Orme Park', 'Summer Analyst'), program(31, 'St. Orme Park', 'Analyst', cycle='Full-time 2028')]
+        self.assertIn('at St. Orme Park are saved: 1 internship and 1 full-time job.', lookup.answer(dict(SEEN, records=saint), 'open programs at St. Orme Park', None, (), TODAY)[0]['text'])
+
     def test_universities(self):
         self.shows('Which clubs are at Lakeshore?', 'CLB-0001', 'CLB-0002')
         self.shows('quant clubs in Boston', 'CLB-0002')

@@ -97,7 +97,14 @@ const Kit = (() => {
   const plus = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10)
   const between = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5)
   const isDay = (x) => /^\d{4}-\d\d-\d\d$/.test(x || '')
-  const show = (iso, o) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o })
+  /* What writes a date in one shape takes long to make and no time to use, so each is made once. */
+  const shapes = new Map()
+  const show = (iso, o) => {
+    const k = JSON.stringify(o),
+      d = new Date(iso + 'T00:00:00Z')
+    if (!shapes.has(k)) shapes.set(k, new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...o }))
+    return isNaN(d) ? String(d) : shapes.get(k).format(d)
+  }
   const day = (iso) =>
     isDay(iso)
       ? show(iso, {
