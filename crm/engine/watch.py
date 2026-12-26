@@ -211,17 +211,24 @@ class Book:
 
     def place(self, firm, row, src):
         """(program, posting) this row belongs to. Either may be None."""
-        own = [r for r in self.programs if r['values']['Firm'] == firm]
+        own, moved = [r for r in self.programs if r['values']['Firm'] == firm], None
         for r in own:
             for p in r['postings']:
                 if p['link'] == row['link']:
                     if r['values']['Cycle'] == row['cycle']:
+                        if row.get('page') and not one_region(r, row['region']) and len(r['postings']) > 1 and not row.get('near') and not (row['due'] and row['due'] < self.today):
+                            moved, was = p, r  # saved before its page said that it is in the other country
+                            break
                         return r, p
                     p.update(closed=p.get('closed') or self.today, src=[])  # the firm put next year's program behind the same link
         r = next((r for r in own if r['values']['Cycle'] == row['cycle'] and one_region(r, row['region']) and fold(r['values']['Program name']) == fold(row['title'])), None)
         # The same posting on the firm's other board has another link, and may word its place differently.
         twin = r and next((p for p in r['postings'] if src not in p['src'] and not p.get('closed') and boards.feeds.same_place(p['place'], row['place'])), None)
-        return r, twin or None
+        if moved:
+            was['postings'].remove(moved)
+            if r and not twin:
+                r['postings'].append(moved)
+        return r, twin or moved
 
     def take(self, src, rows, first, empty):
         """One board, read in full. `first`: nobody knows when these appeared, so none is called a drop."""
@@ -249,7 +256,8 @@ class Book:
                 r = dict(id=next_id('program', self.public['records']), type='program', postings=[], values={'Firm': firm, 'Program name': row['title'], 'Cycle': row['cycle'], 'Region': row['region'], 'Program type': row['kind']})
                 self.public['records'].append(r)
                 self.programs.append(r)
-                r['new'] = '' if first else 'opened'
+                r['new'] = '' if first or p else 'opened'
+                r['postings'] += [p] if p else []
             if not p:
                 p = dict(link=row['link'], place='', opened='', due='', src=[])
                 r['postings'].append(p)
@@ -529,7 +537,8 @@ def join(there, data=DATA, at=None):
                     q.update(words=p.get('words', '') if q['due'] == p['due'] else '', ends=q['due'] == p['due'] and p.get('ends', False))
                 if json.dumps(q) != was:
                     changed.add(r['id'])
-            take = [p for p in x['postings'] if (moved or p != here.get(p['link'])) and fresher(v['Firm'], p, *filter(None, [here.get(p['link'])]))]
+            apart = {q['link'] for o in own if o is not r and o['values']['Cycle'] == v['Cycle'] and not one_region(o, v.get('Region')) for q in o['postings'] if not q.get('closed')}  # an older copy has both countries in one program
+            take = [p for p in x['postings'] if p['link'] not in apart and (moved or p != here.get(p['link'])) and fresher(v['Firm'], p, *filter(None, [here.get(p['link'])]))]
             if not take:
                 continue
             if not r:

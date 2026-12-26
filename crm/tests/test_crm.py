@@ -423,6 +423,35 @@ class Watching(Base):
         self.run_(T.format(1, 6), a=[us])
         self.assertEqual([what for _, what in watch.leads([lead('Boston, MA', 1), lead('London', 2)], self.data, self.at)], ['saved already', 'left aside'])
 
+    def test_a_posting_moves_when_its_page_says_that_it_is_in_the_other_country(self):
+        """Its list said "2 Locations" and its page did not open, so it went to the program of that name."""
+        page = dict(page=True, words='', ends=False, maybe=[], form='')
+        us, dim, uk = row(1, due='2027-02-20'), row(2, place='', region=''), row(2, place='London, UK', region='UK', due='2027-01-28', **page)
+        said = lambda: sorted((r['values']['Region'], r['values']['Location'], r['values'].get('Deadline'), r['values']['Status'], len(r['postings'])) for r in self.programs())
+        self.run_(T.format(1, 6), a=[us, dim])
+        self.assertEqual(said(), [('US', 'New York, NY', '2027-02-20', 'Opened', 2)])
+        for answer in (uk, dim, uk):  # and it stays there while the list names no country
+            self.run_(T.format(1, 7), a=[us, answer])
+            self.assertEqual(said(), [('UK', 'London, UK', '2027-01-28', 'Opened', 1), ('US', 'New York, NY', '2027-02-20', 'Opened', 1)])
+        self.run_(T.format(1, 8), a=[us, uk, row(3, place='', region='')])
+        self.run_(T.format(1, 9), a=[us, uk, row(3, place='Leeds, UK', region='UK', **page)])  # this time that country has its program
+        self.assertEqual([(x[0], x[4]) for x in said()], [('UK', 2), ('US', 1)])
+
+    def test_a_copy_that_has_both_countries_in_one_program_mixes_nothing_here(self):
+        """An older version saved them together."""
+        us, uk = row(1, due='2027-02-20'), row(2, place='London, UK', region='UK', due='2027-01-28')
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            for self.data, two in ((there, dict(uk, region='')), (here, uk)):
+                self.run_(T.format(1, 6), a=[us, two])
+            self.data = there
+            self.run_(T.format(2, 6), a=[us, dict(uk, region='')])
+            self.data = here
+            watch.join(there, here, T.format(2, 7))
+            for hour in (8, 9):
+                self.assertEqual(sorted((r['values']['Region'], r['values']['Status'], [p['link'][-1] for p in r['postings']]) for r in self.programs()), [('UK', 'Opened', ['2']), ('US', 'Opened', ['1'])])
+                self.run_(T.format(2, hour), a=[us, uk])
+
     def test_the_same_posting_on_two_boards_is_one(self):
         self.run_(T.format(1, 0), sources=(A, B), a=[row(1)], b=[row(9, place='New York, New York, United States')])
         self.assertEqual(len(self.programs()[0]['postings']), 1)
