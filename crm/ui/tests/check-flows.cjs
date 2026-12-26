@@ -1541,4 +1541,43 @@ const flow = (name, hash, run, o = {}) =>
     }, old)
     A.deepEqual(await of(), ['Private equity'])
   })
+  flow('a calendar and a timeline of all programs say which are full-time or in Europe, and a line opens only its own', 'home', async (p) => {
+    const day = await p.evaluate(
+      (l) => {
+        const day = Kit.plus(Kit.today(), 3)
+        App.take({ ...App.D, records: [...App.D.records, ...l.map((r) => ({ ...r, values: { ...r.values, ...(r.id < 'PRG-9003' ? { Deadline: day } : {}) } }))] })
+        App.openList('program', { where: {}, look: 'calendar' })
+        App.S.lists.program.month = day.slice(0, 7)
+        App.render()
+        return day
+      },
+      [
+        program(1, { Firm: 'Stonevale Bank', Cycle: 'Full-time 2027' }),
+        program(2, { Firm: 'Calder Row Partners', Region: 'UK', Cycle: 'Summer 2027' }),
+        program(3, {}),
+        program(4, {}),
+        program(5, { Cycle: 'Full-time 2027' }),
+        program(6, { Region: 'UK' }),
+      ],
+    )
+    const at = (firm) => p.locator(`.cal ol > li:has(time[datetime="${day}"]) ul li`, { hasText: firm }),
+      line = (firm) => p.locator('.lanes li', { hasText: firm }),
+      look = (where, look) => p.evaluate((o) => App.openList('program', o), { where, look })
+    await at('Stonevale Bank').locator('.jobtag:has-text("Full-time")').waitFor()
+    await at('Calder Row Partners').locator('.jobtag:text-is("Europe")').waitFor()
+    await look({}, 'timeline')
+    await line('Stonevale Bank').locator('.jobtag:has-text("Full-time")').first().waitFor()
+    await line('Calder Row Partners').locator('.jobtag:text-is("Europe")').first().waitFor()
+    const pell = line('Pell River Capital').filter({ hasText: 'internships' })
+    A.match(await pell.textContent(), /internships and 1 full-time job.*Some Europe/)
+    /* Among internships in the US nothing has to be said, and the line stands for those alone. */
+    await look(undefined, 'timeline')
+    await pell.waitFor()
+    A.equal(await p.locator('.lanes .jobtag').count(), 0)
+    const n = parseInt(/\d+ internships/.exec(await pell.textContent()))
+    await pell.locator('a').click()
+    await p.waitForSelector('table.grid')
+    A.equal(await p.textContent('#main h1'), 'Internships')
+    A.equal(await p.locator('table.grid tbody tr.child').count(), n)
+  })
 })
