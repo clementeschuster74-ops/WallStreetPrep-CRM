@@ -12,6 +12,7 @@ Nothing here opens a file other than the schema: store.py is the only writer.
 import base64
 import copy
 import datetime as dt
+import functools
 import hashlib
 import json
 import re
@@ -37,8 +38,16 @@ class Refused(Exception):
 
 # ---- Checking one value. Each of these has the same name and the same answers in src/rules.js; tests/cases.json holds both to it.
 
+# A view folds the same few thousand names and links many times over. Only what goes in decides what comes out, so the answer
+# is kept. Only for text, so that 0 and False never share an answer, and not for long text, so that what is kept stays small.
 def fold(x):
-    t = unicodedata.normalize('NFKD', str(x if x is not None else ''))
+    t = str(x if x is not None else '')
+    return _fold(t) if len(t) <= 400 else _fold.__wrapped__(t)
+
+
+@functools.lru_cache(65536)
+def _fold(t):
+    t = unicodedata.normalize('NFKD', t)
     t = re.sub('[\u0300-\u036f]', '', t).lower().replace('&', ' and ')
     return re.sub(r'[^a-z0-9]+', ' ', t).strip()
 
@@ -118,10 +127,16 @@ def read_link(text):
 
 
 def link_key(url):
+    t = str(url or '')
+    return _link_key(t) if len(t) <= 400 else _link_key.__wrapped__(t)
+
+
+@functools.lru_cache(16384)
+def _link_key(url):
     """What makes two links the same page: the job's number in the path, or the path with what comes after the ?.
     A year in the path (/jobs/2028-summer-analyst-sales) is part of the posting's name, not its number."""
     try:
-        u = urlsplit(str(url or ''))
+        u = urlsplit(url)
     except ValueError:
         return ''
     if not u.hostname:
@@ -282,6 +297,12 @@ KNOWN = {'association of latino professionals for america': 'alpfa', 'national a
 
 
 def years_in(text):
+    # Only text is looked up: 0, False and a list each go through as they came.
+    return _years_in(text) if type(text) is str and len(text) <= 400 else _years_in.__wrapped__(text)
+
+
+@functools.lru_cache(4096)
+def _years_in(text):
     """"2025", "2025 to 2025" and "Class of 2025" are the same years. "Summer 2025" is not, and "2024 to 2026" has 2025 in it."""
     said = {int(y) for y in re.findall(r'20\d\d', text or '')}
     for a, b in re.findall(r'(20\d\d)\s*(?:-|–|to|through|until)\s*(?=(20\d\d))', text or '', re.I):
@@ -292,7 +313,13 @@ def years_in(text):
 
 def club_key(values):
     """The words that tell a club from the others at its school. The page does the same: clubKey in rules.js."""
-    name, school = fold(values.get('Club')), fold(values.get('School')).split()
+    name, school = fold(values.get('Club')), fold(values.get('School'))
+    return _club_key(name, school) if len(name) + len(school) <= 400 else _club_key.__wrapped__(name, school)
+
+
+@functools.lru_cache(16384)
+def _club_key(name, school):
+    school = school.split()
     for long, short in KNOWN.items():
         name = name.replace(long, short)
     words = name.split()

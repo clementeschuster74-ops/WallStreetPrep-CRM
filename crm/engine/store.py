@@ -49,7 +49,7 @@ def save(folder, name, value):
     """Whole or not at all."""
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8') as out:
-        json.dump(value, out, ensure_ascii=False, indent=1)
+        out.write(json.dumps(value, ensure_ascii=False, indent=1))  # json.dump writes the same bytes piece by piece, which takes far longer
         out.write('\n')
         out.flush()
         os.fsync(out.fileno())

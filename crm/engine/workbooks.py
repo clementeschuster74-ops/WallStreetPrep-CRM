@@ -50,7 +50,7 @@ ELSEWHERE = re.compile(r'\btrackr\b', re.I)  # another service's own listing: wh
 
 # Wall Street Prep's own: its relationships with schools and clubs, and its club list. The repository is public, so a field with
 # such a name and a text that mentions it stay here. Who may see a record is a rule for its readers, and goes along.
-OURS = re.compile(r'\bWSP\b|\bWall Street Prep\b|^Club list tier$', re.I)
+OURS = re.compile(r'(?<![a-z0-9])W\.?S\.?Ps?(?![a-z])|(?<![a-z])wall(?:%20|[\W_])*st(?:reet|r)?(?:%20|[\W_])*prep(?!ar)|^Club list tier$', re.I)
 
 
 def published(record, values):
@@ -178,13 +178,14 @@ def export(store, out=DATA):
             return any(fold(v) in terms for r in rows for k, v in r['values'].items() if isinstance(v, str) and intake.field_of(r['type'], k).get('list') == c['list'])
         return any(r['type'] == c['type'] and ('field' not in c or c['field']['name'] in r['values']) for r in rows)
     inside = lambda c: any(OURS.search(x) for x in (c.get('list', ''), c.get('term', ''), c.get('field', {}).get('name', '')))
-    fields = [{k: [t for t in v if not OURS.search(t)] if k == 'terms' else v for k, v in c.items() if k != 'by'} for c in load(store.private, FIELDS)['changes'] if used(c) and not inside(c)]
+    asks = lambda f: {k: v for k, v in f.items() if k != 'ask' or not OURS.search(v)}  # its question goes, and the field stays: its values are written out
+    fields = [{k: [t for t in v if not OURS.search(t)] if k == 'terms' else asks(v) if k == 'field' else v for k, v in c.items() if k != 'by'} for c in load(store.private, FIELDS)['changes'] if used(c) and not inside(c)]
     line = lambda x: '  ' + json.dumps(x, ensure_ascii=False)
     (out / FILE).write_text('{\n "fields": [\n' + ',\n'.join(map(line, fields)) + '\n ],\n "records": [\n' + ',\n'.join(map(line, rows)) + '\n ]\n}\n', encoding='utf-8')
     (out / 'logos').mkdir(exist_ok=True)
     pictures = 0
     for f in sorted((store.private / 'logos').glob('*')):
-        if f.suffix in PICTURES and f.stem in ours:
+        if f.suffix in PICTURES and f.stem in ours and not OURS.search(intake.title_of(ours[f.stem])):
             shutil.copyfile(f, out / 'logos' / (logo_name(ours[f.stem]) + f.suffix))
             pictures += 1
     return dict(records=len(made), corrections=len(sets), fields=len(fields), logos=pictures, left_out=left, look_at=look_at(rows))
