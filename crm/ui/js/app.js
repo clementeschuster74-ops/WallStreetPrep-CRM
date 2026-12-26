@@ -1088,8 +1088,12 @@ const App = (() => {
     try {
       const c = await Data.changed()
       newer = !!(c.page && D.page && c.page !== D.page)
-      if (c.version !== (D.next || D).version) hold(await Data.load())
-      else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
+      if (c.version !== (D.next || D).version) {
+        const had = D.version,
+          data = await Data.load()
+        // Something may have been saved here while that was on its way, and it can be from before it. The next look brings the rest.
+        if (!S.busy && D.version === had) hold(data)
+      } else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
         D.checkedAt = c.checkedAt
         D.campusAt = c.campusAt ?? D.campusAt
         render()
