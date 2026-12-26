@@ -498,13 +498,14 @@
     items(m, i) {
       const left = m.items.filter((x) => !x.saved),
         done = m.items.flatMap((x) => x.saved || []),
+        sent = m.items.filter((x) => x.waits).length, // to someone who may save them: nothing is changed yet
         what = [...new Set(m.items.filter((x) => x.kind === 'change').map((x) => x.record))],
         say = (x, v) => {
           const t = x.type || App.rec(x.record)?.type,
             f = t && R.fieldOf(t, x.field)
           return App.plain(f, v)
         }
-      return html`<section class="offer" data-key="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : m.undone ? 'Put back' : 'Saved'}</h3>${left.length || m.undone ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
+      return html`<section class="offer" data-key="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : sent === m.items.length ? 'Sent to Updates' : `${m.undone ? 'Put back' : 'Saved'}${sent ? `, ${sent} sent to Updates` : ''}`}</h3>${left.length || m.undone || sent ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
         ${what.map((id) => html`<div class="group"><a href="#${id}" data-do="open" data-id="${id}"><b>${App.rec(id) ? R.nameOf(App.rec(id)) : 'A record that is gone'}</b></a><table class="mini-table diff"><thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">New</th></tr></thead><tbody>${m.items.filter((x) => x.record === id).map((x) => html`<tr><td>${x.field}</td><td>${x.old ? html`<s>${say(x, x.old)}</s>` : html`<span class="blank">Blank</span>`}</td><td><ins>${say(x, x.value)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${m.items.filter((x) => x.kind === 'new').map((x) => html`<div class="group"><b>New ${T[x.type].one}</b><table class="mini-table diff"><tbody>${Object.entries(x.values).map(([k, v]) => html`<tr><th scope="row">${k}</th><td><ins>${App.plain(R.fieldOf(x.type, k), v)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${[...new Set(m.items.map((x) => x.source).filter((u) => Kit.link(u)))].map((u) => html`<p class="hint">From <a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a></p>`)}
@@ -1024,6 +1025,7 @@
           done: (rs) =>
             left.forEach((x, i) => {
               if (rs[i] && rs[i].result !== 'refused') x.saved = rs[i].changes || []
+              x.waits = rs[i]?.result === 'waiting'
             }),
         },
       )

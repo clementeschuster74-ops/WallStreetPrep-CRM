@@ -672,4 +672,36 @@ describe('ask', { concurrency: CPUS }, () => {
       await close(p)
       A.deepEqual(bad, [])
     })
+  test('a change that waits for someone else is not called saved', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'Set both')
+    await p.evaluate(() => {
+      const [a, b] = App.D.records.filter((r) => r.type === 'program' && r.values.Status === 'Opened'),
+        item = (r) => ({ id: 'i' + r.id, kind: 'change', type: 'program', record: r.id, label: 'x', field: 'Location', old: r.values.Location || '', value: 'Boston, MA', source: '', quote: '', at: new Date().toISOString() })
+      window.pair = [a.id, b.id]
+      window.say({ items: [item(a), item(b)] })
+      window.end()
+    })
+    await idle(p)
+    /* The server's answer to a person who may only suggest: every change waits. */
+    const answer = (...l) =>
+      p.evaluate((l) => {
+        PreviewData.add = async (items) => ({ results: items.map((x, i) => ({ id: x.id, record: x.record, result: l[i], changes: l[i] === 'saved' ? ['a1'] : undefined })), data: JSON.parse(JSON.stringify(App.D)) })
+      }, l)
+    await answer('waiting', 'waiting')
+    await p.click('[data-do=takeoffer]')
+    await p.waitForSelector('.offer h3:text-is("Sent to Updates")')
+    A.equal(await p.locator('.offer .pill.open').count(), 0)
+    await p.evaluate(() => {
+      for (const x of App.S.ask.threads[0].messages.at(-1).items) delete x.saved
+      App.render()
+    })
+    await answer('saved', 'waiting')
+    await p.click('[data-do=takeoffer]')
+    await p.waitForSelector('.offer h3:text-is("Saved, 1 sent to Updates")')
+    A.equal(await p.locator('.offer .pill.open').count(), 0)
+    await p.waitForSelector('[data-do=undooffer]')
+    await close(p)
+  })
 })
