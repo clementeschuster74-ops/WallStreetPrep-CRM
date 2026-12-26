@@ -543,6 +543,37 @@ const flow = (name, hash, run, o = {}) =>
     await p.keyboard.press('Escape')
     await p.waitForSelector('#peek', { state: 'hidden', timeout: 2000 }) // it closes by going back, which takes a moment
   })
+  flow('next and previous beside the list: the same tab, drawn once', 'programs', async (p) => {
+    await p.click('td.title a >> nth=1')
+    const state = () =>
+      p.evaluate(() => {
+        const on = document.activeElement.getAttribute('aria-label'),
+          was = document.querySelector('#peek').innerHTML,
+          n = window.drawn
+        App.render()
+        window.drawn = 0
+        return { on, n, tab: document.querySelector('#peek [data-do=rtab][aria-pressed=true]').dataset.name, same: was === document.querySelector('#peek').innerHTML, id: App.S.peek }
+      })
+    await p.evaluate(() => {
+      const list = App.screens.list,
+        { draw } = list
+      list.draw = (...x) => (window.drawn++, draw(...x))
+      window.drawn = 0
+    })
+    for (const tab of ['related', 'sources', 'activity', 'details']) {
+      await p.click(`#peek [data-do=rtab][data-name=${tab}]`)
+      for (const [to, step] of [['Next', 1], ['Next', 1], ['Previous', -1]]) {
+        const { id } = await state(),
+          next = await p.evaluate(([id, step]) => { const l = [...new Set(App.order)]; return l[l.indexOf(id) + step] }, [id, step])
+        await p.click(`#peek [aria-label=${to}]`)
+        A.deepEqual(await state(), { on: to, n: 1, tab, same: true, id: next })
+      }
+    }
+    /* Opened from the list, a record starts at its details. */
+    await p.click('#peek [data-do=rtab][data-name=sources]')
+    await p.click('td.title a >> nth=2')
+    A.equal((await state()).tab, 'details')
+  })
   flow('filter, save as a view, find it again after a reload', 'programs', async (p) => {
     await p.click('#ff-firm-group')
     await p.click('.pop label:has-text("Bulge bracket")')
