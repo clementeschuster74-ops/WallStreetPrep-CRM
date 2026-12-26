@@ -167,24 +167,22 @@ const App = (() => {
       if (o && !S.still.has(r.id) && JSON.stringify(o.values) !== JSON.stringify(r.values)) S.still.set(r.id, o)
     }
   }
-  /* Every logo is fetched as soon as the records are here and kept, so a list never draws first and gets its logos later. */
-  let held = [],
-    logosHere = Promise.resolve()
-  function pictures() {
-    const l = [...new Set(Object.values(D.logos || {}))]
-    if (l.join() === held.map((i) => i.dataset.src).join()) return
-    held = l.map((src) => {
-      const i = new Image()
-      i.src = i.dataset.src = src
-      return i
+  /* The page comes first and never waits for a logo. The logos on the screen come right after it, into room that is kept for them,
+     and the others when nothing else is left to do. They are held, so the next screen has its logos from the start. */
+  let held = []
+  const pictures = () =>
+    (window.requestIdleCallback || setTimeout)(() => {
+      const l = [...new Set(Object.values(D.logos || {}))]
+      if (l.join() === held.map((i) => i.dataset.src).join()) return
+      held = l.map((src) => {
+        const i = new Image()
+        i.src = i.dataset.src = src
+        return i
+      })
     })
-    logosHere = Promise.all(held.map((i) => i.decode().catch(() => {})))
-  }
   async function refresh() {
     try {
-      const first = !D.loaded,
-        fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
-      if (first) await Promise.race([logosHere, new Promise((r) => setTimeout(r, 600))])
+      const fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
       render()
       if (fresh.length) tellDrops(fresh)
     } catch (e) {
@@ -494,16 +492,20 @@ const App = (() => {
           : tile(r.type))
     )
   }
-  /* A picture that does not load is asked for once more, and then gives way to the first letters. */
-  const askedAgain = new WeakSet()
+  /* A picture that does not load is asked for twice more, and then gives way to the first letters. The count is of one address:
+     drawing again may give the same element the picture of another record. */
+  const askedAgain = new WeakMap()
   document.addEventListener(
     'error',
     ({ target: e }) => {
-      if (e.matches?.('img') && !askedAgain.has(e)) {
-        askedAgain.add(e)
-        return setTimeout(() => e.setAttribute('src', e.getAttribute('src')), 500)
+      const src = e.matches?.('img') && e.getAttribute('src'),
+        was = askedAgain.get(e),
+        n = was?.src === src ? was.n + 1 : 1
+      if (src && n < 3) {
+        askedAgain.set(e, { src, n })
+        return setTimeout(() => e.getAttribute('src') === src && e.setAttribute('src', src), 500)
       }
-      const id = e.matches?.('img.mono') && Object.keys(D.logos || {}).find((k) => D.logos[k] === e.getAttribute('src'))
+      const id = e.matches?.('img.mono') && Object.keys(D.logos || {}).find((k) => D.logos[k] === src)
       if (id) {
         delete D.logos[id]
         render()
