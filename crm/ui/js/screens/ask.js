@@ -803,7 +803,11 @@
   onInput({
     askbox: (e) => {
       A.text = e.value
-      App.composer.track(e)
+      /* Words that open and close no menu change the box and Send, and nothing else. */
+      if (App.composer.track(e) || S.dialog || S.pop || S.menu || App.composer.openIn(e)) return
+      App.composer.ready(e)
+      App.settle()
+      return false
     },
     chatbox: (e) => {
       S.chat.text = e.value
