@@ -568,8 +568,8 @@ class Store:
                 else:
                     own['activity'].append(dict(id=digest('undo', id_, self.clock()), undoes=id_, at=self.clock(), by=self.who or 'you', record=x['record'], label=x['label'], field=x['field'], old=x['value'], value=x['old'], source='', quote=''))
                 done[id_], x['undone'] = x['record'], True
-                if x.get('into'):
-                    rows, place, of, theirs = read()  # two records again
+                if x.get('into') or mine and not x['field'] and mine['record'] != x['record']:
+                    rows, place, of, theirs = read()  # two records again, or one that a person added is gone and what the updater says of it stands by itself
                 elif (x['record'], x['field']) in theirs:
                     stale.add((x['record'], x['field']))
         return [dict(id=i, result='undone', record=done[i]) for i in dict.fromkeys(ids)]

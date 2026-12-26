@@ -83,7 +83,7 @@ const Data =
     }
     const remember = (answer) => {
       tidy(answer.data)
-      known = new Set(answer.data.activity.map((a) => a.id))
+      for (const a of answer.data.activity) known.add(a.id) // never fewer: a late answer can be from before the last save
       return answer
     }
     /* A part the server does not have yet is hidden rather than shown broken. */

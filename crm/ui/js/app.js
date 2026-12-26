@@ -145,9 +145,9 @@ const App = (() => {
     if (D.mine) store.set('mine', { by: S.me, was: agreed, now: mineNow() })
   }
   async function sendMine() {
-    const now = mineNow(),
-      change = mineSince(agreed, now)
     try {
+      const now = mineNow(),
+        change = mineSince(agreed, now)
       if (change) await Data.mine({ change })
       agreed = now
       keepHere()

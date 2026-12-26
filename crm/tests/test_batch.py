@@ -227,24 +227,46 @@ class Batches(unittest.TestCase):
         self.assertRaises(Refused, s.undo, first)
 
     def test_undoing_several_is_undoing_each_from_the_newest_on(self):
-        """The same as one call for each, when all of those work. When one of them does not, nothing is undone. One case may differ: a record that takes
-        its old name back and is then the twin of another one. A call for each stops there; together both go."""
-        rng, worked, refused = random.Random(11), 0, 0
+        """The same as one call for each, when all of those work. When one of them does not, nothing is undone. The first histories have a record that
+        a person added and the page shows as the updater's: once it is gone, the updater's lines stand by themselves."""
         places, names, links = ['New York, NY', 'Boston, MA', 'Austin, TX'], [f'Analyst {n}' for n in range(4)], [f'{JOB}100{n}' for n in range(4)]
-        for _ in range(60):
+        worked = refused = 0
+        for seed in (398, 601, 751, 764, 785, 841, 917, 951, 1187, 1188, *range(50)):
+            rng = random.Random(seed)
             self.open(program(1, names[0], links[0]), program(2, names[1], links[1]), stores=(Store, Store))
-            for step in range(5):
+
+            def both(do):
+                for s in self.stores:
+                    try:
+                        do(s)
+                    except Refused:
+                        pass
+            for step in range(rng.randint(3, 8)):
+                if rng.random() < .7:
+                    self.at += 1
                 if rng.random() < .4:
-                    self.board(rng.choice(('PRG-0001', 'PRG-0002')), 'Location', rng.choice(places))
+                    self.board(rng.choice(('PRG-0001', 'PRG-0002')), *rng.choice([('Location', rng.choice(places)), ('Program name', rng.choice(names)), ('Application link', rng.choice(links))]))
                 programs = [r for r in self.stores[0].view()['records'] if r['type'] == 'program']
                 items = [added(f'n{step}', rng.choice(names), rng.choice(['', *links]))] if rng.random() < .5 else []
                 for i in range(2):
                     r, (field, some) = rng.choice(programs), rng.choice([('Location', places), ('Program name', names), ('Application link', links)])
                     items.append(change(f'c{step}{i}', field, r['values'].get(field, ''), rng.choice(some), record=r['id']))
-                self.add(*items)
-            lines = [a['id'] for a in self.stores[0].view()['activity'] if not a['undone'] and not a.get('undoes')]
-            some = [i for i in lines if rng.random() < rng.choice((.3, .9))] or lines[:1]
-            one, each, before = *self.stores, load(self.stores[0].private, OWN)
+                at_once = rng.random() < .8
+                both(lambda s: s.add(copy.deepcopy(items), at_once))
+                waiting = self.stores[0].view()['queue']
+                if waiting and rng.random() < .6:
+                    id_, answer = rng.choice(waiting)['id'], rng.choice(('approved', 'approved', 'rejected'))
+                    both(lambda s: s.decide(id_, answer))
+                if rng.random() < .3 and (shown := self.stores[0].view()['activity']):
+                    id_ = rng.choice(shown)['id']
+                    both(lambda s: s.undo(id_))
+            one, each = self.stores
+            lines, share = [a['id'] for a in each.view()['activity'] if not a['undone'] and not a.get('undoes')], rng.choice((.2, .6, 1))
+            some = [i for i in lines if rng.random() < share] or lines[:1]
+            if not some:
+                continue
+            before = load(one.private, OWN)
+            self.assertEqual(before, load(each.private, OWN))
             self.at += 1
             try:
                 for i in some:

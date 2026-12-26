@@ -410,6 +410,27 @@ describe('two computers', () => {
     await a.context().close()
     await b.context().close()
   })
+  test('an answer from before a save does not make the next undo take that save back too', async () => {
+    const p = await computer(),
+      id = await p.evaluate(() => App.D.records.find((r) => r.type === 'firm' && !r.values.HQ && !r.values.Notes).id),
+      save = (field, value) =>
+        p.evaluate(
+          async ([id, field, value]) => {
+            const r = App.rec(id),
+              { results, data } = await Data.add([{ id: 'late-' + field, kind: 'change', type: 'firm', record: id, field, old: '', value, by: 'you', at: new Date().toISOString(), source: '', note: '', label: r.values.Firm }], { approve: true })
+            App.take(data)
+            return results[0].changes.length
+          },
+          [id, field, value],
+        ),
+      held = await p.evaluateHandle(async () => (await fetch('/api/data')).json())
+    A.equal(await save('HQ', 'Boston, MA'), 1)
+    await p.route('**/api/data', async (route) => route.fulfill({ json: await held.jsonValue() }))
+    await p.evaluate(() => Data.load())
+    await p.unroute('**/api/data')
+    A.equal(await save('Notes', 'A note'), 1)
+    await p.context().close()
+  })
   test('a star is not lost when the page is closed at once, or the server is away for a moment', async () => {
     const p = await computer()
     await p.evaluate(star, 'FRM-003')
