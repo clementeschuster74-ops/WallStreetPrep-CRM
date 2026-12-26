@@ -323,6 +323,14 @@ test('a client may be a firm that has no record of its own', () => {
   A.deepEqual(row('Alder Search').problems, {})
   A.match(row('Elm Search').problems.Headhunter, /not saved yet/)
 })
+test('a sheet of 2,000 rows is read whole, and what a longer one has over is counted', () => {
+  const sheet = (n) => R.read(['Firm\tHQ', ...Array.from({ length: n }, (_, i) => `Quill ${i} Partners\tOslo`)].join('\n'), SAMPLE, '2026-08-19')
+  const whole = sheet(2000),
+    long = sheet(2003)
+  A.deepEqual([whole.rows.length, whole.more], [2000, 0])
+  A.deepEqual([long.rows.length, long.more, long.rows.at(-1).given.Firm], [2000, 3, 'Quill 1999 Partners'])
+  A.ok(long.sheet)
+})
 test('a form becomes one item for each changed cell', () => {
   const x = R.items(
     {

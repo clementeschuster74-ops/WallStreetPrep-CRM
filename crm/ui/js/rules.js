@@ -1282,6 +1282,7 @@ const Rules = ((schema) => {
       .sort((a, b) => b[0] - a[0])[0]
     return best[0] >= least + 1 ? best[1] : ''
   }
+  const ROWS = 2000 // rows of a sheet read at once. The page says so when there are more
   function readRows(text, records, today) {
     const lines = text.split(/\r?\n/).filter((x) => x.trim()),
       by = lines[0].includes('\t') ? '\t' : ','
@@ -1297,7 +1298,7 @@ const Rules = ((schema) => {
         return f.name
       })
     const source = heads.findIndex((h) => fold(h) === 'source')
-    const rows = lines.slice(1, 201).map((l) => {
+    const rows = lines.slice(1, ROWS + 1).map((l) => {
       const c = cells(l, by),
         given = {}
       map.forEach((n, i) => {
@@ -1310,7 +1311,8 @@ const Rules = ((schema) => {
       type,
       map: [...used],
       left: heads.filter((h, i) => !map[i] && i !== source && h),
-      more: Math.max(0, lines.length - 201),
+      more: Math.max(0, lines.length - 1 - ROWS),
+      sheet: true, // the rest needs the line of headings again
       rows: rows.map((r) => judgeRow(type, r, records, today)),
     }
   }

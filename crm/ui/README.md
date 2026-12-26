@@ -297,6 +297,8 @@ Format before you commit: `npx prettier --write crm/ui`, from the top of the rep
   else a person adds waits in Updates, under "Needs you". That tab is there only while something waits. Every save can be undone.
 - A pasted posting changes a saved program only when its link or its title matches. Otherwise it is a new program.
 - A question holds one firm. If two firms ask it, the first stays.
+- A pasted sheet gives 2,000 rows at most, and the page says which were not read. It draws the first 200, and every row that needs
+  the person. One save takes what the server takes in one call, and the other rows stay in the list for the next.
 - Files are kept, not read. Only text and CSV files are read for their contents.
 - `Rules.messages` and `Rules.unpack` still make and read the pasted messages of the first add-info design. No screen uses them.
 
