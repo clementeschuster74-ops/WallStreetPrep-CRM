@@ -258,6 +258,8 @@ that opens in steps, with the same screens:
    evidence log, because without it a value would look as if it came from nowhere (`complete` in `js/app.js`).
 4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do. A logo takes the place of
    its letters by itself (`data-logo`), so none of them draws the page again.
+   Which logos share a file follows from their names (`in_packs` in `pack.py`), so when the copy is made again only the files whose own
+   logos changed are new. Home's logos are also in a file of their own, which only Home asks for.
 
 A list never shows part of something as if it were all. Whatever its columns do not hold throws when it is read (`WAIT` in `data.js`),
 and the list is an outline until every record is here. A search shows nothing until then, and what is pressed is done then, unless it is
@@ -295,6 +297,8 @@ Format before you commit: `npx prettier --write crm/ui`, from the top of the rep
   else a person adds waits in Updates, under "Needs you". That tab is there only while something waits. Every save can be undone.
 - A pasted posting changes a saved program only when its link or its title matches. Otherwise it is a new program.
 - A question holds one firm. If two firms ask it, the first stays.
+- A pasted sheet gives 2,000 rows at most, and the page says which were not read. It draws the first 200, and every row that needs
+  the person. One save takes what the server takes in one call, and the other rows stay in the list for the next.
 - Files are kept, not read. Only text and CSV files are read for their contents.
 - `Rules.messages` and `Rules.unpack` still make and read the pasted messages of the first add-info design. No screen uses them.
 
