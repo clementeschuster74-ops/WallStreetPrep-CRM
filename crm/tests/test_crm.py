@@ -1108,7 +1108,7 @@ class Serving(Base):
         self.http = ThreadingHTTPServer(('127.0.0.1', 0), handler)
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        threading.Thread(target=self.http.serve_forever, args=(0.01,), daemon=True).start()
         self.root = f'http://127.0.0.1:{self.http.server_address[1]}'
 
     def ask(self, path, body=None, origin='own', **headers):
@@ -1347,7 +1347,7 @@ class Shared(Base):
 
     def serve(self, handler):
         s = ThreadingHTTPServer(('127.0.0.1', 0), handler)
-        threading.Thread(target=s.serve_forever, daemon=True).start()
+        threading.Thread(target=s.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         return f'http://127.0.0.1:{s.server_address[1]}'
