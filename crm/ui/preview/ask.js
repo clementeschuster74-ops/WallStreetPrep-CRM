@@ -374,6 +374,9 @@ const PreviewAsk = (() => {
         const no = list.filter((r) => !r.values['Good answer']).length
         if (no) parts.push(`${no} still ${no === 1 ? 'needs' : 'need'} an answer.`)
       }
+      /* The database's own count, as the app sends it over the words. */
+      if (n)
+        await give({ found: `**${n} ${noun}** ${n === 1 ? 'fits' : 'fit'}.${n > 1 ? ' All of them are listed below.' : ''}` })
       await give({ text: parts.join(' ') })
       if (used.length) await give({ used })
       if (n) await give({ records: list.map((r) => r.id) })

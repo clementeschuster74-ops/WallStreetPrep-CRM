@@ -91,6 +91,112 @@
     box(true)?.focus()
   }
 
+  /* ---- How it moves. motion.js plays it, and does nothing with reduced motion. ---- */
+  const RISE = [
+      { opacity: 0, translate: '0 4px' },
+      { opacity: 1, translate: '0 0' },
+    ],
+    POP = [
+      { opacity: 0, scale: 0.6 },
+      { opacity: 1, scale: 1 },
+    ],
+    pop = (e) => Motion.play(e, POP, { length: 'quick' })
+  /* A table opens downward, as far as can be seen, so that a long one does not rush past. The rest is below, unseen. */
+  const opening = (e) => {
+    const box = e.getBoundingClientRect(),
+      end = e.closest('.chatlog')?.getBoundingClientRect().bottom ?? innerHeight,
+      under = Math.max(0, box.bottom - Math.max(box.top, end))
+    return [box.height, under].map((n) => ({ clipPath: `inset(0 0 ${n}px 0 round var(--R))` }))
+  }
+  /* The answer being written, and which of its parts have come up already. It is followed only while it arrives, so an
+     earlier one never comes up again, however it is drawn. */
+  let arriving = null // {thread, reply, seen, away}
+  function arrive() {
+    const a = arriving
+    if (!a) return
+    const them =
+      held() === a.thread && document.querySelector(`${S.chat ? '.chat' : '.askpage'} .turn:last-child .them`)
+    if (!a.reply.live) arriving = null
+    if (!them) return void (a.away = true)
+    /* The parts in the order they are read: the line of steps, each block of the words, then what lies under them. */
+    const parts = [...them.children].flatMap((c) =>
+        (c.matches('.worked, .said') ? [...c.children] : [c]).map((e, i) => [
+          e,
+          `${c.dataset.key}:${i}:${e.matches('.live') ? 'live' : e.nodeName}`,
+        ]),
+      ),
+      fresh = parts.filter(([, k]) => !a.seen.has(k))
+    for (const [, k] of fresh) a.seen.add(k)
+    if (a.away) return void (a.away = false) // it came in while they were elsewhere: it is simply there
+    const foot = (e) => e.matches('.asktools, .asks'),
+      wait = fresh.some(([e]) => !foot(e) && !e.matches('.work, .how')) ? 240 : 80 // what to ask next comes last
+    let n = 0
+    for (const [e] of fresh) {
+      if (e.matches('.how')) continue
+      if (e.matches('.work.live')) Motion.play(e, [{ opacity: 0 }, { opacity: 1 }], { length: 'quick', delay: 100 })
+      else if (e.matches('.work')) {
+        /* The ring is gone: the line settles back into its place, or the check takes it. */
+        if (e.firstElementChild.matches('.icon')) pop(e.firstElementChild)
+        else
+          Motion.play(e, [
+            { opacity: 0.4, translate: '24px 0' },
+            { opacity: 1, translate: '0 0' },
+          ])
+      } else
+        Motion.play(e, e.matches('.answer-table, .offer') ? opening(e) : RISE, {
+          length: 'glide',
+          delay: foot(e) ? wait : Math.min(n++, 3) * 60,
+        })
+    }
+  }
+  /* A question goes from the bar to the top. Call before it is drawn; what it gives back is called once the log is in place.
+     With an earlier turn, the whole conversation slides up as one. With none, the question itself leaves the bar. */
+  function travel(panel) {
+    const last = log()?.querySelector('.turn:last-child'),
+      was = last?.getBoundingClientRect().top,
+      bar = box(panel)?.closest('.composer-card').getBoundingClientRect().top
+    return () => {
+      const l = log()
+      if (!l) return
+      const e = last?.isConnected ? l.firstElementChild : l.querySelector('.turn:last-child .you p'),
+        d = last?.isConnected ? was - last.getBoundingClientRect().top : bar - e?.getBoundingClientRect().top
+      if (!(d > 1)) return
+      const a = Motion.play(e, [{ translate: `0 ${d}px` }, { translate: '0 0' }], { length: 'glide' })
+      if (a) a.onfinish = sight // the arrow to the end measured it on its way
+    }
+  }
+  /* What changed around the answer: the panel coming out, and Send and Stop taking each other's place. */
+  let side = '',
+    busy = false
+  function turned() {
+    const now = S.chat ? 'chat' : S.peek ? 'record' : '',
+      peek = document.getElementById('peek')
+    if (now === 'chat' && !side)
+      Motion.play(
+        peek,
+        [
+          { opacity: 0, translate: '24px 0' },
+          { opacity: 1, translate: '0 0' },
+        ],
+        { length: 'glide' },
+      )
+    else if (now === 'chat' && side === 'record') Motion.play(peek.firstElementChild, RISE)
+    side = now
+    if (busy !== !!A.now) {
+      busy = !!A.now
+      document.querySelectorAll('.composer-round.send svg').forEach(pop)
+    }
+  }
+  /* The past chats that are left slide to their new places, and one that is brought back fades in. */
+  const rows = () =>
+    new Map([...document.querySelectorAll('.chats :is(li, h2)')].map((e) => [e, e.getBoundingClientRect().top]))
+  function slide(was) {
+    for (const [e, top] of rows())
+      if (!was.has(e)) Motion.play(e, [{ opacity: 0 }, { opacity: 1 }])
+      else if (top < innerHeight && Math.abs(was.get(e) - top) > 1)
+        Motion.play(e, [{ translate: `0 ${was.get(e) - top}px` }, { translate: '0 0' }])
+  }
+
   /* ---- Asking ----
      `from` puts the question in the place of an earlier one: what came after it goes. Try again and Edit use it. */
   async function send(q, { panel = false, into, from } = {}) {
@@ -98,7 +204,7 @@
     if (!q || A.now) return
     let t = into === undefined ? (panel ? beside() : thread()) : into,
       about = panel ? S.chat.about : A.about
-    if (!t) t = { id: '', title: q, at: new Date().toISOString(), messages: [] }
+    if (!t) t = { id: '', key: 'new' + Date.now(), title: q, at: new Date().toISOString(), messages: [] }
     if (from !== undefined) {
       about = t.messages[from].about
       A.edit = null
@@ -108,14 +214,17 @@
     const kept = t.messages.slice(0, from),
       lost = kept.filter((m) => m.lost).length * 2, // questions that never reached the server are only on this page
       mine = { who: 'you', at: new Date().toISOString(), text: q, about },
-      reply = { who: 'ask', by: A.by, at: mine.at, text: '', steps: [], live: true, lost: true, fresh: true }
+      reply = { who: 'ask', by: A.by, at: mine.at, text: '', steps: [], live: true, lost: true },
+      leave = from === undefined && travel(panel)
     t.messages = [...kept, mine, reply]
     A.now = { thread: t, reply, fresh: !t.id, panel, since: Date.now() }
     if (panel) S.chat.thread = t.id
     if (t.id) hold(t.id)
     stopper = new AbortController()
+    arriving = { thread: t, reply, seen: new Set() }
     render()
     settle(true)
+    leave && leave()
     let painting = 0
     const paint = () => {
       painting ||= requestAnimationFrame(() => {
@@ -365,7 +474,7 @@
     return (out() ? l.slice(1) : l).map((q) => ({ q }))
   }
   const asks = (list, name) =>
-    html`<ul class="asks" aria-label="${name}">${list.map((x) => html`<li><button data-do="asknext" data-q="${x.q}">${x.tile ? App.tile(x.tile) : icon('right')}<span>${D.loaded ? x.q : Shape.bar(184)}</span>${D.loaded ? (x.fact ? html`<small>${x.fact}</small>` : '') : html`<small>${Shape.bar(104)}</small>`}</button></li>`)}</ul>`
+    html`<ul class="asks" data-key="next" aria-label="${name}">${list.map((x) => html`<li><button data-do="asknext" data-q="${x.q}">${x.tile ? App.tile(x.tile) : icon('right')}<span>${D.loaded ? x.q : Shape.bar(184)}</span>${D.loaded ? (x.fact ? html`<small>${x.fact}</small>` : '') : html`<small>${Shape.bar(104)}</small>`}</button></li>`)}</ul>`
 
   /* ---- What Ask sends back, one drawing for each part. A new kind of part is one line in PARTS. ---- */
   /* Records as a table: what it is, where it stands, when, and the page behind it. Columns keep their width whatever is in them. */
@@ -377,7 +486,7 @@
             .map((n) => R.fieldOf(type, n))
             .filter(Boolean)
         : []
-    return html`<div class="answer-table"><table class="mini-table found n${cols.length}"><thead><tr><th scope="col">${type ? T[type].one[0].toUpperCase() + T[type].one.slice(1) : 'Record'}</th>${cols.map((f) => html`<th scope="col">${R.label(f)}</th>`)}</tr></thead><tbody>${l.map(
+    return html`<div class="answer-table" data-key="table"><table class="mini-table found n${cols.length}"><thead><tr><th scope="col">${type ? T[type].one[0].toUpperCase() + T[type].one.slice(1) : 'Record'}</th>${cols.map((f) => html`<th scope="col">${R.label(f)}</th>`)}</tr></thead><tbody>${l.map(
       (r) => {
         const u = Kit.link(r.values[T[r.type].link]),
           under = App.under(r)
@@ -391,9 +500,9 @@
       const all = m.records.map(App.rec).filter(Boolean),
         open = A.open['all' + k],
         gone = m.records.length - all.length
-      return html`${all.length ? answers(open ? all : all.slice(0, FEW)) : ''}${all.length > FEW || m.view ? html`<div class="acts">${all.length > FEW ? html`<button class="btn" data-do="askopen" data-k="all${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}${m.view && T[m.view.type] ? html`<button class="btn" data-do="aslist" data-i="${i}">${icon('table')}Open as a list</button>` : ''}</div>` : ''}${gone ? html`<p class="hint">${plural(gone, 'record')} in this answer ${gone === 1 ? 'is' : 'are'} no longer saved.</p>` : ''}`
+      return html`${all.length ? answers(open ? all : all.slice(0, FEW)) : ''}${all.length > FEW || m.view ? html`<div class="acts" data-key="more">${all.length > FEW ? html`<button class="btn" data-do="askopen" data-k="all${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}${m.view && T[m.view.type] ? html`<button class="btn" data-do="aslist" data-i="${i}">${icon('table')}Open as a list</button>` : ''}</div>` : ''}${gone ? html`<p class="hint" data-key="gone">${plural(gone, 'record')} in this answer ${gone === 1 ? 'is' : 'are'} no longer saved.</p>` : ''}`
     },
-    unseen: (m) => html`<p class="hint">${m.unseen}</p>`,
+    unseen: (m) => html`<p class="hint" data-key="unseen">${m.unseen}</p>`,
     /* Changes: what is there now beside what it becomes. Nothing is saved until a person says so, and it can go back. */
     items(m, i) {
       const left = m.items.filter((x) => !x.saved),
@@ -404,7 +513,7 @@
             f = t && R.fieldOf(t, x.field)
           return App.plain(f, v)
         }
-      return html`<section class="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : m.undone ? 'Put back' : 'Saved'}</h3>${left.length || m.undone ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
+      return html`<section class="offer" data-key="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : m.undone ? 'Put back' : 'Saved'}</h3>${left.length || m.undone ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
         ${what.map((id) => html`<div class="group"><a href="#${id}" data-do="open" data-id="${id}"><b>${App.rec(id) ? R.nameOf(App.rec(id)) : 'A record that is gone'}</b></a><table class="mini-table diff"><thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">New</th></tr></thead><tbody>${m.items.filter((x) => x.record === id).map((x) => html`<tr><td>${x.field}</td><td>${x.old ? html`<s>${say(x, x.old)}</s>` : html`<span class="blank">Blank</span>`}</td><td><ins>${say(x, x.value)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${m.items.filter((x) => x.kind === 'new').map((x) => html`<div class="group"><b>New ${T[x.type].one}</b><table class="mini-table diff"><tbody>${Object.entries(x.values).map(([k, v]) => html`<tr><th scope="row">${k}</th><td><ins>${App.plain(R.fieldOf(x.type, k), v)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${[...new Set(m.items.map((x) => x.source).filter((u) => Kit.link(u)))].map((u) => html`<p class="hint">From <a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a></p>`)}
@@ -422,7 +531,8 @@
       return html`<p class="work live">${App.composer.ring()}${App.composer.shimmer(m.steps?.at(-1) || 'Thinking')}<span class="clock">${spent(Date.now() - A.now.since)}</span></p>`
     if (m.plain)
       return html`<p class="work">${icon('check')}<span>Looked up in your records</span></p>`
-    if (m.error) return ''
+    /* The line stays over what was already being read, so that nothing under it moves up. */
+    if (m.error) return m.text || m.found ? html`<p class="work"><span>This answer was cut short</span></p>` : ''
     const took = Date.parse(m.at) - Date.parse(asked.at),
       open = A.open['how' + k],
       face = m.stopped
@@ -439,8 +549,8 @@
       ? ['Your question is kept.', m.error.match(/The records can .+/s)?.[0]].filter(Boolean).join(' ')
       : m.error
   const trouble = (m, i, last) =>
-    html`<section class="outage" role="status">${icon('clock')}<div><h3>${why(m) ? `${reason(m)}.` : 'That question got no answer.'}</h3><p>${told(m)}${last ? ' These can be answered from your records now.' : ''}</p></div>${last ? html`<button class="btn" data-do="askagain" data-i="${i}">${icon('refresh')}Try again</button>` : ''}</section>`
-  const tools = (l) => html`<div class="asktools">${l}</div>`
+    html`<section class="outage" data-key="outage" role="status">${icon('clock')}<div><h3>${why(m) ? `${reason(m)}.` : 'That question got no answer.'}</h3><p>${told(m)}${last ? ' These can be answered from your records now.' : ''}</p></div>${last ? html`<button class="btn" data-do="askagain" data-i="${i}">${icon('refresh')}Try again</button>` : ''}</section>`
+  const tools = (l) => html`<div class="asktools" data-key="tools">${l}</div>`
   /* After a copy the button is a check for a moment. */
   let copied = '',
     copiedFor
@@ -468,14 +578,14 @@
               .filter((x) => x.q !== t.messages[i - 1].text)
               .slice(0, 3)
           : []
-    return html`<div class="them ${m.fresh ? 'fresh' : ''}">${work(m, t.messages[i - 1], k)}${m.found ? html`<div class="said tally">${prose(m.found)}</div>` : ''}${m.text ? html`<div class="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
+    return html`<div class="them"><div class="worked" data-key="worked">${work(m, t.messages[i - 1], k)}</div>${m.found ? html`<div class="said tally" data-key="tally">${prose(m.found)}</div>` : ''}${m.text ? html`<div class="said" data-key="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
       ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text ? copyTool(k, i, 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
       ${last && !m.live && next.length ? asks(next, 'Ask next') : ''}</div>`
   }
   function talk(t) {
     const turns = []
     t.messages.forEach((m, i) => (m.who === 'you' ? turns.push([i]) : turns.at(-1)?.push(i)))
-    return html`<ol class="messages" aria-live="polite" aria-busy="${A.now?.thread === t}">${turns.map((l, n) => html`<li class="turn" data-key="${t.id || 'now'}-${l[0]}">${l.map((i) => (t.messages[i].who === 'you' ? question(t, t.messages[i], i) : answer(t, t.messages[i], i, n === turns.length - 1)))}${l.length === 1 ? answer(t, null, l[0] + 1, n === turns.length - 1) : ''}</li>`)}</ol>`
+    return html`<ol class="messages" aria-live="polite" aria-busy="${A.now?.thread === t}">${turns.map((l, n) => html`<li class="turn" data-key="${(t.key ||= t.id || 'now')}-${l[0]}">${l.map((i) => (t.messages[i].who === 'you' ? question(t, t.messages[i], i) : answer(t, t.messages[i], i, n === turns.length - 1)))}${l.length === 1 ? answer(t, null, l[0] + 1, n === turns.length - 1) : ''}</li>`)}</ol>`
   }
 
   /* The log with what lies over it: the way to its end and, from two questions on, a mark for each at the left. Pointing at one
@@ -663,6 +773,8 @@
     for (const e of document.querySelectorAll('.chatlog, .opening'))
       e.style.setProperty('--kept', (e.offsetWidth - e.clientWidth) / 2 + 'px')
     sight()
+    turned()
+    arrive()
     /* Once what was opened is drawn: the log at its place, the box ready to type in. */
     if (D.loaded && A.entered && box() && (A.loaded || !S.at.arg)) {
       A.entered = false
@@ -849,6 +961,7 @@
       })
       copied = (here(e).id || 'now') + e.dataset.i
       render()
+      pop(e.querySelector('svg'))
       clearTimeout(copiedFor)
       copiedFor = setTimeout(() => {
         copied = ''
@@ -872,6 +985,11 @@
       const k = e.dataset.k
       A.open[k] = !A.open[k]
       render()
+      /* The rows a press unfolded come one after another, the first dozen of them. */
+      if (A.open[k] && k.startsWith('all'))
+        [...e.closest('.them').querySelectorAll('.found tbody tr')]
+          .slice(FEW, FEW + 12)
+          .forEach((r, i) => Motion.play(r, RISE, { delay: i * 6 }))
     },
     aslist: (e) => {
       const v = said(e).view
@@ -889,17 +1007,21 @@
       document.getElementById('askname').select()
     },
     dropthread: (e) => {
-      const t = A.threads.find((x) => x.id === e.dataset.id)
+      const t = A.threads.find((x) => x.id === e.dataset.id),
+        was = rows()
       A.threads = A.threads.filter((x) => x !== t)
       if (A.on === t.id) hold('')
       if (S.at.arg === t.id) App.go('ask')
       render()
       if (document.activeElement === document.body) document.getElementById('askpast')?.focus()
+      slide(was)
       const gone = setTimeout(() => Data.ask.drop(t.id).catch((x) => App.toast(x.message)), 9000)
       App.toast('Conversation deleted.', 'Undo', () => {
         clearTimeout(gone)
+        const was = rows()
         A.threads.push(t)
         render()
+        slide(was)
       })
     },
     takeoffer: (e) => {

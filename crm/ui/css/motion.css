@@ -213,6 +213,18 @@ dialog.find[open]::backdrop {
 
 /* ==== Ask: a question, its steps, its answer, past conversations ==== */
 
+/* The line of steps and what it did keep one wrapper, so that finishing draws nothing under them again. The wrapper is not
+   there to the layout. How an answer comes in is in js/screens/ask.js, which plays each part once, as it arrives. */
+.worked {
+  display: contents;
+}
+/* Send fills in as the first letter is typed. */
+.composer-round.send {
+  transition:
+    opacity var(--quick) var(--ease),
+    background-color var(--quick) var(--ease);
+}
+
 /* ==== end of Ask ==== */
 
 
