@@ -1509,15 +1509,7 @@
       const row = answered < 12 && list?.querySelector(`tbody tr [data-id="${id}"]`)?.closest('tr')
       if (!row) continue
       answered++
-      for (const cell of row.cells)
-        Motion.play(
-          cell,
-          [{ backgroundColor: 'var(--brand-soft)' }, { backgroundColor: 'var(--brand-soft)', offset: 0.3 }, {}],
-          {
-            length: 'glide',
-            name: 'changed',
-          },
-        )
+      for (const cell of row.cells) Motion.answer(cell)
     }
   })
 }

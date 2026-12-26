@@ -79,6 +79,11 @@
       B.key = ''
     },
   })
+  /* The next question comes in from the right, one that is taken back from the left. Choosing what to ask about does not move. */
+  const turnTo = (x) =>
+    Motion.play(document.querySelector('.question'), [{ opacity: 0, translate: `${x}px 0` }, { opacity: 1, translate: '0 0' }], {
+      name: 'turn',
+    })
   function save(v) {
     const d = B.draft,
       n = d.open[0]
@@ -100,15 +105,18 @@
       (results) => {
         B.done++
         B.key = ''
+        queueMicrotask(() => turnTo(12))
         const ids = results.flatMap((x) => x.changes || [])
         App.toast(
           results[0]?.result === 'waiting'
             ? 'Sent to Updates for someone to check'
             : `${R.titleOf(r)}: ${J.out[n].length > 60 ? 'saved' : App.plain(R.fieldOf(r.type, n), J.out[n])}`,
           ids.length ? 'Undo' : '',
-          () => {
+          async () => {
             B.done--
-            App.undo(ids)
+            const at = B.key
+            await App.undo(ids)
+            if (B.key !== at) turnTo(-12)
           },
         )
         setTimeout(
@@ -139,6 +147,7 @@
       B.skip.push(k)
       Kit.store.set('skips', B.skip)
       render()
+      turnTo(12)
       document.getElementById('blankq')?.focus({ preventScroll: true })
     },
   })

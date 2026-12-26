@@ -31,13 +31,22 @@
     for (const n of ['Topic', 'Question type']) if (!d.touched.includes(n)) d.raw[n] = g[n]?.value || ''
   }
 
+  /* What a press asked for has come: it opens out. What typing makes is simply there. */
+  const open = (s = '#dialog .under > :first-child', from) => Motion.unfold(document.querySelector(s), from)
+  async function taken() {
+    const reading = understand(),
+      me = turn
+    await reading
+    if (me === turn) open()
+  }
+
   App.openAdd = ({ type, raw = {}, text = '' } = {}) => {
     const keep = !type && !text && (A.text || A.draft || A.rows) && !A.done
     if (!keep) A = S.add = blank()
     if (type) A.draft = start(type, { raw: { ...raw } })
     if (text) A.text = text
     App.show('add')
-    if (text) understand()
+    if (text) taken()
     setTimeout(() => {
       const f = type && T[type].fields.find((f) => f.first && !raw[f.name])
       ;(type ? document.getElementById(Form.idOf('add', f?.name || '')) : document.getElementById('addbox'))?.focus()
@@ -97,6 +106,7 @@
       if (page.text && !got.length)
         A.found = { badSource: 'The posting says nothing about these blanks. Fill in what you know.' }
       render()
+      open()
     },
   })
 
@@ -222,7 +232,7 @@
     S.files ||= new Map()
     if (text.length && !other.length) {
       A.text = (await Promise.all(text.map((f) => f.text()))).join('\n')
-      return understand()
+      return taken()
     }
     l.forEach((f) => S.files.set(f.name, f))
     const rows = l.map((f) => R.fileRow(f.name, D.records, today()))
@@ -236,6 +246,7 @@
         rows,
       }
     render()
+    open()
   }
   onInput({
     addfiles: (e) => {
@@ -522,15 +533,17 @@
     },
     tryone: (e) => {
       A.text = SAMPLE.tries[+e.dataset.i][1]
-      understand()
+      taken()
     },
     blankform: (e) => {
       const type = e.dataset.type,
+        from = e.getBoundingClientRect(),
         title = A.text.trim()
       A.found = null
       A.draft = start(type, { raw: title && title.length < 200 ? { [T[type].title]: title } : {} })
       A.text = ''
       render()
+      open('#dialog .draft', from)
       document.getElementById(Form.idOf('add', T[type].fields[0].name))?.focus()
     },
     astype: (e) => {
@@ -549,6 +562,7 @@
       S.pop = ''
       A.draft = start(type, { raw, source: was.source })
       render()
+      open('#dialog .draft .fields')
       document.getElementById('astypes')?.focus()
     },
     openfield: (e) => {
@@ -557,6 +571,7 @@
       if (A.draft.record) A.draft.raw[n] ??= App.rec(A.draft.record).values[n] || ''
       render()
       const i = document.getElementById(Form.idOf('add', n))
+      Motion.unfold(i?.closest('.field'))
       ;(i?.matches('.pick') ? i.querySelector('input') : i)?.focus()
     },
     usetwin: (e) => {
@@ -584,6 +599,7 @@
       render()
     },
     maybe: (e) => {
+      const from = e.getBoundingClientRect()
       A.draft = draftFrom({ ...A.found, record: e.dataset.id ? App.rec(e.dataset.id) : null })
       A.found = { ...A.found, maybe: null }
       if (A.draft.record && !A.draft.open.length) {
@@ -592,6 +608,7 @@
         return App.openRecord(id)
       }
       render()
+      open('#dialog .draft', from)
     },
     droprow: (e) => {
       A.rows.rows[+e.dataset.i].gone = true
@@ -602,6 +619,7 @@
       A = S.add = blank()
       if (d.keep) A.draft = start(d.type, { raw: { ...d.keep } })
       render()
+      if (d.keep) open('#dialog .draft')
       document
         .getElementById(d.keep ? Form.idOf('add', T[d.type].fields.find((f) => !d.keep[f.name]).name) : 'addbox')
         ?.focus()

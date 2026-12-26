@@ -57,6 +57,11 @@
           : `[data-do="edit"][data-f="${CSS.escape(name)}"]`,
       )
       ?.focus()
+  /* The value that was saved answers once among the details. So does the one an Undo puts back. In a table its row does (list.js). */
+  const answered = (id, name, cell) => {
+    if (!cell || cell.in === 'record')
+      Motion.answer(document.querySelector(`[data-do="edit"][data-id="${id}"][data-f="${CSS.escape(name)}"]`)?.closest('.fact, .block'))
+  }
   function saveEdit() {
     const d = S.edit,
       J = Form.judge(d)
@@ -86,9 +91,13 @@
               ? x.why || 'Sent to Updates for someone to check'
               : x?.why || 'That is already saved.',
           ids.length ? 'Undo' : '',
-          () => App.undo(ids, 'Undone.'),
+          async () => {
+            await App.undo(ids, 'Undone.')
+            answered(r.id, name, cell)
+          },
         )
         back(name, cell)
+        if (x?.result === 'saved') queueMicrotask(() => answered(r.id, name, cell)) // after the drawing that follows
       },
     )
   }
@@ -121,7 +130,7 @@
     },
     rtab: (e) => {
       const same = S.tab === e.dataset.name,
-        box = e.closest('.panel, .belongs')
+        box = e.closest?.('.panel, .belongs')
       S.tab = e.dataset.name
       S.source = ''
       render()

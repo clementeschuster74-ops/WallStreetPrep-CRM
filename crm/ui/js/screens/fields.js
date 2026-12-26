@@ -84,7 +84,9 @@
     fadd: (e) => {
       F.adding = e.dataset.to
       F.d = { kind: 'text', to: Object.keys(T)[0] }
+      const from = e.getBoundingClientRect?.() // the New kind tab passes no element
       render()
+      Motion.unfold(document.querySelector('.newfield'), from)
       document.querySelector('.newfield input')?.focus()
     },
     fcancel: () => {
@@ -93,7 +95,10 @@
     },
     fopen: (e) => {
       F.open = F.open === e.dataset.f ? '' : e.dataset.f
+      const settle = Motion.settle('.fieldlist > li, .page.fields > :is(.acts, .newfield, .hint)')
       render()
+      settle()
+      Motion.unfold(document.querySelector('.choicesof'))
     },
   })
   const apply = async (patches, say) => {
@@ -107,6 +112,10 @@
       }
       F.adding = ''
       render()
+      /* What was added answers once: a field in its row, a choice in its list. */
+      const { field, term } = patches.at(-1)
+      if (field) Motion.answer(document.querySelector(`[data-key="fld-${CSS.escape(field.name)}"]`))
+      if (term) Motion.answer(document.querySelector('.choicesof li:last-child'))
       App.toast(say)
     } catch (e) {
       App.toast(e.message)
