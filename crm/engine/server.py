@@ -1,7 +1,8 @@
 """The CRM on this computer:  python3 -B crm/engine/server.py [port]      then open http://127.0.0.1:4310
 
 Only this computer can reach it, and only its own page may write. The page is crm/ui/; see README.md for the calls.
-While it runs it also reads the job boards, each every few minutes (watch.keep).
+While it runs it also reads the job boards (watch.keep): each every few minutes while someone has a page open, and every
+30 minutes otherwise.
 
 With CRM_ORIGIN set it is the shared CRM instead: it answers on that address only, everyone signs in with a work account
 (people.py), and every change is signed by the account that made it.
@@ -18,6 +19,7 @@ import shutil
 import socket
 import sys
 import threading
+import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -218,6 +220,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/data':
             return self.reply(200, self.view())
         if path == '/api/changed':
+            watch.SEEN['at'] = time.monotonic()  # someone is looking: the boards are read at full pace
             return self.reply(200, {'version': self.store.version(), 'page': edition(), 'checkedAt': self.store.checked(), 'campusAt': load(self.store.private, CAMPUS)['at']})
         if path == '/api/people' and self.door:
             return self.reply(200, {'people': self.door.list(), 'me': self.me['id']})

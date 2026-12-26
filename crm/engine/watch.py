@@ -38,6 +38,8 @@ from store import DATA, GUESS, HERE, OPENINGS, PUBLIC, SOURCES, Store, digest, l
 EVERY, HOT, SLOW = 5 * 60, 60, 2.5 * 3600  # seconds between reads of a board: most, one that is about to open, one that said no lately
 FINISH = re.compile(r'\b(?:graduating|(?:expected|anticipated|planned) (?:to graduate|graduation)|graduation (?:date|year)|(?:will|to|must|who) graduate|graduate (?:in|by|between)|class of|on track to receive|(?:pursuing|enrolled)\b[^\n]{0,80}?\b(?:degree|bachelor|program|universit|college)\w*)\b(?=([^\n]{0,100}))', re.I)  # what a posting for students says before the year they finish
 WORKED = re.compile(r'(?<!0[-–])(?<!0 to )\b(?:[1-9]|one|two|three|four|five|six|seven|eight|nine|ten)\b\+?(?:\s*(?:[-–]|to|or)\s*\w+\+?)?\s+years?\b[^\n.]{0,60}\bexperience\b', re.I)  # what one for people with a job says. A firm's own history is longer
+QUIET, AWAY = 30 * 60, 15 * 60  # seconds between reads while nobody has the CRM open, and since a page last asked before that is so
+SEEN = {'at': time.monotonic()}  # when a page last asked for news (server.py): it does so every 10 seconds while someone can see it
 SHARE, LATELY = 10, 7 * 86400  # no site is kept busy for more than a tenth of the time; how long a no is remembered
 AGAIN, EMPTY = 20 * 60, 6 * 3600  # seconds before one missing posting is believed, and a whole empty board
 BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
@@ -84,11 +86,11 @@ def about_to_open(public, openings, today):
     return {r['values']['Firm'] for r in public['records'] if r['type'] == 'program' and r['values'].get('Status') == 'Expected'} | {o['firm'] for o in openings if near[0] <= o['on'] <= near[1]}
 
 
-def pace(src, st, at, hot):
-    """Seconds between two reads of one board."""
+def pace(src, st, at, hot, away=False):
+    """Seconds between two reads of one board. `away`: nobody has the CRM open."""
     if st.get('refused') and seconds(at) - seconds(st['refused']) < LATELY:
         return SLOW
-    return max(HOT if src['firm'] in hot else EVERY, SHARE * st.get('cost', 0))
+    return max(QUIET if away else HOT if src['firm'] in hot else EVERY, SHARE * st.get('cost', 0))
 
 
 # ---- Reading ----
@@ -380,20 +382,20 @@ class Book:
 
 
 # ---- One run ----
-def run(sources=None, reader=read, data=DATA, at=None, every=None, clock=time.monotonic, sites=None, most=None):
-    """Reads the boards whose turn it is. `every`: seconds between reads, instead of each board's own pace. `most`: boards in one go."""
+def run(sources=None, reader=read, data=DATA, at=None, every=None, clock=time.monotonic, sites=None, most=None, away=False):
+    """Reads the boards whose turn it is. `every`: seconds between reads, instead of each board's own pace. `most`: boards in one go. `away`: as in pace."""
     at, sources = at or now(), sources if sources is not None else boards.sources()
     with locked(data):
-        return _run(sources, reader, data, at, every, clock, sites or boards.Sites(), most)
+        return _run(sources, reader, data, at, every, clock, sites or boards.Sites(), most, away)
 
 
-def _run(sources, reader, data, at, every, clock, sites, most):
+def _run(sources, reader, data, at, every, clock, sites, most, away):
     memory, public = load(data, SOURCES), load(data, PUBLIC)
     state = {s['id']: memory['sources'].get(s['id'], {}) for s in sources}
     before = json.dumps(public, ensure_ascii=False)
     seed(public, sources)
     hot = about_to_open(public, load(data, OPENINGS), at[:10])
-    due = [s for s in sources if seconds(at) >= state[s['id']].get('next', 0) and seconds(at) - seconds(state[s['id']].get('read', '')) >= (pace(s, state[s['id']], at, hot) if every is None else every)]
+    due = [s for s in sources if seconds(at) >= state[s['id']].get('next', 0) and seconds(at) - seconds(state[s['id']].get('read', '')) >= (pace(s, state[s['id']], at, hot, away) if every is None else every)]
     due = sorted(due, key=lambda s: (s['firm'] not in hot, state[s['id']].get('tried', '')))[:most]  # then whoever has waited longest
     began = clock()
 
@@ -439,7 +441,7 @@ def keep(store):
             sites, since = boards.Sites(), time.monotonic()
         found = {'due': 0}
         with contextlib.suppress(OSError):  # a full disk, say: the next run may do better
-            found = run(sources, data=store.data, sites=sites, most=WORKERS)
+            found = run(sources, data=store.data, sites=sites, most=WORKERS, away=time.monotonic() - SEEN['at'] > AWAY)
         if time.monotonic() - shared > SHARED:
             shared = time.monotonic()
             with contextlib.suppress(OSError, subprocess.CalledProcessError, SystemExit):  # no git, no internet: next time

@@ -104,6 +104,7 @@ const same = (was, now, what) => {
 }
 
 describe('still', { concurrency: CPUS }, () => {
+  // GOOD TEST: caught 5 mistakes, among them seasons that shifted on Starred.
   test('on a list, nothing moves when it is sorted, filtered, grouped, narrowed or read again', async () => {
     const p = await open(),
       bad = []
@@ -184,6 +185,7 @@ describe('still', { concurrency: CPUS }, () => {
     A.deepEqual(bad.slice(0, 40), [], `${bad.length} things moved`)
   })
 
+  // GOOD TEST: caught 3 mistakes, among them a new switch that pushed the filters.
   for (const w of [1512, 1280, 1100, 390])
     test(`choosing a filter does not move the other filter buttons at ${w}`, async () => {
       const p = await open(w, 860, w === 1100 ? null : 'reduce'), // as people see it where there are the fewest menus to wait for
@@ -271,6 +273,7 @@ describe('still', { concurrency: CPUS }, () => {
 
   /* In five parts, so that they run beside each other. The last takes every kind that no other part names. */
   const PARTS = [['home', 'tracker'], ['program'], ['firm', 'school'], ['club']]
+  // GOOD TEST: caught a heading and tabs that jumped.
   for (const part of [...PARTS, null])
     test(`every table holds still: ${part?.join(', ') || 'every other kind of record'}`, async () => {
       const p = await open(),
@@ -639,6 +642,7 @@ describe('still', { concurrency: CPUS }, () => {
       A.deepEqual(Object.fromEntries(bad), {})
     })
 
+  // GOOD TEST: caught a page that dropped 45 pixels as it loaded.
   test('the first load draws the page where it will stay', async () => {
     const p = await browser.newPage({ viewport: { width: 1512, height: 860 } })
     await p.goto('file://' + path.join(__dirname, '../preview.html') + '#programs')
