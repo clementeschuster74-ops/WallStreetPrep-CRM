@@ -46,6 +46,7 @@ BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
 FINDS, FINDS_AGAIN = 24 * 3600, 3600  # between two looks for what the daily search found, and after a look that failed
 SHARED = 3 * 3600  # between two shares of what this copy read, on a computer where `git config crm.share true` was set
 RETRY, RETRY_LONGEST = 10 * 60, 3600  # after a fault: no internet, or a broken answer
+GONE, ODD = (404, 410), 3  # answers for a page that is not there, and how many of those end the asking
 NO = (401, 403, 429)  # answers that mean: not now, not you
 WORKERS, STOP = 10, 480  # boards at once; seconds after which no further board is started
 VENDORS = re.compile(r'(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|myworkday(jobs|site)\.com|oraclecloud\.com|tal\.net|adp\.com|ultipro\.com|clearcompany\.com|bamboohr\.com|eightfold\.ai|atsondemand\.com|activehosted\.com)$')
@@ -115,10 +116,12 @@ def read(src, seen, sites, at):
     except Exception as e:  # one odd board never stops the others
         return None, str(e) if isinstance(e, boards.feeds.FeedError) else f'could not be read ({type(e).__name__})'
     rows, looked, today, shut, unread = [], seen.setdefault('looked', {}), at[:10], False, 0
+    odd, failed = set(seen.get('odd', [])), 0  # pages that failed the last time: they are asked for after the others, or one of them could keep those unread for good
+    far = set(seen.get('abroad', []))  # postings whose page says they are abroad, though the list only says "2 Locations"
     done = f'{today} {facts.EDITION}'
     forms = seen.get('forms', [])  # postings that took no applications yet: their pages are read every time, the others once a day
     jobs = set(seen.get('jobs', []))  # postings whose page is for a full-time job, though the title only says "Summer 2027"
-    for r in found:
+    for n, r in sorted(enumerate(found), key=lambda x: x[1]['url'] in odd):
         program = boards.program(r['role'], src.get('type') in (None, *boards.BANKS))
         near = not program and src.get('type') in (None, *boards.BANKS) and boards.nearly(r['role'])
         if not program and not near:
@@ -143,20 +146,28 @@ def read(src, seen, sites, at):
                     near = False
                 (jobs.add if boards.hires(r['role'], more['text']) else jobs.discard)(r['url'])
                 looked[r['url']] = done
-            except (boards.Blocked, boards.HTTPError) as e:  # the site has had enough: the rest are asked for on a later run
-                shut = True
+                odd.discard(r['url'])
+            except (boards.Blocked, boards.HTTPError) as e:
+                odd.add(r['url'])
+                failed += 1
+                shut = isinstance(e, boards.Blocked) or e.code not in GONE or failed >= ODD  # the site has had enough: the rest are asked for on a later run
                 if isinstance(e, boards.Blocked) or e.code in NO:
                     seen['refused'] = at
             except Exception:  # one odd page; the list still counts
                 pass
         unread += looked.get(r['url']) != done
         region, places = boards.where(place, r['role'])
+        if page:
+            (far.add if region == 'abroad' else far.discard)(r['url'])
+        elif not region and r['url'] in far:
+            region = 'abroad'
         if r['url'] in jobs:
             program = program[0].replace('Summer', 'Full-time'), 'Full-time analyst'
-        rows.append(dict(title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **page))
+        rows.append(dict(n=n, title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **page))
+    rows.sort(key=lambda r: r.pop('n'))  # in the order of the list again
     links = {r['link'] for r in rows}
     seen['looked'] = {k: v for k, v in looked.items() if k in links}
-    seen.update(listed=len(found), unread=unread, cost=round(client.cost), forms=[r['link'] for r in rows if (r['form'] if r.get('page') else r['link'] in forms)], jobs=sorted(jobs & links))
+    seen.update(listed=len(found), unread=unread, cost=round(client.cost), forms=[r['link'] for r in rows if (r['form'] if r.get('page') else r['link'] in forms)], jobs=sorted(jobs & links), abroad=sorted(far & links), odd=sorted(odd & links))
     return rows, ''
 
 
@@ -556,7 +567,7 @@ def join(there, data=DATA, at=None):
         book.tidy()
         for id_, s in seen.items():
             if when(seen, id_) > when(memory['sources'], id_):  # when to try again is each copy's own
-                memory['sources'].setdefault(id_, {}).update({k: v for k, v in s.items() if k in ('firm', 'url', 'read', 'listed', 'looked', 'unread', 'forms', 'jobs', 'empty')})
+                memory['sources'].setdefault(id_, {}).update({k: v for k, v in s.items() if k in ('firm', 'url', 'read', 'listed', 'looked', 'unread', 'forms', 'jobs', 'abroad', 'empty')})
         save(data, PUBLIC, public)
         save(data, SOURCES, memory)
     return len(changed)
