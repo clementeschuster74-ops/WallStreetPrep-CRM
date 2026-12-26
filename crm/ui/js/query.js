@@ -50,7 +50,8 @@ const Query = (() => {
       return l.length ? [...new Set(l)] : ['']
     }
     if (R.worksOut(type, name)?.show === 'each') return v.split('; ')
-    const f = R.fieldOf(type, name)
+    const f = column(type, name)
+    if (f?.many) return R.parts(f, v)
     if (f?.kind !== 'ref') return [v]
     const names = seen(records).names,
       key = f.to + '|' + v
@@ -77,7 +78,7 @@ const Query = (() => {
       list = f?.kind === 'list' && R.schema.lists[f.list]
     return (r) => {
       const v = (several(r, sort, records)?.say) || held(r, sort, records)
-      return list && v ? R.rank(list, v) : /^\d+$/.test(v) ? v.padStart(9, '0') : v.toLowerCase() // 9 before 10
+      return list && v ? R.rank(list, R.parts(f, v)[0]) : /^\d+$/.test(v) ? v.padStart(9, '0') : v.toLowerCase() // 9 before 10
     }
   }
   /* One event that several schools list, as one. It is the same event when the firm, the day and the start are the same and the names say the
@@ -207,7 +208,7 @@ const Query = (() => {
       ...(w.show === 'field'
         ? column(R.fieldOf(type, w.through).to, name)
         : w.show === 'group'
-          ? { kind: 'list', list: 'Firm group' }
+          ? { kind: 'list', list: 'Firm group', many: true }
           : ['part', 'side'].includes(w.show)
             ? { kind: 'list', list: name }
           : w.show === 'each'

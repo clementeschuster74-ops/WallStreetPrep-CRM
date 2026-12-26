@@ -177,9 +177,11 @@ open, so full-time jobs are never among the internships there either. Compare se
 years: when each opened and closed, and how many days the newest moved against the one before. `Rules.seasons` picks the dates: a bank's
 investment banking program speaks for it, and what opens after the June before a summer is a late extra and is left out.
 
-Firms stand by how much they matter to students: banks first (bulge bracket, elite boutique, middle market, merchant), then private equity, credit and
-VC, hedge funds, asset and wealth management, consulting, tax and audit, and trading and quant firms last. `firmGroups` in `schema.json` says which types of firm are in which, and
-the list `Firm group` in which order. Under the programs of each group one line opens its firms that have none, with what a search for
+Firms stand by how much they matter to students: banks first (bulge bracket, elite boutique, middle market, merchant), then private equity with growth equity,
+venture capital, private credit, hedge funds, asset and wealth management, consulting, tax and audit, and trading and quant firms last. `firmGroups` in `schema.json` says which types of firm are in which, and
+the list `Firm group` in which order. A firm that does several things, such as private equity and private credit, holds both types
+and stands in both groups; every count of firms has it once. Its program stands where it is for (`forType` in `schema.json`): by what its name or
+division says, else by its track, else in all of the firm’s groups. Under the programs of each group one line opens its firms that have none, with what a search for
 them found (`Student programs` in `engine/looked.json`). It stays away under a filter that is about the programs.
 
 In `schema.json`, beside fields and views: `groups` is the menu on the left (`"menu": false` keeps a group out of it),

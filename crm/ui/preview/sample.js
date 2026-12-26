@@ -43,7 +43,7 @@ const SAMPLE = (() => {
       ['Private equity', 'Boston', 0, 'Technology', 'Case by case', ''],
       ['Elite boutique', 'London', 1, 'Generalist', 'Yes', 'One office only'],
       ['Bulge bracket', 'Charlotte', 1, 'Generalist', 'Yes', 'Several offices allowed'],
-      ['Private equity', 'New York', 1, 'Generalist', 'No', ''],
+      ['Private equity; Private credit', 'New York', 1, 'Generalist', 'No', ''],
       ['Regional bank', 'Minneapolis', 1, 'Generalist', '', 'Several offices allowed'],
       ['Bulge bracket', 'London', 1, 'Generalist', 'Yes', 'Several offices allowed'],
       ['Hedge fund', 'New York', 0, 'Generalist', '', ''],

@@ -245,7 +245,7 @@ const flow = (name, hash, run, o = {}) =>
     for (let i = 0; i < (await folds.count()); i++) await folds.nth(i).click()
     await line(3).locator('text=Board can’t be read').waitFor()
     await line(4).locator('text=No board to read').waitFor()
-    A.equal(await p.locator('.tracker [data-l="Firm"]').count(), firms.length + 4)
+    A.equal(await p.locator('.tracker [data-l="Firm"]').count(), firms.reduce((n, r) => n + r.values['Firm type'].split('; ').length, 4)) // a firm that does two things stands in both groups
     for (const l of await p
       .locator('.tracker tbody')
       .evaluateAll((l) =>
@@ -1034,8 +1034,9 @@ const flow = (name, hash, run, o = {}) =>
   })
   flow('a group shows its firms with nothing posted, and a search finds them too', 'programs', async (p) => {
     const none = await p.evaluate(() => {
-        const has = new Set(Query.run(App.D.records, { type: 'program', where: App.S.lists.program.where }).map((r) => r.values.Firm))
-        return App.D.records.filter((r) => r.type === 'firm' && !has.has(r.values.Firm)).map((r) => r.values.Firm)
+        const at = (r) => Query.held(r, 'Firm group', App.D.records).split('; ').map((k) => r.values.Firm + k),
+          has = new Set(Query.run(App.D.records, { type: 'program', where: App.S.lists.program.where }).flatMap(at))
+        return App.D.records.filter((r) => r.type === 'firm').flatMap((r) => at(r).filter((k) => !has.has(k)).map(() => r.values.Firm)) // once in each of its groups that has nothing
       }),
       shown = () => p.locator('.restrow > a:first-child').allInnerTexts()
     A.ok(none.length > 0)
@@ -1049,6 +1050,28 @@ const flow = (name, hash, run, o = {}) =>
     await p.fill('#q', '')
     await p.evaluate(() => App.acts.view({ dataset: { name: 'Open now' } })) // about the programs, so it says nothing of the other firms
     A.equal(await p.locator('.rest').count(), 0)
+  })
+  flow('a firm that does two things: chosen one after the other, shown in both groups, counted once', 'programs', async (p, { data }) => {
+    const f = (await data()).records.find((r) => r.values['Firm type'] === 'Hedge fund'),
+      n = (await data()).records.filter((r) => r.type === 'firm').length
+    await p.evaluate((id) => App.openEdit(App.rec(id), 'Firm type'), f.id)
+    const box = p.locator('.severalof')
+    await box.locator('select').selectOption('Private credit')
+    await box.locator('select').selectOption('Private equity')
+    await box.locator('button', { hasText: 'Hedge fund' }).click()
+    A.deepEqual(await box.locator('button').allInnerTexts(), ['Private equity', 'Private credit'])
+    await p.locator('form[data-form=edit] .btn.main').click()
+    await p.waitForFunction((id) => App.rec(id).values['Firm type'] === 'Private equity; Private credit', f.id)
+    await p.evaluate(() => App.openList('firm', { where: {} }))
+    await p.evaluate(() => {
+      App.S.lists.firm.by = 'Firm group'
+      App.render()
+    })
+    const groups = p.locator('tbody[data-g]').filter({ has: p.locator(`[data-do=open][data-id="${f.id}"]`) })
+    A.deepEqual(await groups.evaluateAll((l) => l.map((x) => x.dataset.g)), ['Private equity', 'Private credit'])
+    A.equal(await p.evaluate(() => Query.run(App.D.records, { type: 'firm', where: App.S.lists.firm.where }).length), n)
+    await p.locator('[data-in=chooseall]').check()
+    A.equal(await p.evaluate(() => App.S.lists.firm.chosen.length), n)
   })
   flow('sponsorship falls back on what the firm says, and silence is told apart from what nobody read', 'programs', async (p) => {
     const say = (own, firm, read) =>

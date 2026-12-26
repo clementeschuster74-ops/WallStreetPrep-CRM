@@ -117,15 +117,16 @@
       order = (a, b) => season(App.was(a), App.was(b)),
       ranks = new Map(rows.map((r) => [r, rank(App.was(r))])),
       inFirm = (a, b) => ranks.get(a).reduce((n, x, i) => n || x - ranks.get(b)[i], 0) || order(a, b)
-    const L = S.lists.program,
+    const groupsOf = (r) => R.groupsOf(R.typesOf(r, D.records)), // a firm stands in each of its groups, and a program where it is for
+      L = S.lists.program,
       on = L.where,
       split = T.program.split,
       narrowed = L.q || L.stars || Object.keys(on).some((k) => on[k].length && !['Cycle', 'Firm group', 'Firm type', 'Kind'].includes(k) && !(k === split.by && on[k][0] === split.now)),
       firms = D.records.filter(
         (r) =>
           r.type === 'firm' &&
-          (!on['Firm type']?.length || on['Firm type'].includes(v(r, 'Firm type'))) &&
-          (!on['Firm group']?.length || on['Firm group'].includes(R.groupOf(v(r, 'Firm type')))),
+          (!on['Firm type']?.length || R.typesOf(r, D.records).some((t) => on['Firm type'].includes(t))) &&
+          (!on['Firm group']?.length || groupsOf(r).some((k) => on['Firm group'].includes(k))),
       ),
       by = new Map()
     for (const r of rows) by.has(v(r, 'Firm')) ? by.get(v(r, 'Firm')).push(r) : by.set(v(r, 'Firm'), [r])
@@ -158,11 +159,12 @@
               : 4
     App.order = []
     const groups = kinds
+      .filter((k) => (on['Firm group']?.length ? on['Firm group'].includes(k) : !on['Firm type']?.length || R.groupsOf(on['Firm type']).includes(k)))
       .map((k) => ({
         k,
         l: firms
-          .filter((f) => R.groupOf(v(f, 'Firm type')) === k)
-          .map((f) => ({ f, name: R.titleOf(f), l: (by.get(R.titleOf(f)) || []).sort(inFirm) }))
+          .filter((f) => groupsOf(f).includes(k))
+          .map((f) => ({ f, name: R.titleOf(f), l: (by.get(R.titleOf(f)) || []).filter((r) => groupsOf(r).includes(k)).sort(inFirm) }))
           .filter((x) => x.l.length || !narrowed)
           .map((x) => ({ ...x, at: place(x) }))
           .sort(
@@ -194,10 +196,11 @@
                 .filter((x) => all || x.at < 4)
                 .flatMap(({ f, name, l }) => {
                   const r = l[0],
-                    open = OPEN[f.id]
+                    id = k + '|' + f.id,
+                    open = OPEN[id]
                   App.order.push(...(open ? l : l.slice(0, 1)).map((r) => r.id))
                   return [
-                    html`<tr data-key="tf-${f.id}" class="${r && S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r || f)}</td><td data-l="Firm"><a href="#${f.id}" data-do="open" data-id="${f.id}" class="refchip">${App.mark(f)}${App.fit(name)}</a></td><td data-l="Programs" class="num ${l.length ? '' : 'blankcell'}">${l.length > 1 ? html`<button class="btn quiet" data-do="trackopen" data-id="${f.id}" aria-expanded="${!!open}" aria-label="${open ? 'Fold' : 'Show'} all ${l.length} programs at ${name}">${l.length}${icon('down', open ? 'up' : '')}</button>` : l.length || none}</td>${r ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${App.fit(R.titleOf(r))}</a></td>` : html`<td class="title">${empty(name)}</td>`}${cells(r, name)}</tr>`,
+                    html`<tr data-key="tf-${f.id}" class="${r && S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r || f)}</td><td data-l="Firm"><a href="#${f.id}" data-do="open" data-id="${f.id}" class="refchip">${App.mark(f)}${App.fit(name)}</a></td><td data-l="Programs" class="num ${l.length ? '' : 'blankcell'}">${l.length > 1 ? html`<button class="btn quiet" data-do="trackopen" data-id="${id}" aria-expanded="${!!open}" aria-label="${open ? 'Fold' : 'Show'} all ${l.length} programs at ${name}">${l.length}${icon('down', open ? 'up' : '')}</button>` : l.length || none}</td>${r ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${App.fit(R.titleOf(r))}</a></td>` : html`<td class="title">${empty(name)}</td>`}${cells(r, name)}</tr>`,
                     ...(open
                       ? l
                           .slice(1)

@@ -132,6 +132,11 @@ def link_key(url):
     return re.sub(r'^www\.', '', u.hostname).lower() + ('#' + job[1].lower() if job else u.path.rstrip('/').lower() + ('?' + asks if asks else '') + inner)
 
 
+def several(f, value):
+    """The choices in a value. A field with `many` in schema.json can hold more than one, joined by "; "."""
+    return re.split(r';\s*', value) if f and f.get('many') and value else [value]
+
+
 def equal(type_, name, a, b):
     a, b = a or '', b or ''
     if a == b:
@@ -181,7 +186,11 @@ def check(type_, name, given, today=''):
     if not raw:
         return '', f'{"Choose" if f["kind"] == "ref" else "Add"} the {called.lower()}.' if f.get('need') else ''
     if f['kind'] == 'list':
-        value = term(f['list'], raw)
+        if f.get('many'):  # each of them once, in the order of the list
+            words, found = SCHEMA['lists'][f['list']], [term(f['list'], x) for x in several(f, raw) if x.strip()]
+            value = '; '.join(sorted(set(found), key=words.index)) if found and all(found) else ''
+        else:
+            value = term(f['list'], raw)
         return value or raw, '' if value else f'Choose one of: {", ".join(SCHEMA["lists"][f["list"]])}.'
     if f['kind'] == 'date':
         value, problem = read_date(raw)

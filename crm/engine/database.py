@@ -60,7 +60,7 @@ def about():
     """What the assistant is told of it."""
     return ('- records.db: the same records as a SQL database (SQLite), one table for each kind: ' + ', '.join(table_of(t) for t in TYPES)
             + '. Columns have the names of the fields, so quote them: SELECT id FROM programs WHERE "Status" = \'Opened\'. A blank is NULL, days are text like 2027-01-31, and = and LIKE ignore case. '
-            'A field that holds several values, like Location, joins them with "; ", so match it with LIKE. programs also has "Kind" (Internship, Discovery program or Full-time), "Firm type" and "Sponsors visas" (Yes, No or Case by case: the posting\'s own answer, or the firm\'s rule where the posting has none). '
+            'A field that holds several values, like Location or "Firm type", joins them with "; ", so match it with LIKE. programs also has "Kind" (Internship, Discovery program or Full-time), "Firm type" and "Sponsors visas" (Yes, No or Case by case: the posting\'s own answer, or the firm\'s rule where the posting has none). '
             'changes has at, record, field, old and value; openings has firm, "on" and url')
 
 

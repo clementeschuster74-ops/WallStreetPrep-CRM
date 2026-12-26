@@ -17,12 +17,22 @@
     "Elite boutique": ["Elite boutique"],
     "Middle market": ["Middle market bank", "Industry or regional boutique", "Regional bank", "Commercial bank"],
     "Merchant bank": ["Merchant bank"],
-    "Private equity, credit and VC": ["Private equity", "Private credit", "Growth equity or VC"],
+    "Private equity": ["Private equity", "Growth equity"],
+    "Venture capital": ["Venture capital"],
+    "Private credit": ["Private credit"],
+    "Growth equity or VC, to sort": ["Growth equity or VC"],
     "Hedge fund": ["Hedge fund"],
     "Asset and wealth management": ["Asset manager"],
     "Consulting, tax and audit": ["Consulting firm", "Restructuring firm", "Accounting, tax and audit firm"],
     "Other": ["Other"],
     "Trading and quant": ["Trading and quant firm"]
+  },
+  "forType": {
+    "Private equity": {"says": "private equity|private debt (?:&|and) equity|buyouts?", "tracks": ["Private equity"]},
+    "Growth equity": {"says": "growth equity|venture (?:&|and) growth", "tracks": ["Private equity", "Venture capital and growth equity"]},
+    "Venture capital": {"says": "venture", "tracks": ["Venture capital and growth equity"]},
+    "Private credit": {"says": "credit|private debt|direct lending", "tracks": ["Leveraged finance and private credit"]},
+    "Growth equity or VC": {"says": "growth equity|venture", "tracks": ["Venture capital and growth equity"]}
   },
   "lists": {
     "Status": ["Opened", "Expected", "Estimated", "Closed", "Not known"],
@@ -46,8 +56,8 @@
     "Takes new members": ["Fall", "Spring", "Fall and spring", "Rolling", "Not stated"],
     "How it selects": ["Open to all", "Application", "Application and interview", "Not stated"],
     "Class years it recruits": ["First years", "First and second years", "Any year"],
-    "Firm group": ["Bulge bracket", "Elite boutique", "Middle market", "Merchant bank", "Private equity, credit and VC", "Hedge fund", "Asset and wealth management", "Consulting, tax and audit", "Other", "Trading and quant"],
-    "Firm type": ["Bulge bracket", "Elite boutique", "Middle market bank", "Industry or regional boutique", "Regional bank", "Commercial bank", "Merchant bank", "Private equity", "Private credit", "Growth equity or VC", "Hedge fund", "Asset manager", "Consulting firm", "Restructuring firm", "Accounting, tax and audit firm", "Other", "Trading and quant firm"],
+    "Firm group": ["Bulge bracket", "Elite boutique", "Middle market", "Merchant bank", "Private equity", "Venture capital", "Private credit", "Growth equity or VC, to sort", "Hedge fund", "Asset and wealth management", "Consulting, tax and audit", "Other", "Trading and quant"],
+    "Firm type": ["Bulge bracket", "Elite boutique", "Middle market bank", "Industry or regional boutique", "Regional bank", "Commercial bank", "Merchant bank", "Private equity", "Growth equity", "Venture capital", "Private credit", "Growth equity or VC", "Hedge fund", "Asset manager", "Consulting firm", "Restructuring firm", "Accounting, tax and audit firm", "Other", "Trading and quant firm"],
     "Segment": ["Investment bank", "Private markets", "Hedge fund", "Asset manager", "Consulting and accounting", "Other"],
     "How fast to apply": ["Apply the day it opens", "Rolling: apply early", "Assume rolling: apply within a week", "Fixed window: apply before the deadline"],
     "Sector focus": ["Generalist", "Technology", "Healthcare", "Fintech", "Media and telecom", "Financial institutions", "Consumer", "Industrials", "Energy", "Real estate", "Restructuring", "Other"],
@@ -93,6 +103,7 @@
   },
   "also": {
     "Status": {"open": "Opened", "now open": "Opened", "not open yet": "Expected", "shut": "Closed", "taken down": "Closed", "unknown": "Not known"},
+    "Firm type": {"growth equity firm": "Growth equity", "venture capital firm": "Venture capital", "vc": "Venture capital", "pe": "Private equity", "direct lender": "Private credit"},
     "Region": {"usa": "US", "united states": "US", "america": "US", "united kingdom": "UK", "england": "UK"},
     "Takes new members": {
       "both": "Fall and spring",
@@ -244,7 +255,7 @@
       "link": "Early careers page",
       "fields": [
         {"name": "Firm", "kind": "text", "need": true, "first": true, "hint": "The name students know", "also": ["Firm name", "Company", "Name"]},
-        {"name": "Firm type", "kind": "list", "list": "Firm type", "first": true},
+        {"name": "Firm type", "kind": "list", "list": "Firm type", "many": true, "first": true, "hint": "All that it does"},
         {"name": "Website domain", "kind": "domain", "need": true, "first": true, "hint": "Like evergreen.com", "also": ["Website", "Domain"]},
         {"name": "HQ", "kind": "text", "first": true, "hint": "City", "also": ["Headquarters", "City"]},
         {"name": "Early careers page", "kind": "link", "first": true, "also": ["Careers page", "Student page"], "ask": "Where is its page for students?"},

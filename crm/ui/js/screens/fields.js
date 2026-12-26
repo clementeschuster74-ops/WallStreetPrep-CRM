@@ -32,7 +32,7 @@
     return html`<li data-key="fld-${f.name}"><div class="fieldrow"><span class="grow"><b>${R.label(f)}</b><small>${kindSay(f)}${f.need ? ', always needed' : ''}${f.ask ? ', asked in Fill in blanks' : ''}</small></span><span class="end"><span class="meter" aria-hidden="true"><i style="width:${all.length ? (n / all.length) * 100 : 0}%"></i></span><small>${D.loaded ? `${n} of ${all.length}` : Shape.bar(64)}</small></span>${f.kind === 'list' ? html`<button class="btn" data-do="fopen" data-f="${f.name}" aria-expanded="${open}">${plural(R.schema.lists[f.list].length, 'choice')}${icon('down', open ? 'up' : '')}</button>` : html`<span class="spacer"></span>`}</div>
       ${
         open
-          ? html`<div class="choicesof"><ul>${R.schema.lists[f.list].map((w) => html`<li>${w}<span class="count">${all.filter((r) => r.values[f.name] === w).length}</span></li>`)}</ul>${
+          ? html`<div class="choicesof"><ul>${R.schema.lists[f.list].map((w) => html`<li>${w}<span class="count">${all.filter((r) => R.parts(f, r.values[f.name]).includes(w)).length}</span></li>`)}</ul>${
               shared(f.list).length > 1
                 ? html`<p class="hint">Also used by ${shared(f.list)
                     .filter((x) => x !== `${T[type].menu}, ${R.label(f)}`)

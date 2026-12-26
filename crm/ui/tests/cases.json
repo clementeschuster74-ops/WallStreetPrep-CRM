@@ -48,6 +48,10 @@
     ["firm", "Website domain", "evergreen", null, "web address"],
     ["firm", "HQ", "New York", "New York", ""],
     ["school", "Term system", "semesters", "Semester", ""],
+    ["firm", "Firm type", "Private credit; private equity", "Private equity; Private credit", ""],
+    ["firm", "Firm type", "PE; VC; Private equity;", "Private equity; Venture capital", ""],
+    ["firm", "Firm type", "Private equity; Bakery", null, "choose one of"],
+    ["firm", "HQ", "New York; London", "New York; London", ""],
     [
       "question",
       "Question",

@@ -106,10 +106,16 @@ const Form = (() => {
 
   /* ---- Controls ---- */
   const idOf = (key, name) => `${key}-${slug(name)}`
+  /* The choices of a field that can hold several. */
+  const manyOf = (type, f, raw) => R.parts(f, R.check(type, f.name, raw, Kit.today()).value).filter((w) => R.schema.lists[f.list].includes(w))
   function control(key, type, f, raw, { bad, parent } = {}) {
     const id = idOf(parent ? key + '-p' : key, f.name),
-      at = html`id="${id}" data-in="field" data-d="${key}" data-f="${f.name}" ${parent ? html`data-parent="1"` : ''} aria-invalid="${!!bad}" aria-describedby="${id}-say"`,
+      at = html`id="${id}" data-in="${f.many ? 'several' : 'field'}" data-d="${key}" data-f="${f.name}" ${parent ? html`data-parent="1"` : ''} aria-invalid="${!!bad}" aria-describedby="${id}-say"`,
       list = f.list && R.schema.lists[f.list]
+    if (f.many) {
+      const now = manyOf(type, f, raw)
+      return html`<div class="severalof">${now.map((w) => html`<button type="button" class="btn" data-do="notthis" data-v="${w}" data-for="${id}" data-d="${key}" data-f="${f.name}" ${parent ? html`data-parent="1"` : ''} aria-label="Take out ${w}">${w}${icon('close')}</button>`)}<select ${at}><option value="">${now.length ? 'Add another' : 'Choose'}</option>${list.filter((w) => !now.includes(w)).map((w) => html`<option value="${w}">${w}</option>`)}</select></div>`
+    }
     if (f.kind === 'list' && list.length <= 7) {
       const now = R.check(type, f.name, raw, Kit.today()).value
       return html`<div class="pick" role="radiogroup" aria-labelledby="${id}-name" id="${id}">${list.map((w) => html`<label><input type="radio" name="${id}" value="${w}" data-in="field" data-d="${key}" data-f="${f.name}" ${parent ? html`data-parent="1"` : ''} ${now === w ? html`checked` : ''}>${w}</label>`)}</div>`
@@ -222,10 +228,20 @@ const Form = (() => {
       render()
     }
   }
+  const chosen = (e) => {
+    const d = draftAt(e.dataset.d),
+      { type, raw } = e.dataset.parent ? d.parent : d
+    return manyOf(type, R.fieldOf(type, e.dataset.f), raw[e.dataset.f])
+  }
   onInput({
     field: (e) => {
       put(e, e.value)
       if (e.dataset.ref) S.combo = { id: e.id, at: -1 }
+    },
+    several: (e) => {
+      if (!e.value) return false
+      put(e, [...chosen(e), e.value].join('; '))
+      e.value = ''
     },
     source: (e) => {
       const d = draftAt(e.dataset.d)
@@ -254,6 +270,11 @@ const Form = (() => {
       d.raw[e.dataset.f] = e.dataset.v
       render()
       document.getElementById(idOf(e.dataset.d, e.dataset.f))?.focus()
+    },
+    notthis: (e) => {
+      put(e, chosen(e).filter((w) => w !== e.dataset.v).join('; '))
+      render()
+      document.getElementById(e.dataset.for)?.focus()
     },
     pickref: (e) => {
       const i = document.getElementById(e.dataset.for),

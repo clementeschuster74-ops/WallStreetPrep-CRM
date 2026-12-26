@@ -499,6 +499,17 @@ input[type='checkbox'].some::after {
   color: var(--brand);
   font-weight: 600;
 }
+/* A field that holds several choices: those it has, and a menu for the next. */
+.severalof {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.severalof select {
+  flex: 1 1 140px;
+  width: auto;
+  min-width: 0;
+}
 .pick label:has(:focus-visible),
 label.btn:has(:focus-visible) {
   outline: 2px solid var(--brand);
@@ -586,6 +597,21 @@ label.btn:has(:focus-visible) {
 .pill:is(.h0, .h1, .h2, .h3, .h4, .h5, .h6, .h7, .h8, .h9) {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+/* What a firm does, when it is several things: side by side on one line. */
+.grid td .tags {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.grid td .tags .pill {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 20px;
 }
 .pill.open {
   background: var(--good-soft);

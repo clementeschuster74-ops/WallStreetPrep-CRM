@@ -11,7 +11,7 @@ import datetime as dt
 import re
 from collections import Counter
 
-from intake import SCHEMA, TYPES, as_of, field_of, fold, name_of, title_of
+from intake import SCHEMA, TYPES, as_of, field_of, fold, name_of, several, title_of
 
 KINDS = {
     'program': 'program|internship|role|job|posting|position|application|opportunity|vacancy',
@@ -33,6 +33,7 @@ KINDS = {
 IB = 'Investment banking: M&A and coverage'
 BANKS = ['Bulge bracket', 'Elite boutique', 'Merchant bank', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique']
 BOUTIQUES = ['Elite boutique', 'Industry or regional boutique']
+EQUITY = SCHEMA['firmGroups']['Private equity']  # growth equity too, as on the page
 KINDS_OF = ('Internship', 'Discovery program', 'Full-time')  # what a program is, by its season: programKind in ui/js/rules.js
 SAYS = {
     'program': {
@@ -45,7 +46,7 @@ SAYS = {
         'junior': ('Year of study', ['Penultimate year']), 'senior': ('Year of study', ['Final year']), 'freshman': ('Year of study', ['First year']), 'freshmen': ('Year of study', ['First year']), 'sophomore': ('Year of study', ['Second year']),
         'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'canadian': ('Region', ['Canada']), 'europe': ('Region', ['UK', 'Europe']), 'european': ('Region', ['UK', 'Europe']), 'us and canada': ('Region', ['US', 'Canada']), 'north american': ('Region', ['US', 'Canada']), 'rolling basis': ('Review type', ['Rolling']),
     },
-    'firm': {'bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES), 'pe fund': ('Firm type', ['Private equity']), 'private equity fund': ('Firm type', ['Private equity']), 'investment bank': ('Segment', ['Investment bank']), 'middle market': ('Firm type', ['Middle market bank'])},
+    'firm': {'bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES), 'private equity': ('Firm type', EQUITY), 'pe': ('Firm type', EQUITY), 'pe fund': ('Firm type', EQUITY), 'private equity fund': ('Firm type', EQUITY), 'investment bank': ('Segment', ['Investment bank']), 'middle market': ('Firm type', ['Middle market bank'])},
     'club': {
         'investment banking': ('Type', ['IB']), 'investing': ('Type', ['Investing/Fund']), 'investment': ('Type', ['Investing/Fund']), 'private equity': ('Type', ['PE/VC']), 'venture capital': ('Type', ['PE/VC']), 'pe': ('Type', ['PE/VC']), 'quant': ('Type', ['Quant/Trading']), 'trading': ('Type', ['Quant/Trading']),
         'fall': ('Takes new members', ['Fall', 'Fall and spring']), 'spring': ('Takes new members', ['Spring', 'Fall and spring']),
@@ -456,7 +457,7 @@ def fits(r, field, wanted, saved, today):
         if m := re.fullmatch(r'next (\d+) days', x):
             if is_day(value) and today.isoformat() <= value <= (today + dt.timedelta(days=int(m[1]))).isoformat():
                 return True
-        elif value == x:
+        elif x in several(FIRM_TYPE if field == 'Firm type' else None, value):
             return True
     return False
 
@@ -474,11 +475,25 @@ def kinds(rows):
     return listed([some(n[k], words[k]) for k in KINDS_OF if n[k]]) if len(n) > 1 else ''
 
 
+FIRM_TYPE = field_of('firm', 'Firm type')
+
+
+def types_for(values, types):
+    """Which of its firm's types a program is for: those that its name or division says, or else those that its track fits. All of them
+    when neither tells. The page does the same: typesFor in ui/js/rules.js."""
+    if len(types) < 2:
+        return types
+    text, rules = f'{values.get("Program name", "")} {values.get("Division", "")}', SCHEMA['forType']
+    says = [t for t in types if t in rules and re.search(rf'\b(?:{rules[t]["says"]})\b', text, re.I)]
+    return says or [t for t in types if values.get('Track') in rules.get(t, {}).get('tracks', ())] or types
+
+
 def held(r, field, saved):
     if field == 'Kind' and r['type'] == 'program':
         return kind(r['values'])
     if field == 'Firm type' and r['type'] != 'firm':
-        r = saved.parent(r, 'firm') or {'values': {}}
+        firm = saved.parent(r, 'firm') or {'values': {}}
+        return '; '.join(types_for(r['values'], several(FIRM_TYPE, firm['values'].get(field, ''))))
     v = r['values'].get(field, '')
     if field == 'Visa sponsorship' and v in ('', 'Not stated'):  # the firm's own rule stands in, as it does in the list
         v = (saved.parent(r, 'firm') or {'values': {}})['values'].get('Visa sponsorship stated', '')
@@ -836,7 +851,7 @@ def card(r, saved):
     if r['type'] in ('firm', 'school'):
         field = 'Firm' if r['type'] == 'firm' else 'School'
         mine = {t: [x for x in saved.of[t] if field_of(t, field) and x['values'].get(field) == name] for t in TYPES if t != r['type']}
-        what = [v.get('Firm type') or v.get('Standing'), v.get('Business school'), v.get('HQ') or v.get('City')]
+        what = [v.get('Firm type', '').replace('; ', ', ') or v.get('Standing'), v.get('Business school'), v.get('HQ') or v.get('City')]
         text = link(r) + (f': {", ".join(x for x in what if x)}.' if any(what) else ' is saved.')
         text += ' ' + ('It has ' + listed([some(len(l), kind_of(t, 1), kind_of(t, 2)) for t, l in mine.items() if l]) + ' saved.' if any(mine.values()) else 'Nothing else is saved about it.')
         if r['type'] == 'firm':

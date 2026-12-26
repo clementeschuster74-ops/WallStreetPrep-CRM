@@ -92,6 +92,20 @@ class Asked(unittest.TestCase):
         self.shows('Do any programs sponsor visas?', says='4 more have “Visa sponsorship” blank')
         self.shows('programs that do not sponsor visas', 'PRG-0006')
 
+    def test_a_firm_that_does_several_things(self):
+        firm = record('FRM-009', 'firm', Firm='Tallow Park', Firm_type='Private equity; Private credit')
+        own = [firm, program(90, 'Tallow Park', 'Summer Analyst'), program(91, 'Tallow Park', 'Private Credit Analyst', Track='Private equity'),
+               program(92, 'Tallow Park', 'Analyst', Track='Private equity'), program(93, 'Tallow Park', 'Analyst', Division='Direct Lending')]
+        saved = lookup.Saved(dict(SEEN, records=RECORDS + own), TODAY)
+        held = lambda r: lookup.held(r, 'Firm type', saved)
+        self.assertEqual([held(r) for r in own], ['Private equity; Private credit', 'Private equity; Private credit', 'Private credit', 'Private equity', 'Private credit'])
+        for q, want in (('Which private equity firms do we have?', ['FRM-009']), ('Which private credit firms do we have?', ['FRM-009']), ('Which venture capital firms do we have?', []), ('Which growth equity firms do we have?', [])):
+            got, no = lookup.answer(dict(SEEN, records=RECORDS + own), q, None, (), TODAY)
+            self.assertEqual((no, got['records']), ('', want), q)
+        growth = [*RECORDS, firm, record('FRM-010', 'firm', Firm='Wick Growth', Firm_type='Growth equity')]
+        for q, want in (('Which private equity firms do we have?', ['FRM-009', 'FRM-010']), ('Which growth equity firms do we have?', ['FRM-010'])):  # growth equity is in the private equity group
+            self.assertEqual(lookup.answer(dict(SEEN, records=growth), q, None, (), TODAY)[0]['records'], want, q)
+
     def test_whose_recruiting(self):
         where = lambda q: self.ask(q)[0]['view']['where'].get('Region')
         self.assertEqual(where('european programs'), ['UK', 'Europe'])
