@@ -4,6 +4,7 @@ const { chromium } = require('playwright'),
   { test, before, after } = require('node:test'),
   A = require('node:assert/strict'),
   { execFileSync } = require('child_process'),
+  { createHash } = require('crypto'),
   fs = require('fs'),
   os = require('os'),
   path = require('path')
@@ -504,6 +505,63 @@ test('the logos on the screen come first, and the others after everything else',
   const at = (r) => seen.findIndex((x) => r.test(x))
   A.ok(at(/logos-/) >= 0 && at(/logos-/) < at(/records-/), 'those of Home come with it')
   A.ok(seen.findLastIndex((x) => /logos-/.test(x)) > at(/history-/))
+  await c.close()
+})
+
+test('of the files of logos, only those whose own logos changed are new when the copy is made again', () => {
+  const sha = (x) => createHash('sha256').update(x).digest('base64'),
+    named = (i) => `L-${String(i).padStart(3, '0')}`,
+    /* 400 firms, each with a logo of its own of 1 to 5 kB. */
+    made = (name, days, change = () => {}) => {
+      const logos = new Map(Array.from({ length: 400 }, (_, i) => [named(i), sha(named(i)).slice(0, 43).repeat(32 + ((i * 37) % 128))]))
+      change(logos)
+      const out = copy(
+        name,
+        (data) => {
+          data.rest.checkedAt = day(days) + 'T12:00:00+00:00'
+          data.records = [
+            ...[...logos.keys()].map((id) => ({ id, type: 'firm', values: { Firm: `Firm ${id}` } })),
+            ...Array.from({ length: 40 }, (_, i) => ({
+              id: `P-${i}`,
+              type: 'program',
+              values: { Firm: `Firm ${named(i * 9)}`, 'Program name': 'Analyst', Status: 'Opened', Deadline: day(i) },
+            })),
+          ]
+          data.activity = []
+        },
+        (from) => {
+          const rest = path.join(from, 'data/rest.json'),
+            logoOf = Object.fromEntries([...logos.keys()].map((id) => [id, `${id}.png`]))
+          fs.writeFileSync(rest, JSON.stringify({ ...JSON.parse(fs.readFileSync(rest, 'utf8')), logoOf }))
+          fs.writeFileSync(path.join(from, 'data/logos-1.json'), JSON.stringify([...logos].map(([id, b64]) => [`${id}.png`, 'image/png', b64])))
+        },
+      )
+      const [home, ...others] = JSON.parse(/\n\}\)\((\{.*\})\)\n<\/script>/.exec(fs.readFileSync(path.join(out, 'index.html'), 'utf8'))[1]).logos
+      return { out, home, others, paths: others.map(([at]) => at) }
+    },
+    was = made('logos', 0),
+    renewed = (now) => now.paths.filter((at) => !was.paths.includes(at)).length
+  A.deepEqual(was.others.flatMap(([, ids]) => ids.flat()).sort(), Array.from({ length: 400 }, (_, i) => named(i)), 'each stands in one of them')
+  for (const [at, ids] of was.others) {
+    const kB = JSON.parse(fs.readFileSync(path.join(was.out, at), 'utf8')).reduce((n, [, b64]) => n + (b64.length * 3) / 4e3, 0)
+    A.ok(kB <= 60 && ids.length >= 4, `${ids.length} logos of ${kB} kB in one file`)
+  }
+  const week = made('logos-week', 7)
+  A.notEqual(week.home[0], was.home[0], 'Home shows other firms')
+  A.equal(renewed(week), 0)
+  A.equal(renewed(made('logos-other', 0, (l) => l.set(named(200), sha('another').repeat(40)))), 1)
+  A.ok(renewed(made('logos-gone', 0, (l) => l.delete(named(5)))) <= 2)
+  A.ok(renewed(made('logos-new', 0, (l) => l.set(named(5) + '-b', sha('new').repeat(40)))) <= 2)
+})
+
+test('who opens a list gets its logos from its own files, and no logo twice', async () => {
+  const { p, asked, errors, c } = await open({ hash: '#firms' }),
+    home = await p.evaluate(() => Copy.files.logos[0][0])
+  await whole(p)
+  await until(p, () => Object.keys(App.D.logos).length === 50)
+  await p.waitForLoadState('networkidle')
+  A.equal(asked[home], undefined)
+  A.deepEqual(errors, [])
   await c.close()
 })
 
