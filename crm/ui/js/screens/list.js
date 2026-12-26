@@ -46,6 +46,15 @@
     )
   /* Under each school's name, an event shows at every school that lists it. */
   const query = (type, L) => ({ apart: L.look === 'table' && L.by, type, where: L.where, sort: L.sort, dir: L.dir, q: L.q, stars: L.stars && S.stars })
+  /* Full-time, or of Europe, where the list can hold others beside it. `told`: the words before it name the kinds already. */
+  App.tags = (L, rows, told) => html`${told || partOf('program', L.where) === 'Full-time' ? '' : App.jobTag(rows)}${sideOf('program', L.where) ? '' : App.sideTag(rows)}`
+  /* The announced opening days that belong in a list. One that names no saved program stands for the firm's summer analyst program in the
+     US this season, as every one written down does, so a list of full-time jobs, of Europe or of another firm leaves it out. */
+  App.announced = (L) =>
+    D.openings.filter((o) => {
+      const r = App.rec(o.record) || { id: '', type: 'program', values: { Firm: o.firm, Cycle: T.program.now, Region: 'US', 'Program type': 'Summer analyst', Status: 'Expected' } }
+      return Query.matches(r, L.where, '', D.records) && (!L.q.trim() || Query.says(r, L.q)) && (!L.stars || S.stars.includes(r.id))
+    })
   /* For a sheet, every school's own record of an event. */
   const each = (type, L) => Query.run(D.records, { ...query(type, L), apart: true })
   /* A table keeps a row where it is after a change to it, until the list is sorted, filtered or opened again: see App.was. */
@@ -602,7 +611,7 @@
       html`<tr data-key="tr-${r.id}" class="${S.peek === r.id ? 'here' : ''} ${chosen.has(r.id) ? 'chosen' : ''} ${under === true ? 'child' : under ? 'sole' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${chosen.has(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
         (f) =>
           f.name === t.title
-            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${jobs(type, L) ? '' : App.jobTag([r])}${sideOf(type, L.where) ? '' : App.sideTag([r])}</a>${App.lock(r)}</td>`
+            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${App.tags(L, [r])}</a>${App.lock(r)}</td>`
             : under === true && f.name === t.each
             ? html`<td class="blankcell"></td>`
             : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : f.name === 'Visa sponsorship' ? Query.held(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.cell.at === at && S.cell.in !== 'record' && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${(under && dated(f, r)) || cell(type, f, r)}${f.fixed || (under && f.name.startsWith('Opened')) || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" data-at="${at}" data-tip="${r.values[f.name] ? 'Change' : 'Add'}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
@@ -619,7 +628,7 @@
         down = (x) => html`<button class="firmrow" data-do="bank" data-id="${u.id}" data-on="${open}" aria-expanded="${open}">${x}</button>`,
         who = html`${f ? App.mark(f) : App.mono(name)}${App.fit(name)}`,
         main = App.mainOf(u.rows),
-        n = html`${App.fit(R.titleOf(main))}${jobs(type, L) ? '' : App.jobTag(u.rows)}${sideOf(type, L.where) ? '' : App.sideTag(u.rows)}<span class="count">${u.rows.length}<span class="sr"> programs</span></span>${icon('down', open ? 'up' : '')}`
+        n = html`${App.fit(R.titleOf(main))}${App.tags(L, u.rows)}<span class="count">${u.rows.length}<span class="sr"> programs</span></span>${icon('down', open ? 'up' : '')}`
       return [
         html`<tr data-key="tb-${u.id}" class="firmline ${!open && u.rows.some((r) => r.id === S.peek) ? 'here' : ''} ${on ? 'chosen' : ''}"><td class="tick">${pick(html`data-in="choosebank" data-ids="${JSON.stringify(u.rows.map((r) => r.id))}"`, u.rows, `Choose the ${many} at ${name}`)}${f ? App.star(f) : ''}</td>${cols.map((c) =>
           c.name === t.each
@@ -701,7 +710,7 @@
       if (r.values.Deadline && r.values.Status !== 'Closed') put(r.values.Deadline, r, 'closes')
       if (r.values['Opened on'] && r.values.Status !== 'Closed') put(r.values['Opened on'], r, 'opened')
     }
-    for (const o of D.openings) {
+    for (const o of App.announced(L)) {
       const r = App.rec(o.record)
       if (!r || rows.includes(r)) put(o.on, r || { id: '', values: {}, firm: o.firm }, 'opens')
     }
@@ -718,10 +727,10 @@
       return [...m.values()]
     }
     const several = (g, day) =>
-      html`<li class="${g.what}"><a href="#${T[type].many}" data-do="sameday" data-firm="${g[0].values.Firm}" data-f="${VERB[g.what][1]}" data-day="${day}" data-status="${[...new Set(g.map((r) => r.values.Status || ''))].join('|')}"><b>${g[0].values.Firm}</b>, <span>${g.length} ${VERB[g.what][0]}</span></a></li>`
+      html`<li class="${g.what}"><a href="#${T[type].many}" data-do="sameday" data-firm="${g[0].values.Firm}" data-f="${VERB[g.what][1]}" data-day="${day}" data-status="${[...new Set(g.map((r) => r.values.Status || ''))].join('|')}"><b>${g[0].values.Firm}</b>, <span>${g.length} ${VERB[g.what][0]}</span> ${App.tags(L, g)}</a></li>`
     const item = ([r, what]) =>
       r.id
-        ? html`<li class="${what}"><a href="#${r.id}" data-do="open" data-id="${r.id}"><b>${r.values.Firm}</b> <span>${what}</span><span class="sr">, ${R.titleOf(r)}</span></a></li>`
+        ? html`<li class="${what}"><a href="#${r.id}" data-do="open" data-id="${r.id}"><b>${r.values.Firm}</b> <span>${what}</span><span class="sr">, ${R.titleOf(r)}</span> ${App.tags(L, [r])}</a></li>`
         : html`<li class="${what}"><b>${r.firm}</b> ${what}</li>`
     return html`<div class="calhead"><h2>${Kit.show(first, { month: 'long', year: 'numeric' })}</h2><div class="acts"><button class="btn" data-do="month" data-to="">Today</button><button class="iconbtn" data-do="month" data-to="${Kit.plus(first, -1).slice(0, 7)}" aria-label="Month before">${icon('left')}</button><button class="iconbtn" data-do="month" data-to="${next}" aria-label="Month after">${icon('right')}</button></div><span class="hint">${none ? `${plural(none, 'open program')} ${none === 1 ? 'has' : 'have'} no deadline saved` : ''}</span></div>
       <div class="cal"><div class="dows" aria-hidden="true">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => html`<span>${d}</span>`)}</div><ol>${days.map((d) => html`<li class="${d.slice(0, 7) !== m ? 'out' : ''} ${d === Kit.today() ? 'now' : ''} ${on[d] ? '' : 'free'}"><time datetime="${d}"><span class="n">${+d.slice(8)}</span><span class="dow">${Kit.show(d, { weekday: 'short', month: 'short' })}</span></time>${on[d] ? html`<ul>${group(on[d]).map((g) => (g.length > 1 ? several(g, d) : item([g[0], g.what])))}</ul>` : ''}</li>`)}</ol></div>`
@@ -799,7 +808,6 @@
       <div class="viewbar">${App.tabs('Views', viewsOf(type).flatMap((v) => (v.name === 'All' ? family(type, { name: allOf(type), on: v.name === now?.name }) : { name: v.short || v.name, on: v.name === now?.name })))}</div>${filterBar(type, L)}
       <div class="body"><div class="tablewrap"><table class="grid">${W.cols}<thead><tr><th class="tick"></th>${cols.map((f) => head(type, L, f))}</tr></thead><tbody>${Array.from({ length: 16 }, (_, i) => html`<tr><td class="tick"></td>${cols.map((f) => line(f, i))}</tr>`)}</tbody></table></div></div></div>`
   }
-  const jobs = (type, L) => partOf(type, L.where) === 'Full-time'
   /* The page is headed by what is in it: full-time jobs are never under the name Internships. */
   const pageName = (type, L) => (type === 'program' && ({ 'Full-time': 'Full-time jobs', 'Discovery program': 'Discovery programs' }[partOf(type, L.where)] || (L.stars || !partOf(type, L.where) ? 'All programs' : ''))) || top(type).menu
   function draw(type) {
@@ -1097,6 +1105,7 @@
       alter({ group: e.dataset.f })
     },
     month: (e) => alter({ month: e.dataset.to }),
+    /* A line of the calendar or the timeline that stands for several: the list, with those alone. */
     sameday: (e) =>
       alter({
         look: 'table',

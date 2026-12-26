@@ -1633,7 +1633,7 @@ button.row:hover {
   font-weight: 500;
   color: var(--strong);
 }
-.lane-name small {
+.lane-name > small {
   display: block;
 }
 .track {
