@@ -230,7 +230,11 @@ const App = (() => {
       const r = await run()
       if (r?.data) takeStill(r.data)
       S.busy = ''
-      done?.(r?.results || [], r)
+      const said = r?.results || [],
+        no = said.filter((x) => x.result === 'refused')
+      /* Nothing of it was saved: the form stays as it is, and says why. Where only some were refused, `done` tells which. */
+      if (no.length && no.length === said.length) toast(`Not saved. ${no[0].why}`)
+      else done?.(said, r)
     } catch (e) {
       S.busy = ''
       toast(e.message)
@@ -256,16 +260,19 @@ const App = (() => {
       () => Data.add(items, { approve: true }),
       (results) => {
         const n = (k) => results.filter((r) => r.result === k).length,
+          no = results.find((r) => r.result === 'refused'),
           saved = results.filter((r) => r.result === 'saved'),
           changes = saved.flatMap((r) => r.changes || [])
         done?.(results)
         const text = saved.length
-          ? say || `${K.plural(saved.length, 'item')} saved`
+          ? (!no && say) || `${K.plural(saved.length, 'item')} saved`
           : n('waiting')
             ? results.find((r) => r.result === 'waiting').why || 'Sent to Updates for someone to check'
             : results.find((r) => r.why)?.why || 'That is already saved.'
         toast(
-          text + (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : ''),
+          text +
+            (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : '') +
+            (no ? `${/[.]$/.test(text) ? '' : '.'} ${n('refused')} not saved: ${no.why}` : ''),
           changes.length ? 'Undo' : '',
           () => undo(changes, 'Undone.'),
         )

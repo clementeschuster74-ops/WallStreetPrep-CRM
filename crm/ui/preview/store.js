@@ -77,6 +77,26 @@ window.PreviewData = (() => {
     D.activity.unshift(a)
     return a.id
   }
+  /* Why the server would not take an item, or nothing: the checks of `receive` and `sound` in engine/intake.py. What it refuses
+     is in no list afterwards, so the screen has to say so and keep what was typed. */
+  const LINK = /^https?:\/\/[^\s<>"\\^`{|}\x00-\x1f\x7f]+$/i,
+    unread = (v) => !!v && (!LINK.test(v) || !!R.readLink(v).problem)
+  function refused(x) {
+    const change = x.kind === 'change'
+    if (!R.sound(x) || (x.quote || '').length > 600 || unread(x.source)) return 'It is not in a shape this page can read.'
+    if (change && rec(x.record)?.type !== x.type) return 'That record is not saved here.'
+    const named = R.person(x.note || '') || R.person(x.quote || '')
+    if (named) return named
+    for (const f of R.T[x.type].fields) {
+      if (change && f.name !== x.field) continue
+      const v = change ? x.value : x.values[f.name],
+        wrong =
+          R.check(x.type, f.name, v, Kit.today()).problem ||
+          (f.kind === 'link' && unread(v) && 'That is not a link. It should start with https://')
+      if (wrong) return change ? wrong : `${f.name}: ${wrong}`
+    }
+    return change && !x.value ? 'A value can be corrected here, not emptied.' : ''
+  }
   function write(x) {
     // x is an item as Rules.items makes it
     if (x.kind === 'new') {
@@ -126,6 +146,11 @@ window.PreviewData = (() => {
       await wait(220)
       const results = []
       for (const x of [...items].sort((a, b) => !!a.needs - !!b.needs)) {
+        const why = refused(x)
+        if (why) {
+          results.push({ id: x.id, result: 'refused', why })
+          continue
+        }
         const stop = R.concerns(x, [], D.records, Kit.today()).find(
           (c) => c.stop && !c.record && !/is not saved\.$/.test(c.text),
         )

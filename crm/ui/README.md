@@ -244,6 +244,7 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
 
     node --test crm/ui/tests/check-rules.cjs          what a paste means and what may be saved; no browser
     python3 crm/ui/build.py && node --test crm/ui/tests/check-flows.cjs       every flow in a real browser; needs Playwright
+    node --test crm/ui/tests/check-saving.cjs         what was typed is kept until it is saved, and nothing is said to have worked that did not
     node --test crm/ui/tests/check-still.cjs          nothing moves unless the person moved it, with about 4,000 records
     node --test crm/ui/tests/check-open.cjs           the page opens though the server refuses a file, whichever it is
     node --test crm/ui/tests/check-text.cjs           no text, icon or button over another, and no text cut, with the longest values, at ten widths

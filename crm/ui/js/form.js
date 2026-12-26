@@ -349,8 +349,7 @@ const Form = (() => {
         const r = await Data.file(file)
         if (!r) throw new Error('Files cannot be saved here yet. Add a link instead.')
         if (x.kind === 'new') x.values[f.name] = r.name
-        else x.value = r.name
-        S.files.delete(n)
+        else x.value = r.name // the file itself is kept here: when saving fails, the next try sends it again
       }
     return items
   }

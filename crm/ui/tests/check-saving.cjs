@@ -1,0 +1,163 @@
+/* What was typed is kept until it is saved, and the page never says that something worked when it did not.
+   node --test crm/ui/tests/check-saving.cjs   (build preview.html first: python3 crm/ui/build.py; needs Playwright) */
+const { chromium } = require('playwright'),
+  { describe, test, before, after } = require('node:test'),
+  A = require('node:assert/strict'),
+  { execFileSync } = require('child_process'),
+  path = require('path')
+let browser
+before(async () => {
+  browser = await chromium.launch()
+})
+after(() => browser.close())
+
+/* A screen of the preview, on its invented records. */
+const flow = (name, hash, run) =>
+  test(name, async () => {
+    const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }),
+      p = await c.newPage(),
+      bad = []
+    p.setDefaultTimeout(8000)
+    p.on('pageerror', (e) => bad.push(e.message))
+    try {
+      await p.goto('file://' + path.join(__dirname, '../preview.html') + '#' + hash)
+      await p.waitForSelector('#main h1:not([aria-busy] h1)')
+      await run(p)
+      A.deepEqual(bad, [])
+    } finally {
+      await c.close()
+    }
+  })
+const toast = (p, text) => p.waitForSelector(`#toast:has-text(${JSON.stringify(text)})`)
+/* The server refuses every item but the first ones it is told to take. */
+const refuse = (p, take = 0) =>
+  p.evaluate((take) => {
+    const add = PreviewData.add
+    PreviewData.add = async (items, o) => {
+      const r = await add(items.slice(0, take), o)
+      r.results.push(...items.slice(take).map((x) => ({ id: x.id, result: 'refused', why: 'The server knows better.' })))
+      return r
+    }
+  }, take)
+const paste = async (p, text) => {
+  await p.keyboard.press('n')
+  await p.fill('#addbox', text)
+}
+
+describe('saving', { concurrency: 4 }, () => {
+  /* ---- What the server refuses ---- */
+  flow('the preview refuses what the server refuses, in the same words', 'home', async (p) => {
+    const { records, items } = await p.evaluate(() => {
+      const base = { by: 'you', at: new Date().toISOString(), source: '', note: '', label: 'x' },
+        firm = App.D.records.find((r) => r.type === 'firm'),
+        change = (more) => ({ ...base, kind: 'change', type: 'firm', record: firm.id, field: 'HQ', old: firm.values.HQ || '', value: 'Oslo', ...more }),
+        added = (type, values, more) => ({ ...base, kind: 'new', type, values, ...more }),
+        bar = 'https://alder.example/list?tags=a|b'
+      return {
+        records: App.D.records,
+        items: [
+          change({}),
+          change({ value: '' }),
+          change({ value: 'Ask a.person@alder.example' }),
+          change({ quote: 'Write to a.person@alder.example by March 1' }),
+          change({ quote: 'x'.repeat(601) }),
+          change({ note: 'Contact Jordan Smith' }),
+          change({ source: bar }),
+          change({ source: 'https://alder.example/a' }),
+          change({ record: 'FRM-9999' }),
+          change({ field: 'Nothing' }),
+          change({ field: 'Early careers page', value: bar }),
+          added('firm', { Firm: 'Alder Peak Partners', 'Website domain': 'alderpeak.example' }),
+          added('firm', { Firm: '' }),
+          added('firm', { Firm: 'Birch Peak Partners', Nothing: 'x' }),
+          added('question', { Question: 'Why us? Call 212 555 0123' }),
+          added('question', { Question: 'Why this city?', 'Good answer': 'Say why.' }),
+        ].map((x, i) => ({ ...x, id: 'i' + i })),
+      }
+    })
+    const server = JSON.parse(
+        execFileSync(
+          'python3',
+          ['-B', '-c', 'import sys, json, intake; g = json.load(sys.stdin); print(json.dumps(intake.receive(g["items"], g["records"], [], g["items"][0]["at"])))'],
+          { cwd: path.join(__dirname, '../../engine'), input: JSON.stringify({ records, items }) },
+        ),
+      ),
+      page = await p.evaluate(async (items) => (await PreviewData.add(items, { approve: true })).results, items),
+      no = (l) => l.filter((r) => r.result === 'refused').map((r) => [r.id, r.why])
+    A.ok(no(server).length > 9)
+    A.deepEqual(no(page), no(server))
+  })
+  flow('a deadline is saved though the sentence around it holds an address, and the address is not', 'home', async (p) => {
+    const r = await p.evaluate(() => {
+      const r = App.D.records.find((r) => r.type === 'program' && r.values.Status === 'Opened' && !r.values.Deadline && r.values['Application link'])
+      return { id: r.id, ...r.values }
+    })
+    await paste(p, `${r.Firm} ${r['Program name']}\nSend a resume to recruiting@alder.example, applications close on January 29, 2030.\n${r['Application link']}`)
+    await p.waitForSelector('.draft')
+    await p.click('[data-do=saveadd]')
+    await p.waitForSelector('#dialog .done')
+    A.equal(await p.evaluate((id) => App.rec(id).values.Deadline, r.id), '2030-01-29')
+    A.ok(!(await p.evaluate(() => JSON.stringify(App.D))).includes('recruiting@alder.example'))
+  })
+  flow('a value the server refuses stays in its box, and the reason is said', 'firms', async (p) => {
+    await refuse(p)
+    const id = await p.evaluate(() => {
+      const id = App.D.records.find((r) => r.type === 'firm').id
+      App.openRecord(id)
+      App.acts.edit({ dataset: { id, f: 'HQ' } })
+      return id
+    })
+    await p.fill('#edit-hq', 'Oslo')
+    await p.keyboard.press('Control+Enter')
+    await toast(p, 'Not saved. The server knows better.')
+    A.equal(await p.inputValue('#edit-hq'), 'Oslo')
+    A.notEqual(await p.evaluate((id) => App.rec(id).values.HQ, id), 'Oslo')
+  })
+  flow('a new record the server refuses stays in the form', 'questions', async (p) => {
+    await refuse(p)
+    await p.click('.head [data-do=addtype]')
+    await p.fill('#add-question', 'Why this firm and not another?')
+    await p.click('[data-do=saveadd]')
+    await toast(p, 'Not saved. The server knows better.')
+    A.equal(await p.inputValue('#add-question'), 'Why this firm and not another?')
+    A.equal(await p.locator('#dialog .done').count(), 0)
+  })
+  flow('a firm is saved and its program refused: the form keeps the program, at the firm that is saved now', 'home', async (p) => {
+    await refuse(p, 1)
+    await paste(p, 'Tarn Hollow Capital 2028 Summer Analyst program\nhttps://careers.tarnhollow.example/jobs/2028-summer-analyst')
+    await p.waitForSelector('.nest')
+    await p.evaluate(() => Object.assign(App.S.add.draft.raw, { Region: 'US', Status: 'Opened' }))
+    await p.click('[data-do=saveadd]')
+    await toast(p, 'Not all of it was saved. The server knows better.')
+    A.equal(await p.inputValue('#add-firm'), 'Tarn Hollow Capital')
+    A.equal(await p.locator('.nest').count(), 0)
+    A.deepEqual(await p.evaluate(() => [App.S.add.draft.raw.Status, App.S.add.draft.parent]), ['Opened', null])
+  })
+  flow('of several rows the refused ones stay, each with its reason', 'home', async (p) => {
+    await refuse(p, 1)
+    await paste(p, 'Question\tTopic\nHow do you unlever a beta?\tValuation\nWhy would a firm issue convertible debt?\tValuation\nWhat is a stock split?\tValuation')
+    await p.click('[data-do=saverows]')
+    await toast(p, '1 question saved, 2 not saved')
+    A.deepEqual(
+      await p.locator('.many-rows li').evaluateAll((l) => l.map((x) => [x.querySelector('b').innerText, x.querySelector('p.bad').innerText])),
+      [
+        ['Why would a firm issue convertible debt?', 'Not saved. The server knows better.'],
+        ['What is a stock split?', 'Not saved. The server knows better.'],
+      ],
+    )
+    A.equal((await p.innerText('[data-do=saverows]')).trim(), 'Save 2 questions')
+  })
+  flow('several rows changed at once: the ones refused stay chosen', 'questions', async (p) => {
+    await refuse(p, 1)
+    const l = await p.evaluate(() => {
+      const l = App.D.records.filter((r) => r.type === 'question' && r.values.Difficulty !== 'Hard').slice(0, 3).map((r) => r.id)
+      App.S.lists.question.chosen = l
+      App.S.bulk = { f: 'Difficulty', v: 'Hard' }
+      App.render()
+      return l
+    })
+    await p.locator('form[data-form=bulk] .btn.main').click()
+    await toast(p, '1 item saved. 2 not saved: The server knows better.')
+    A.deepEqual(await p.evaluate(() => App.S.lists.question.chosen), l.slice(1))
+  })
+})
