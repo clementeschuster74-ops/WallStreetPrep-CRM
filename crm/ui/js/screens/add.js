@@ -775,7 +775,11 @@
         i = A.rows.rows.indexOf(rest[0])
       for (const r of rest.slice(0, PART)) r.shown = true
       App.dialog()
-      if (rest.length <= PART) document.querySelector(`[data-key="many-${i}"] button`).focus() // the button that was pressed is gone
+      if (rest.length > PART) return
+      // The button that was pressed is gone. The row itself, not its button: one more press of Enter would take it out.
+      const li = document.querySelector(`[data-key="many-${i}"]`)
+      li.tabIndex = -1
+      li.focus()
     },
     undorows: () => App.undo(A.rows.saved.ids, 'Undone. The rows are back in the list.'),
     again: () => {

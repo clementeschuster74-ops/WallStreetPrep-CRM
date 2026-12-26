@@ -1823,6 +1823,10 @@ const flow = (name, hash, run, o = {}) =>
     A.equal((await drawn()).length, 400)
     A.equal(await at(), 'many-rest')
     await p.click('[data-do=morerows]')
+    // One press of Enter too many takes no row out.
+    const rows = await p.locator('.many-rows > li').count()
+    await p.keyboard.press('Enter')
+    A.equal(await p.locator('.many-rows > li').count(), rows)
     A.equal(await at(), 'many-400')
     A.deepEqual(await drawn(), [...Array(500).keys()].filter((i) => i !== 3))
     A.equal(await p.locator('[data-key=many-rest]').count(), 0)
