@@ -276,12 +276,15 @@ const App = (() => {
   /* ---- Where you are: #home, #programs, #PRG-0001, #ask-<conversation> ---- */
   const kindOf = (id) => Object.keys(T).find((k) => id.startsWith(T[k].prefix))
   function read(hash) {
-    const h = decodeURIComponent(hash.slice(1)) || 'home',
-      prefix = kindOf(h)
+    let h = hash.slice(1) || 'home'
+    try {
+      h = decodeURIComponent(h)
+    } catch {} // a % that stands for nothing: the address is read as it is
+    const prefix = kindOf(h)
     if (prefix) return { name: 'record', arg: h }
     if (typeOf(h)) return { name: 'list', arg: typeOf(h) }
     const [name, ...rest] = h.split('-')
-    return screens[name] ? { name, arg: rest.join('-') } : { name: 'home', arg: '' }
+    return Object.hasOwn(screens, name) ? { name, arg: rest.join('-') } : { name: 'home', arg: '' }
   }
   const go = (where) => {
     if (location.hash.slice(1) === where) arrive()

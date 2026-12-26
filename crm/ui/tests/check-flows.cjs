@@ -1450,4 +1450,8 @@ const flow = (name, hash, run, o = {}) =>
     A.match(await row('Pell River Capital'), /No deadline given/)
     A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/)
   })
+  for (const hash of ['%', '100%25%', 'constructor', 'toString-x'])
+    flow(`an address nobody has, #${hash}, opens Home`, hash, async (p) => {
+      A.equal(await p.evaluate(() => App.S.at.name), 'home')
+    })
 })
