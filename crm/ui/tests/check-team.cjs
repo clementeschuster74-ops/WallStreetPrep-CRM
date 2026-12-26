@@ -474,6 +474,30 @@ test('the logos on the screen come first, and the others after everything else',
   await c.close()
 })
 
+test('a logo takes the place of its letters without a drawing, and the page is what a drawing makes', async () => {
+  const pictures = gate(),
+    { p, errors, c } = await open({ hash: '#firms', answer: (at) => (/logos-/.test(at) ? pictures.held : null) })
+  await whole(p)
+  A.equal(await p.locator('#main img.mono').count(), 0)
+  A.ok(await p.locator('#main .mono[data-logo]').count())
+  await p.evaluate(() => {
+    const { draw } = Kit
+    window.draws = 0
+    Kit.draw = (...a) => (draws++, draw(...a))
+  })
+  pictures.open()
+  await until(p, () => Object.keys(App.D.logos).length === 50)
+  const main = () => p.locator('#main').innerHTML(),
+    had = await main()
+  A.equal(await p.evaluate(() => draws), 0)
+  A.equal(await p.locator('#main [data-logo]').count(), 0)
+  A.equal(await p.locator('#main .title img.mono').count(), 50)
+  await p.evaluate(() => App.render())
+  A.equal(await main(), had)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('what counts as one with a last change is there from the start, and what was taken back is not', async () => {
   const lists = gate(),
     dir = copy('beside', (d) => {

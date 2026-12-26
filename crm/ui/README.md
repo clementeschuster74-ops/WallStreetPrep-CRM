@@ -254,7 +254,8 @@ that opens in steps, with the same screens:
    and keeps what is typed.
 3. The logos of the screen, the other scripts and then the history. Until then so are a record's page, the panel, Updates and the
    evidence log, because without it a value would look as if it came from nowhere (`complete` in `js/app.js`).
-4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do.
+4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do. A logo takes the place of
+   its letters by itself (`data-logo`), so none of them draws the page again.
 
 A list never shows part of something as if it were all. Whatever its columns do not hold throws when it is read (`WAIT` in `data.js`),
 and the list is an outline until every record is here. A search shows nothing until then, and what is pressed is done then, unless it is

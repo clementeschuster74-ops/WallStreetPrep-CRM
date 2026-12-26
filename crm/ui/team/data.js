@@ -234,7 +234,7 @@ const Data = (() => {
   function more() {
     line = line.filter((p) => !p.state)
     const waits = [...first].some((p) => p.state === 'coming')
-    while (busy < 4 && line.length && (first.has(line[0]) || (whole && !waits))) bring(line.shift())
+    while (line.length && (first.has(line[0]) ? busy < 4 : whole && !waits && busy < (idle ? 4 : 2))) bring(line.shift())
     if (!busy && idle && !navigator.connection?.saveData) {
       const p = packs.find((p) => !p.state && !p.tries)
       if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p)))
@@ -384,7 +384,7 @@ const Data = (() => {
     files,
     WAIT,
     /* Whether the logo of a record can still come. */
-    coming: (id) => /^(coming)?$/.test(packOf.get(id)?.state ?? 'none'),
+    coming: (id) => ['', 'coming'].includes(packOf.get(id)?.state),
     gone,
     renewed,
     /* For Ask, whose file is loaded by its own script (pack.py puts this around it). */
