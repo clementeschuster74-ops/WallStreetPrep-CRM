@@ -492,7 +492,7 @@ def leads(found, data=DATA, at=None):
             why = 'its firm is not on the list' if x.get('firm') not in book.firm else wrong or 'not a program we track' if wrong or not program else 'not in the US or UK' if region in ('abroad', '') \
                 else 'its deadline is not a date' if due and intake.read_date(due)[0] != due else 'its opening day is not a date' if opened and intake.read_date(opened)[0] != opened else 'its deadline has passed' if due and due < at[:10] else ''
             row = why or dict(title=title, link=link, place=places, region=region, cycle=program[0], kind=program[1], due=due, opened=opened)
-            if not why and any(r['values']['Firm'] == x['firm'] and r['values']['Cycle'] == row['cycle'] and one_region(r, region) and fold(r['values']['Program name']) == fold(title) for r in book.programs):
+            if not why and any(r['values']['Firm'] == x['firm'] and r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(title) for r in book.programs):
                 why = 'saved already'
             if not why and not book.ask({'firm': x['firm']}, row, 'Found by a web search, because the firm’s board could not be read.', how='search', quote=str(x.get('quote', ''))):
                 why = 'known already'
