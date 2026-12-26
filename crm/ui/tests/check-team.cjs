@@ -685,30 +685,40 @@ test('while something did not load, Search and a tap that waits say so, and the 
   }
 })
 
-test('the network that comes back during the last try is not missed', async () => {
-  let down = true,
-    pressed = false,
-    tries = 0
-  const last = gate(),
-    { p, errors, c } = await open({
-      answer: async (at) => {
-        if (!down || !/list-/.test(at)) return
-        if (pressed && ++tries === 3) await last.held
-        return 'refuse'
-      },
-    })
-  await p.waitForSelector('#toastDo')
-  await p.click('#toastNo')
-  await until(p, () => !document.querySelector('#toast').textContent)
-  pressed = true
-  await p.click('[data-key="hc-due"] footer a')
-  while (tries < 3) await p.waitForTimeout(20)
-  down = false
-  await p.evaluate(() => dispatchEvent(new Event('online')))
-  last.open() // refused all the same: it was asked for before
-  await whole(p)
-  A.deepEqual(errors, [])
-  await c.close()
+test('the network that comes back during the last try is not missed, nor a copy that was renewed', async () => {
+  /* The third try for the file of the lists is held, or the fourth time it is asked for: whether it is gone for good. */
+  for (const [n, says] of [
+    [3, 'refuse'],
+    [4, 'refuse'],
+    [3, 'gone'],
+  ]) {
+    let down = true,
+      pressed = false,
+      tries = 0
+    const last = gate(),
+      { p, errors, c } = await open({
+        answer: async (at) => {
+          if (!down || !/list-/.test(at)) return
+          if (pressed && ++tries === n) await last.held
+          return pressed ? says : 'refuse'
+        },
+      })
+    await p.waitForSelector('#toastDo')
+    await p.click('#toastNo')
+    await until(p, () => !document.querySelector('#toast').textContent)
+    pressed = true
+    await p.click('[data-key="hc-due"] footer a')
+    while (tries < n) await p.waitForTimeout(20)
+    down = says === 'gone'
+    await p.evaluate(() => dispatchEvent(new Event('online')))
+    last.open() // it was asked for before the network came back, so the answer is the old one
+    if (says === 'gone') {
+      await until(p, () => /renewed since you opened it/.test(document.querySelector('#toast').textContent + document.querySelector('#main').textContent))
+      A.equal(tries, 4)
+    } else await whole(p)
+    A.deepEqual(errors, [])
+    await c.close()
+  }
 })
 
 test('of what waits for the two script files and for the records, only the newest press goes on', async () => {

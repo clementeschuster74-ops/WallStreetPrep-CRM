@@ -59,8 +59,10 @@
           if (over) return
           over = true
           clearTimeout(quiet)
-          if (left || back !== was) return setTimeout(() => add(what, left ? left - 1 : 2).then(done, failed), 500)
-          failed((await Data.gone(files.scripts[what])) ? Data.renewed() : new Error('The CRM did not finish opening. ' + Data.AGAIN))
+          const again = (left) => setTimeout(() => add(what, left).then(done, failed), 500)
+          if (left) return again(left - 1)
+          if (await Data.gone(files.scripts[what])) return failed(Data.renewed())
+          back === was ? failed(new Error('The CRM did not finish opening. ' + Data.AGAIN)) : again(2)
         }
       e.src = files.scripts[what]
       e.onload = () => (came[what] ? (clearTimeout(quiet), done()) : no()) // what came may be a page of the host and not the script
