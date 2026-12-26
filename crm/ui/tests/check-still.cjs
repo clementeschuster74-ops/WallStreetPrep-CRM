@@ -36,8 +36,8 @@ const fill = (many) => {
   })
   return { ...App.D, records: [...App.D.records, ...copies] }
 }
-/* A click waits until a menu has stopped moving, so a test that opens many of them has them open at once (`motion`). The first
-   test below opens every menu of a list as people see it. */
+/* A click waits until a menu has stopped moving, so a test that opens many of them has them open at once (`motion`), but for
+   one width. */
 async function open(w = 1512, h = 860, motion = null) {
   const p = await browser.newPage({ viewport: { width: w, height: h }, reducedMotion: motion })
   p.setDefaultTimeout(6000)
@@ -186,7 +186,7 @@ describe('still', { concurrency: CPUS }, () => {
 
   for (const w of [1512, 1280, 1100, 390])
     test(`choosing a filter does not move the other filter buttons at ${w}`, async () => {
-      const p = await open(w, 860, 'reduce'),
+      const p = await open(w, 860, w === 1100 ? null : 'reduce'), // as people see it where there are the fewest menus to wait for
         bad = []
       const types = await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))
       for (const t of types) {
@@ -278,6 +278,7 @@ describe('still', { concurrency: CPUS }, () => {
         bad = []
       const act = (name, d) => p.evaluate(([n, d]) => App.acts[n]({ dataset: d }), [name, d])
       const click = (s) => p.evaluate((s) => document.querySelector(s)?.click(), s)
+      if (!has('home')) await p.evaluate(() => App.acts.star({ dataset: { id: 'FRM-003' } })) // Home does it itself, further down
       const at = await places(p)
       const walk = async (where, steps) => {
         await p.waitForTimeout(60)

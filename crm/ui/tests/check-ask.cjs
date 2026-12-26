@@ -570,6 +570,7 @@ describe('ask', { concurrency: CPUS }, () => {
       await close(p)
     }
   })
+  /* GOOD TEST: it caught a real mistake on 25 December 2026, questions that stood 10 pixels beside the bar on a phone. Keep it. */
   test('the bar, its menu and what is around them begin on one edge, and the menu ends on a whole line', async () => {
     for (const [w, h] of [
       [1512, 860],
