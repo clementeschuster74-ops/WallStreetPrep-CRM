@@ -41,15 +41,24 @@ jobs:
           - { part: the rest, files: "!(check-still|check-flows|check-ask|check-text)" }
     runs-on: ubuntu-latest
     timeout-minutes: 5 # a name above that no test has any more leaves its part hanging
+    env:
+      PLAYWRIGHT: 1.66.1 # kept between runs: raise it for a newer browser, and change the key below if you change how it is installed
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/cache@v4
+        id: kept
         with:
-          node-version: "22"
-      - run: npm install --no-save --no-audit --no-fund playwright@1
+          path: |
+            node_modules
+            ~/.cache/ms-playwright
+          key: playwright-${{ env.PLAYWRIGHT }}-${{ runner.os }}-${{ runner.arch }}
       - name: The browser without a window # the runner already has the libraries it needs; a download that hangs is started again
-        run: for i in 1 2 3; do timeout -k 5 60 npx playwright install --only-shell chromium && exit; done; exit 1
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@$PLAYWRIGHT
+          for i in 1 2 3; do timeout -k 5 60 npx playwright install --only-shell chromium && exit; done; exit 1
       - run: python3 crm/ui/build.py
       - run: |
+          node --version # the runner's own, which changes when GitHub renews its image
           shopt -s extglob
           node --test ${{ matrix.only }} crm/ui/tests/${{ matrix.files }}.cjs
