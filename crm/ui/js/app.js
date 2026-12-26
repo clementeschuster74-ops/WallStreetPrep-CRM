@@ -1067,7 +1067,7 @@ const App = (() => {
     unpeek: () => {
       if (S.chat) {
         S.chat = null
-        render()
+        drawPeek()
         return document.querySelector('[data-do=chat],[data-do=askabout]')?.focus()
       }
       if (history.state?.peek) history.back()
