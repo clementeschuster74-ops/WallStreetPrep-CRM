@@ -68,7 +68,8 @@ LISTS = {
     'hiring': {'firm': FIRM, 'school': ('School',), 'club': ('School', 'Club'), 'hiring': ('Firm', 'School', 'Club', 'Role', 'Hires', 'Years', 'What it shows')},
 }
 ROWS = 8  # lines of a card on Home whose logos come with the page. It shows five, and tomorrow the first may be gone
-PACK = 40_000  # bytes of logos in one file
+PACK = 60_000  # bytes of logos in one file at most, unless it has only a few: a file is not cut into parts of fewer than FEW
+FEW = 4
 small = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
 inside = lambda x: small(x).replace('<', '\\u003c')  # in the page, where "</script" would end it
 
@@ -221,9 +222,18 @@ def in_order(all_, types, schema, logo_of):
     def place(r):
         v = r['values']
         name, kind = fold(v.get(types[r['type']]['title'])), v.get('Firm type')
-        return kinds.index(r['type']), r['type'] == 'firm' and name not in busy, groups.index(kind) if kind in groups else len(groups), name
+        return kinds.index(r['type']), r['type'] == 'firm' and name not in busy, groups.index(kind) if kind in groups else len(groups), name, logo_of.get(r['id'], '')  # the last one, so that the order of the records says nothing
 
     return list(dict.fromkeys(logo_of[r['id']] for r in sorted(all_, key=place) if r['id'] in logo_of))
+
+
+def in_packs(names, size):
+    """The logos in files of a few, in this order. A file that is too full is cut in two before the logo whose name has the lowest hash.
+    So a logo that is new or gone changes its own file and hardly ever another, and a browser keeps the rest when the copy is made again."""
+    if sum(size(n) for n in names) <= PACK or len(names) < 2 * FEW:
+        return [names] if names else []
+    at = min(range(FEW, len(names) - FEW + 1), key=lambda i: hashlib.sha256(names[i].encode()).digest())
+    return in_packs(names[:at], size) + in_packs(names[at:], size)
 
 
 def pack(copy, out):
@@ -281,15 +291,8 @@ def write(copy, out):
     for i, n in logo_of.items():
         whose.setdefault(n, []).append(i)
     home, first = for_home(all_, activity, rest, types, logo_of)
-    packs, size = [], PACK
-    for n in in_order(all_, types, schema, logo_of):
-        if n in first:
-            continue
-        if size >= PACK:
-            packs.append([])
-            size = 0
-        packs[-1].append(n)
-        size += len(pictures[n][1]) * 3 // 4
+    # Those of Home have a file of their own, which is another one as the days pass. They stand in the others too, so that these stay.
+    packs = in_packs(in_order(all_, types, schema, logo_of), lambda n: len(pictures[n][1]) * 3 // 4)
     folded = lambda l: '[' + ',\n'.join(small(pictures[n]) for n in l) + ']'
     all_rest = dict(records(all_, types), rest=dict(rest, latest=home['activity']))
     has = {r['type'] for r in all_}

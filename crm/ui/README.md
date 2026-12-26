@@ -258,6 +258,8 @@ that opens in steps, with the same screens:
    evidence log, because without it a value would look as if it came from nowhere (`complete` in `js/app.js`).
 4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do. A logo takes the place of
    its letters by itself (`data-logo`), so none of them draws the page again.
+   Which logos share a file follows from their names (`in_packs` in `pack.py`), so when the copy is made again only the files whose own
+   logos changed are new. Home's logos are also in a file of their own, which only Home asks for.
 
 A list never shows part of something as if it were all. Whatever its columns do not hold throws when it is read (`WAIT` in `data.js`),
 and the list is an outline until every record is here. A search shows nothing until then, and what is pressed is done then, unless it is
