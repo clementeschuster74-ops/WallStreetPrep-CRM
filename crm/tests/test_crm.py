@@ -136,6 +136,73 @@ class Watching(Base):
             self.assertEqual(watch.join(there, here, self.at), 0)  # an older look at the first board changes nothing
             self.assertEqual(self.programs()[0]['values']['Status'], 'Closed')
 
+    def repository(self, folder, found):
+        """A repository on this computer that another copy pushed its finds to, and this app's own folder beside it."""
+        there, here = Path(folder, 'there'), Path(folder, 'here', 'crm')
+        (there / 'crm' / 'data').mkdir(parents=True)
+        here.mkdir(parents=True)
+        with mock.patch.object(watch, 'now', lambda: self.at):
+            save(there / 'crm' / 'data', PUBLIC, copy.deepcopy(load(self.data, PUBLIC)))
+            watch.leads(found, there / 'crm' / 'data', self.at)
+        git = lambda where, *a: subprocess.run(['git', '-C', str(where), '-c', 'user.name=x', '-c', 'user.email=x@crm.invalid', *a], check=True, capture_output=True)
+        for a in (('init', '-q', '-b', 'main'), ('add', '.'), ('commit', '-q', '-m', 'found')):
+            git(there, *a)
+        git(here.parent, 'init', '-q')
+        git(here.parent, 'remote', 'add', 'origin', str(there))
+        return mock.patch.object(watch, 'HERE', here), lambda: (git(there, 'add', '.'), git(there, 'commit', '-q', '-m', 'more'))
+
+    def test_what_the_daily_search_found_arrives_and_nothing_else_does(self):
+        lead = lambda n, title, **k: dict(firm='Pell River', title=title, place='New York, NY', link=f'https://pell.example/found/{n}', quote='as the page says', **k)
+        self.run_(T.format(1, 0), a=[row(1)])
+        with tempfile.TemporaryDirectory() as folder:
+            at_home, push = self.repository(folder, [lead(1, '2028 Restructuring Summer Analyst', deadline='2027-02-01'), lead(2, '2028 Private Equity Summer Analyst') | {'place': 'Remote, US'}])
+            other = load(Path(folder, 'there', 'crm', 'data'), PUBLIC)
+            other['records'].append(dict(other['records'][-1], id='PRG-0099'))  # its own programs stay there
+            other['queue'] += [dict(other['queue'][0], id='z', how='job board', row=other['queue'][0]['row'] | {'Program name': '2028 Credit Summer Analyst', 'Application link': 'https://pell.example/z'}), dict(other['queue'][0], id='y', row={'Firm': 'Nobody Knows', 'Program name': '2028 Summer Analyst', 'Application link': 'https://pell.example/y'})]
+            save(Path(folder, 'there', 'crm', 'data'), PUBLIC, other)
+            push()
+            self.store.settle_in()
+            before, shipped = load(self.store.data, PUBLIC), (self.data / PUBLIC).read_bytes()
+            with at_home:
+                self.assertEqual(watch.found_there(self.store), ['2028 Restructuring Summer Analyst', '2028 Private Equity Summer Analyst'])
+                aside = self.store.view()['aside']
+                self.assertEqual([(q['how'], q['row'].get('Deadline', ''), q['quote']) for q in aside], [('search', '2027-02-01', 'as the page says'), ('search', '', 'as the page says')])
+                self.assertEqual([load(self.store.data, PUBLIC)[k] for k in ('records', 'activity')], [before[k] for k in ('records', 'activity')])
+                self.assertEqual((self.data / PUBLIC).read_bytes(), shipped)  # the files git keeps are left alone
+                self.store.decide(aside[0]['id'], 'rejected')
+                self.store.decide(aside[1]['id'], 'approved')
+                self.assertEqual((watch.found_there(self.store), self.store.view()['aside']), ([], []))  # each was answered once
+
+    def test_no_repository_and_a_broken_one_change_nothing(self):
+        self.run_(T.format(1, 0), a=[row(1)])
+        before = (self.data / PUBLIC).read_bytes()
+        with tempfile.TemporaryDirectory() as folder:
+            at_home, push = self.repository(folder, [])
+            Path(folder, 'there', 'crm', 'data', PUBLIC).write_text('{"queue": [')
+            push()
+            with at_home, self.assertRaises(ValueError):
+                watch.found_there(self.store)
+            with mock.patch.object(watch, 'HERE', Path(folder)), self.assertRaises(subprocess.SubprocessError):
+                watch.found_there(self.store)
+        self.assertEqual((self.data / PUBLIC).read_bytes(), before)
+
+    def test_the_updater_looks_for_finds_once_a_day_and_sooner_after_a_failure(self):
+        looks, clock = [], [0]
+
+        def run(*_, **k):
+            clock[0] += 600
+            if clock[0] > 27 * 3600:
+                raise KeyboardInterrupt  # the loop has no end of its own
+            return {'due': watch.WORKERS}
+
+        def found_there(store):
+            looks.append(clock[0])
+            if len(looks) == 1:
+                raise KeyError('queue')  # a file from a later version
+        with mock.patch.object(watch, 'run', run), mock.patch.object(watch, 'found_there', found_there), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'time', lambda: clock[0]), self.assertRaises(KeyboardInterrupt):
+            watch.keep(self.store)
+        self.assertEqual(looks, [600, 600 + 3600, 600 + 25 * 3600])
+
     def test_two_copies_that_each_read_one_board_better(self):
         both = (A, dict(A, id='b'))
         one, two = row(1, due='2027-02-20'), row(2, place='Boston, MA', due='2027-03-01')
@@ -242,7 +309,7 @@ class Watching(Base):
             if len(said) == 3:
                 watch.SEEN['at'] = clock[0]  # a page asks again
             return {'due': watch.WORKERS}
-        with mock.patch.object(watch, 'run', run), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'monotonic', lambda: clock[0]), mock.patch.dict(watch.SEEN, at=1000), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(watch, 'run', run), mock.patch.object(watch, 'found_there'), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'monotonic', lambda: clock[0]), mock.patch.dict(watch.SEEN, at=1000), self.assertRaises(KeyboardInterrupt):
             watch.keep(self.store)
         self.assertEqual((said, watch.AWAY), ([False, False, True, False], 15 * 60))
 
