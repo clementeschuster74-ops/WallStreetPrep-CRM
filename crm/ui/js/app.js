@@ -5,6 +5,15 @@ const App = (() => {
     K = Kit,
     { html, icon, store } = K,
     $ = (s) => document.querySelector(s)
+  /* Firm groups that go by other names now. A view, a list or an answer kept from before still asks for the old ones, which no firm is in. */
+  const WERE = {
+    'Private equity, credit and VC': ['Private equity', 'Venture capital', 'Private credit', 'Growth equity or VC, to sort'],
+    'Growth equity': ['Private equity'],
+  }
+  const renamed = (v) =>
+      v.where?.['Firm group'] ? { ...v, where: { ...v.where, 'Firm group': [...new Set(v.where['Firm group'].flatMap((g) => WERE[g] || g))] } } : v,
+    each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)])),
+    renamedAll = (views) => each(views, (l) => l.map(renamed))
   /* D is what is saved. S is what you are doing. Only S changes while you type. */
   const D = {
     records: [],
@@ -19,6 +28,8 @@ const App = (() => {
     gaps: null, // what is missing, worked out by the server (engine/gaps.py)
     names: {},
     loaded: false,
+    early: '', // the screen whose own part of the records is here (team/data.js), and so the only one that is drawn
+    late: false, // the records are here, and where each value came from and what changed is still on its way
     readOnly: !!Data.NO, // the team copy says so itself, so that no button to add shows while it loads and then goes away
     trouble: '',
   }
@@ -33,8 +44,8 @@ const App = (() => {
     busy: '',
     dialog: '',
     menu: false,
-    lists: store.get('lists', {}),
-    saved: store.get('views', {}),
+    lists: each(store.get('lists', {}), renamed),
+    saved: renamedAll(store.get('views', {})),
     seen: store.get('seen', ''),
     fold: store.get('fold', false),
     shut: store.get('shut', []),
@@ -54,6 +65,7 @@ const App = (() => {
     onInput = (o) => Object.assign(inputs, o),
     onSubmit = (o) => Object.assign(submits, o)
   const T = R.T,
+    kinOf = (type) => Object.values(T).find((t) => t.family?.includes(type))?.family || [type], // the kinds that share one place in the menu
     typeOf = (many) => Object.keys(T).find((k) => T[k].many === many),
     rec = (id) => D.byId?.get(id)
   const iconOf = (type) => T[type].icon || 'other'
@@ -101,18 +113,66 @@ const App = (() => {
       .some((x) => !BY[x])
 
   /* ---- Loading and saving ---- */
-  let mineTimer
-  function keepMine() {
-    store.set('stars', S.stars)
-    store.set('views', S.saved)
-    if (D.mine) {
-      clearTimeout(mineTimer)
-      mineTimer = setTimeout(async () => {
-        await Data.mine({ stars: S.stars, views: S.saved }).catch((e) => toast(e.message))
-        mineTimer = 0
-      }, 400)
+  let mineTimer,
+    sending = Promise.resolve(),
+    agreed = null // the stars and views as the server had them when this page last heard or told
+  const mineNow = () => JSON.parse(JSON.stringify({ stars: S.stars, views: S.saved }))
+  /* What was changed between the two, or null. Only that is sent: the whole would take away what another computer added. */
+  function mineSince(was, now) {
+    const stars = {},
+      views = {},
+      put = (type, name, v) => ((views[type] ||= {})[name] = v)
+    for (const id of was.stars) if (!now.stars.includes(id)) stars[id] = false
+    for (const id of now.stars) if (!was.stars.includes(id)) stars[id] = true
+    for (const type of new Set([...Object.keys(was.views), ...Object.keys(now.views)])) {
+      const a = was.views[type] || [],
+        b = now.views[type] || []
+      for (const v of a) if (!b.some((x) => x.name === v.name)) put(type, v.name, null)
+      for (const v of b) if (JSON.stringify(v) !== JSON.stringify(a.find((x) => x.name === v.name))) put(type, v.name, v)
+    }
+    return Object.keys(stars).length || Object.keys(views).length ? { stars, views } : null
+  }
+  /* The same change made to what the server has. It does this too: keep_mine in engine/store.py. */
+  function withMine(mine, { stars, views }) {
+    const all = { ...mine.views }
+    for (const [type, change] of Object.entries(views)) {
+      const l = all[type] || []
+      all[type] = [
+        ...l.filter((v) => change[v.name] !== null).map((v) => change[v.name] || v),
+        ...Object.values(change).filter((v) => v && !l.some((x) => x.name === v.name)),
+      ]
+    }
+    return {
+      stars: [...mine.stars.filter((id) => stars[id] !== false), ...Object.keys(stars).filter((id) => stars[id] && !mine.stars.includes(id))],
+      views: all,
     }
   }
+  /* Both are kept in this browser as one, so that what was not sent yet when a tab was closed is sent the next time. */
+  const keepHere = () => {
+    store.set('stars', S.stars)
+    store.set('views', S.saved)
+    if (D.mine) store.set('mine', { by: S.me, was: agreed, now: mineNow() })
+  }
+  async function sendMine() {
+    try {
+      const now = mineNow(),
+        change = mineSince(agreed, now)
+      if (change) await Data.mine({ change })
+      agreed = now
+      keepHere()
+    } catch (e) {
+      toast(e.message)
+    }
+    mineTimer = 0
+  }
+  function keepMine() {
+    keepHere()
+    if (!D.mine) return
+    clearTimeout(mineTimer)
+    mineTimer = setTimeout(() => (sending = sending.then(sendMine)), 400) // one after the other
+  }
+  /* Also of a record of which some is still on its way: what it lacks, it goes on waiting for. */
+  const copyOf = (x, more) => Object.assign(Object.create(Object.getPrototypeOf(x)), x, more)
   function take(data) {
     const before = D.loaded && new Set(D.activity.map((a) => a.id))
     D.next = null
@@ -133,12 +193,14 @@ const App = (() => {
       me: data.me || null,
       names: data.names || {},
       readOnly: !!data.readOnly,
-      loaded: true,
+      loaded: !data.early,
+      early: data.early || '',
+      late: !!data.late,
       trouble: '',
     })
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
     D.records = D.records.map((r) =>
-      R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r,
+      !r.away && R.over(r, K.today()) ? copyOf(r, { over: true, values: copyOf(r.values, { Status: 'Closed' }) }) : r,
     )
     if (D.me) {
       S.me = D.me.by
@@ -147,12 +209,17 @@ const App = (() => {
     /* Stars and saved views follow the person to any computer. What this browser had goes along the first time. */
     if (!before && data.mine) {
       D.mine = true
-      if (data.mine.stars.length || Object.keys(data.mine.views).length) {
-        S.stars = data.mine.stars
-        S.saved = data.mine.views
-      } else if (S.stars.length || Object.keys(S.saved).length) keepMine()
+      const none = { stars: [], views: {} },
+        last = store.get('mine', null),
+        first = !last && !data.mine.stars.length && !Object.keys(data.mine.views).length,
+        change = first ? mineSince(none, mineNow()) : last?.by === S.me ? mineSince(last.was, last.now) : null,
+        mine = change ? withMine(data.mine, change) : data.mine
+      agreed = data.mine
+      S.stars = mine.stars
+      S.saved = renamedAll(JSON.parse(JSON.stringify(mine.views))) // a view is changed where it stands, and `agreed` must not change with it
+      change ? keepMine() : keepHere()
     }
-    D.byId = new Map(D.records.map((r) => [r.id, r]))
+    D.byId = new Map(D.records.filter((r) => !r.away).map((r) => [r.id, r]))
     pictures()
     return before ? D.activity.filter((a) => !before.has(a.id)) : []
   }
@@ -167,29 +234,28 @@ const App = (() => {
       if (o && !S.still.has(r.id) && JSON.stringify(o.values) !== JSON.stringify(r.values)) S.still.set(r.id, o)
     }
   }
-  /* Every logo is fetched as soon as the records are here and kept, so a list never draws first and gets its logos later. */
-  let held = [],
-    logosHere = Promise.resolve()
-  function pictures() {
-    const l = [...new Set(Object.values(D.logos || {}))]
-    if (l.join() === held.map((i) => i.dataset.src).join()) return
-    held = l.map((src) => {
-      const i = new Image()
-      i.src = i.dataset.src = src
-      return i
+  /* The page comes first and never waits for a logo. The logos on the screen come right after it, into room that is kept for them,
+     and the others when nothing else is left to do. They are held, so the next screen has its logos from the start. */
+  let held = []
+  const pictures = () =>
+    (window.requestIdleCallback || setTimeout)(() => {
+      const l = [...new Set(Object.values(D.logos || {}))]
+      if (l.join() === held.map((i) => i.dataset.src).join()) return
+      held = l.map((src) => {
+        const i = new Image()
+        i.src = i.dataset.src = src
+        return i
+      })
     })
-    logosHere = Promise.all(held.map((i) => i.decode().catch(() => {})))
-  }
   async function refresh() {
     try {
-      const first = !D.loaded,
-        fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
-      if (first) await Promise.race([logosHere, new Promise((r) => setTimeout(r, 600))])
+      const fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
       render()
+      App.here?.('records') // what was pressed meanwhile goes on (team/first.js)
       if (fresh.length) tellDrops(fresh)
     } catch (e) {
       if (!D.loaded) D.trouble = e.message
-      else toast(e.message)
+      if (D.loaded || D.early) toast(e.message, 'Try again', () => acts.reload())
       render()
     }
   }
@@ -225,32 +291,37 @@ const App = (() => {
   }
   /* Runs one call to the server. What was typed stays until it worked. */
   async function save(run, done) {
-    if (S.busy) return
+    if (S.busy) return toast('The last change is still being saved. Press Save again in a moment.')
     S.busy = 'saving'
     render()
     try {
       const r = await run()
       if (r?.data) takeStill(r.data)
       S.busy = ''
-      done?.(r?.results || [], r)
+      const said = r?.results || [],
+        no = said.filter((x) => x.result === 'refused')
+      /* Nothing of it was saved: the form stays as it is, and says why. Where only some were refused, `done` tells which. */
+      if (no.length && no.length === said.length) toast(`Not saved. ${no[0].why}`)
+      else done?.(said, r)
     } catch (e) {
       S.busy = ''
       toast(e.message)
     }
     render()
   }
+  /* Takes changes back, all of them or none, and answers whether that worked. `what` is said only then. */
   async function undo(ids, what) {
-    for (const id of ids) {
-      try {
-        const r = await Data.undo(id)
-        takeStill(r.data)
-      } catch (e) {
-        toast(e.message)
-        break
-      }
+    let ok = true
+    try {
+      // One save that changed two fields of a record names both changes twice.
+      takeStill((await Data.undo([...new Set(ids)])).data)
+    } catch (e) {
+      toast(e.message)
+      ok = false
     }
     render()
-    if (what) toast(what)
+    if (what && ok) toast(what)
+    return ok
   }
   /* Saves items and says what happened, with a way back. */
   function saveItems(items, { say, done } = {}) {
@@ -258,16 +329,19 @@ const App = (() => {
       () => Data.add(items, { approve: true }),
       (results) => {
         const n = (k) => results.filter((r) => r.result === k).length,
+          no = results.find((r) => r.result === 'refused'),
           saved = results.filter((r) => r.result === 'saved'),
           changes = saved.flatMap((r) => r.changes || [])
         done?.(results)
         const text = saved.length
-          ? say || `${K.plural(saved.length, 'item')} saved`
+          ? (!no && say) || `${K.plural(saved.length, 'item')} saved`
           : n('waiting')
             ? results.find((r) => r.result === 'waiting').why || 'Sent to Updates for someone to check'
             : results.find((r) => r.why)?.why || 'That is already saved.'
         toast(
-          text + (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : ''),
+          text +
+            (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : '') +
+            (no ? `${/[.]$/.test(text) ? '' : '.'} ${n('refused')} not saved: ${no.why}` : ''),
           changes.length ? 'Undo' : '',
           () => undo(changes, 'Undone.'),
         )
@@ -278,12 +352,15 @@ const App = (() => {
   /* ---- Where you are: #home, #programs, #PRG-0001, #ask-<conversation> ---- */
   const kindOf = (id) => Object.keys(T).find((k) => id.startsWith(T[k].prefix))
   function read(hash) {
-    const h = decodeURIComponent(hash.slice(1)) || 'home',
-      prefix = kindOf(h)
+    let h = hash.slice(1) || 'home'
+    try {
+      h = decodeURIComponent(h)
+    } catch {} // a % that stands for nothing: the address is read as it is
+    const prefix = kindOf(h)
     if (prefix) return { name: 'record', arg: h }
     if (typeOf(h)) return { name: 'list', arg: typeOf(h) }
     const [name, ...rest] = h.split('-')
-    return screens[name] ? { name, arg: rest.join('-') } : { name: 'home', arg: '' }
+    return Object.hasOwn(screens, name) ? { name, arg: rest.join('-') } : { name: 'home', arg: '' }
   }
   const go = (where) => {
     if (location.hash.slice(1) === where) arrive()
@@ -321,7 +398,7 @@ const App = (() => {
     const id = S.peek
     S.peek = ''
     S.edit = null
-    render()
+    drawPeek()
     document.querySelector(`#main [data-id="${id}"]`)?.focus({ preventScroll: true })
   }
   addEventListener('popstate', () => {
@@ -340,7 +417,7 @@ const App = (() => {
      row that Back returns to. */
   let newer = false
   const nothingToLose = () =>
-    !S.busy && !mineTimer && !S.nextEdit && !S.after && !$('#toastDo') && !S.ask?.now && !S.ask?.text.trim() &&
+    !S.busy && !mineTimer && !S.nextEdit && !S.after && !$('#toastDo') && !S.ask?.now && !S.ask?.text.trim() && !S.ask?.half.trim() &&
     !(S.add && !S.add.done && (S.add.text || S.add.draft || S.add.rows)) &&
     !Object.values(S.lists).some((l) => l.q || l.chosen?.length) &&
     ![...document.querySelectorAll('textarea, input:not([type=checkbox], [type=radio])')].some((e) => e.value.trim())
@@ -383,7 +460,7 @@ const App = (() => {
   /* The page scrolls inside its pane on a computer, and as a page on a phone. */
   const pane = () => (innerWidth >= 1024 ? $('#main') : document.scrollingElement)
   /* Beside the list when there is room, on its own page when there is not. */
-  function openRecord(id, page, tab = 'details') {
+  function openRecord(id, page, tab = 'details', only) {
     if (!rec(id)) return toast('That record is no longer saved.')
     if (page || !wide() || !screens[S.at.name].peeks) return go(id)
     S.edit = null
@@ -392,7 +469,7 @@ const App = (() => {
     looked(id)
     S.tab = tab
     S.pop = ''
-    render()
+    only ? drawPeek() : render()
     $('#peek h2')?.focus({ preventScroll: true })
   }
 
@@ -460,15 +537,17 @@ const App = (() => {
   /* A record's own picture when the server has one, its first letters when not. */
   const logoOf = (r) =>
     r && D.logos?.[r.id] ? html`<img class="mono" src="${D.logos[r.id]}" alt="" decoding="sync">` : ''
-  const mono = (name) => {
+  /* What stands there meanwhile says whose logo it waits for, so that team/data.js puts it in its place without a drawing. */
+  const till = (r) => (r && Data.coming?.(r.id) ? html` data-logo="${r.id}"` : '')
+  const mono = (name, waits) => {
     const w = String(name || '')
       .replace(/[^\p{L}\p{N} ]/gu, '')
       .split(' ')
       .filter((x) => x && !/^(and|of|the|co|university)$/i.test(x))
-    return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true">${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>`
+    return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true"${waits}>${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>`
   }
-  const tile = (type) =>
-    html`<i class="tile-icon t-${type}" aria-hidden="true">${icon(T[type] ? iconOf(type) : type)}</i>`
+  const tile = (type, waits) =>
+    html`<i class="tile-icon t-${type}" aria-hidden="true"${waits}>${icon(T[type] ? iconOf(type) : type)}</i>`
   /* The record a name stands for. Rows ask for the same few again and again, so each answer is kept until the records change. */
   let known = { of: null, by: new Map() }
   const named = (type, name) => {
@@ -477,33 +556,43 @@ const App = (() => {
     if (!known.by.has(key)) known.by.set(key, R.refRecord({ to: type }, name, D.records))
     return known.by.get(key)
   }
-  const markOf = (type, name) => logoOf(D.logos && named(type, name)) || mono(name)
+  const markOf = (type, name) => {
+    const r = D.logos && named(type, name)
+    return logoOf(r) || mono(name, till(r))
+  }
   /* The mark in front of a record: its own picture, else that of the firm or university it belongs to, else first letters for
      an organization and the icon of its kind for the rest. */
   const mark = (r) => {
+    const logo = logoOf(r)
+    if (logo) return logo
     const own = T[r.type].mark || (r.type === 'event' && r.values.Firm && Query.reach(r, D.records) ? 'Firm' : T[r.type].parent), // of no one school
       up = R.fieldOf(r.type, own || ''),
-      name = up && r.values[up.name]
+      name = up && r.values[up.name],
+      of = D.logos && name && named(up.to, name),
+      waits = till(r) || till(of)
     return (
-      logoOf(r) ||
-      (D.logos && name && logoOf(named(up.to, name))) ||
+      logoOf(of) ||
       (r.type === 'program' || (T[r.type].mark && name)
-        ? mono(name)
+        ? mono(name, waits)
         : ['firm', 'school', 'club', 'search'].includes(r.type)
-          ? mono(R.titleOf(r))
-          : tile(r.type))
+          ? mono(R.titleOf(r), waits)
+          : tile(r.type, waits))
     )
   }
-  /* A picture that does not load is asked for once more, and then gives way to the first letters. */
-  const askedAgain = new WeakSet()
+  /* A picture that does not load is asked for twice more, and then gives way to the first letters. The count is of one address:
+     drawing again may give the same element the picture of another record. */
+  const askedAgain = new WeakMap()
   document.addEventListener(
     'error',
     ({ target: e }) => {
-      if (e.matches?.('img') && !askedAgain.has(e)) {
-        askedAgain.add(e)
-        return setTimeout(() => e.setAttribute('src', e.getAttribute('src')), 500)
+      const src = e.matches?.('img') && e.getAttribute('src'),
+        was = askedAgain.get(e),
+        n = was?.src === src ? was.n + 1 : 1
+      if (src && n < 3) {
+        askedAgain.set(e, { src, n })
+        return setTimeout(() => e.getAttribute('src') === src && e.setAttribute('src', src), 500)
       }
-      const id = e.matches?.('img.mono') && Object.keys(D.logos || {}).find((k) => D.logos[k] === e.getAttribute('src'))
+      const id = e.matches?.('img.mono') && Object.keys(D.logos || {}).find((k) => D.logos[k] === src)
       if (id) {
         delete D.logos[id]
         render()
@@ -614,15 +703,20 @@ const App = (() => {
           : ''
     return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? mark(r) : ''}<span class="grow"><b>${titled(r)}</b><small>${under(r)}</small>${limit(r)}</span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`
   }
-  /* A button with a menu that always opens downward. */
-  const menu = (id, face, body, { cls = '', label = '' } = {}) =>
-    html`<span class="popwrap" data-key="pop-${id}"><button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}</span>`
+  /* A button with a menu that always opens downward. What each one shows is kept, so that it opens without a drawing of the page. */
+  const menus = new Map()
+  const inMenu = (id, face, body, { cls = '', label = '' } = {}) =>
+    html`<button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}`
+  const menu = (id, ...has) => {
+    menus.set(id, has)
+    return html`<span class="popwrap" data-key="pop-${id}">${inMenu(id, ...has)}</span>`
+  }
   /* A heading that folds what is under it, the same everywhere: groups of a table, sections of a page, cards on Home. What a
      person folds stays folded in this browser. */
   let folds = []
   const isShut = (id) => S.shut.includes(id)
   const foldHead = (id, face) => {
-    folds.push(id)
+    if (!folds.includes(id)) folds.push(id) // a group drawn by itself is in it already
     return html`<button class="foldhead" data-do="shut" data-id="${id}" aria-expanded="${!isShut(id)}">${icon(isShut(id) ? 'right' : 'down')}${face}</button>`
   }
   /* All of them at once. Call it after what holds the headings is drawn. With nothing to fold it stays, and rests. */
@@ -685,7 +779,7 @@ const App = (() => {
   const here = (where) => {
     const a = S.at,
       r = a.name === 'record' && rec(a.arg)
-    const kin = (k) => T[App.kinOf(k)[0]].many === where // the menu has the first of a family
+    const kin = (k) => T[kinOf(k)[0]].many === where // the menu has the first of a family
     return a.name === where || (a.name === 'list' && kin(a.arg)) || (r && kin(r.type))
       ? 'page'
       : false
@@ -720,7 +814,7 @@ const App = (() => {
     <div class="side-mid"><div class="links">${link('home')}${link('programs', T.program.menu, tile('program'))}${link('shortlist')}${Data.can.ask ? link('ask') : ''}${link('updates', undefined, undefined, badge(decisions().length))}</div>
     ${groups().map((g) => html`<div class="links" role="group" aria-label="${g.name}"><b>${g.name}</b>${g.types.map((k) => link(T[k].many, T[k].menu, tile(k)))}</div>`)}
     <div class="links" role="group" aria-label="Tools"><b>Tools</b>${link('blanks')}${link('fields')}<button class="keys" data-do="hotkeys" ${S.fold ? html`aria-label="Shortcuts"` : ''}>${tile('keys')}<span>Shortcuts</span></button></div>
-    ${kept()}</div><div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? html`Job boards read ${K.ago(D.checkedAt)}.<br>${D.campusAt ? `School calendars read ${K.ago(D.campusAt)}.` : K.plural(D.records.length, 'record') + ' saved.'}` : D.loaded ? '' : html`${Shape.bar(104)}<br>${Shape.bar(116)}<br>${Shape.bar(40)}`}</p>`}</div>`
+    ${kept()}</div><div class="links low">${account()}${D.next && D.waiting ? html`<button class="fresh" data-do="shownew">${icon('refresh')}<span>${K.plural(D.waiting, 'new change')}. Show ${D.waiting === 1 ? 'it' : 'them'}</span></button>` : html`<p class="asof">${D.checkedAt ? html`Job boards read ${K.ago(D.checkedAt)}.<br>${D.campusAt ? `School calendars read ${K.ago(D.campusAt)}.` : D.loaded ? K.plural(D.records.length, 'record') + ' saved.' : ''}` : D.loaded ? '' : html`${Shape.bar(104)}<br>${Shape.bar(116)}<br>${Shape.bar(40)}`}</p>`}</div>`
   const bar = () =>
     html`<a href="#home" aria-current="${here('home')}">${icon('home')}Home</a><a href="#ask" aria-current="${here('ask')}">${icon('ask')}Ask</a><button class="plus" data-do="add">${icon('plus')}<span>Add</span></button><a href="#updates" aria-current="${here('updates')}">${icon('updates')}Updates${badge(decisions().length)}</a><button data-do="menu" aria-expanded="${S.menu}" aria-controls="nav">${icon('menu')}More</button>`
   /* While the records load: the page as it was last time, without its words (shape.js). The first time, what the page draws by
@@ -739,20 +833,52 @@ const App = (() => {
   }
   /* Kept when the page is left, unless something is open over it that would not be there next time. */
   const keepShape = () => {
-    if (D.loaded && !S.pop && !S.cell && !S.dialog && !S.peek && !S.chat && !document.querySelector('#main > .page > .empty')) Shape.keep(shapeName(), $('#main'))
+    if (D.loaded && complete() && !S.pop && !S.cell && !S.dialog && !S.peek && !S.chat && !document.querySelector('#main > .page > .empty')) Shape.keep(shapeName(), $('#main'))
   }
   addEventListener('pagehide', keepShape)
+  /* A screen is drawn when what it shows is here: Home and a list with their own part of the records, any other with all of them, and
+     one that says where values came from or what changed (`history`) with the history. Until then it is an outline, never half of what
+     is saved. */
+  const at = () => `${S.at.name}/${S.at.arg}`,
+    complete = () => (D.loaded ? !screens[S.at.name].soon && (!D.late || !screens[S.at.name].history) : D.early === at())
+  /* A list with only its columns can be read, narrowed and opened. Whatever else is pressed on it is done once every record is here. */
+  const LOOKS = 'open star pop shut shutall bank moreof kin view starred season split by group sort turnsort unfilter unbunch clear filterfield'.split(' ')
+  let short = '' // a list that turned out to need more than its columns
+  function wait() {
+    short = at()
+    render()
+  }
+  /* Does it now, or once every record is here, wherever it was pressed: on the list or in Search. True when it waits. */
+  function later(what, run) {
+    if (!D.early || S.at.name !== 'list' || LOOKS.includes(what)) return run()
+    App.waits('records', run)
+    wait()
+    return true
+  }
   const broken = () =>
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
   let last = ''
-  function render() {
+  function trying(draw) {
+    try {
+      draw()
+    } catch (e) {
+      if (!Data.WAIT || e !== Data.WAIT) throw e
+      wait()
+    }
+  }
+  const render = () => trying(drawAll),
+    dialog = () => trying(drawDialog)
+  function drawAll() {
+    /* Its part is taken when it is needed, and no other screen is drawn from it. */
+    if (!D.loaded && Data.early && (short === at() || !complete())) Data.early(short === at() ? null : S.at)
     /* Nothing in an outline can be pressed yet. */
-    $('#main').inert = !D.loaded && !D.trouble
+    const ready = complete()
+    $('#main').inert = !ready && !D.trouble
     if ($('#main').inert) $('#main').setAttribute('aria-busy', 'true')
     else $('#main').removeAttribute('aria-busy')
-    if (D.trouble && !D.loaded) K.draw($('#main'), broken())
-    else if (!D.loaded) K.draw($('#main'), skeleton())
+    if (D.trouble && !ready) K.draw($('#main'), broken())
+    else if (!ready) K.draw($('#main'), skeleton())
     else {
       const s = screens[S.at.name]
       if (S.peek && !rec(S.peek)) S.peek = ''
@@ -770,8 +896,11 @@ const App = (() => {
     K.draw($('#bar'), bar())
     document.body.classList.toggle('menu', S.menu)
     document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024)
-    dialog()
+    drawDialog()
     drawn.forEach((f) => f())
+    placeMenus()
+  }
+  function placeMenus() {
     // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
     for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop, .cellpop)')) {
       p.style.left = '0'
@@ -781,13 +910,55 @@ const App = (() => {
       p.style.transformOrigin = `${Math.max(0, over) + p.parentElement.offsetWidth / 2}px 0` // it grows out of its button
     }
   }
+  /* A menu that opens or closes changes nothing but itself, and so only it is drawn: the one that is open on the page and the one
+     that S.pop names. A menu that menu() did not make, and one that is not on the page, take a whole drawing. */
+  const popped = [] // what a screen forgets once another menu is open
+  function drawMenus() {
+    const l = new Set([...document.querySelectorAll('.popwrap > .pop')].map((p) => p.parentElement))
+    if (S.pop) l.add(document.getElementById(S.pop)?.parentElement)
+    const ids = [...l].map((w) => w?.dataset.key?.slice(4))
+    if (!D.loaded || document.body.classList.contains('menu') || S.dialog || S.cell || !ids.every((id) => menus.has(id))) return render()
+    popped.forEach((f) => f())
+    ;[...l].forEach((w, i) => K.draw(w, inMenu(ids[i], ...menus.get(ids[i]))))
+    drawn.forEach((f) => f())
+    placeMenus()
+  }
+  /* The menu of a phone opens and closes over a page that stays as it is. */
+  function drawMenu() {
+    if (!D.loaded || S.dialog || S.cell || S.pop || $('.popwrap > .pop')) return render()
+    drawNav()
+    K.draw($('#bar'), bar())
+    document.body.classList.toggle('menu', S.menu)
+    drawn.forEach((f) => f())
+  }
+  /* Whether a part of a list can be drawn by itself: nothing is open over the page that the same press closes. */
+  const alone = () => D.loaded && S.at.name === 'list' && !S.dialog && !document.body.classList.contains('menu') && !$('.popwrap > .pop')
+  /* The record beside a list, and the rows that are marked as open there: each says in data-of which records it stands for,
+     and `here` is the first word of its class. */
+  function drawPeek() {
+    if (!alone() || $('#main .cellpop') || (S.peek && !rec(S.peek))) return render()
+    for (const e of document.querySelectorAll('#main tr.here')) e.className = e.className.replace(/^here/, '')
+    if (S.peek) for (const e of document.querySelectorAll(`#main tr[data-of~="${CSS.escape(S.peek)}"]`)) e.className = 'here' + e.className
+    drawPanel()
+    drawn.forEach((f) => f())
+  }
+  /* The assistant beside a page while its answer comes in: the page is drawn when it is whole. */
+  function drawChat() {
+    if (!D.loaded || S.dialog || S.at.name === 'ask') return render()
+    if (!S.chat) return
+    drawPanel()
+    drawn.forEach((f) => f())
+    placeMenus()
+  }
   /* The panel keeps what it holds while it slides away, inert, and is emptied once it is gone. On the way to another screen and
      in a narrow window, where it has moved into the page, it goes at once. */
+  const soon = (r) =>
+    html`<header class="head">${tile(r.type)}<span class="here">${T[r.type].one[0].toUpperCase() + T[r.type].one.slice(1)}</span><div class="acts"><button class="iconbtn" data-do="unpeek" aria-label="Close">${icon('close')}</button></div></header><div class="panel" aria-busy="true"><div class="top">${mark(r)}<div class="grow"><h2 tabindex="-1">${titled(r)}</h2></div></div>${D.trouble ? empty('The rest did not load', D.trouble, html`<button class="btn" data-do="reload">Try again</button>`) : bones(7)}</div>`
   let shown = '',
     shownAt = ''
   function drawPanel() {
     const p = $('#peek'),
-      body = S.chat ? App.chat() : S.peek ? App.peek(rec(S.peek)) : null,
+      body = S.chat ? App.chat() : S.peek ? (D.late ? soon(rec(S.peek)) : App.peek(rec(S.peek))) : null,
       id = S.chat ? '' : S.peek,
       next = shown && id && id !== shown,
       moved = shownAt !== S.at.name + S.at.arg
@@ -816,7 +987,17 @@ const App = (() => {
     if (from) Motion.glideMark(here(), from)
   }
   const dialogs = {}
-  function dialog() {
+  /* What is typed or pressed in a window, or in the box of a table's cell, shows nowhere else, so only that is drawn. `e` is where it was. */
+  function redraw(e) {
+    const cell = S.edit && S.cell && S.cell.in !== 'record' && e?.closest('.cellpop'),
+      r = cell && rec(S.cell.id)
+    if (r) K.draw(cell, App.editor(r, R.fieldOf(r.type, S.cell.f)))
+    else if (S.dialog && !S.pop && !S.menu && e?.closest('#dialog')) dialog()
+    else if (S.edit && S.cell?.in === 'record' && e?.closest('#peek')) return drawPeek()
+    else return render()
+    drawn.forEach((f) => f())
+  }
+  function drawDialog() {
     const e = $('#dialog'),
       d = dialogs[S.dialog]
     if (!d) {
@@ -840,15 +1021,28 @@ const App = (() => {
     }
   }
   function show(name) {
+    const over = $('.popwrap > .pop') || document.body.classList.contains('menu') // it closes them, and the press that opens it may have let go of them already (see the clicks)
     S.dialog = name
     S.pop = ''
     S.menu = false
-    render()
+    over ? render() : dialog()
   }
   const hide = () => {
     dialogs[S.dialog]?.close?.()
     S.dialog = ''
-    render()
+    S.pop || S.menu ? render() : dialog()
+  }
+  /* A star changes nothing on a list or a record but its own buttons and the number on the tab Starred, so only those are drawn
+     again. Not where more depends on it: among the starred, on any other screen, beside the assistant, whose first questions
+     name what is starred, and where the same press closes a menu. A place that shows what is starred on a list has to be added. */
+  function drawStar(id) {
+    const { name, arg } = S.at,
+      list = name === 'list' && S.lists[arg],
+      n = $('#main [data-do=starred] .count')
+    if (!D.loaded || !(name === 'record' || (list && !list.stars && n)) || S.chat || S.dialog || $('.pop') || document.body.classList.contains('menu')) return render()
+    for (const b of document.querySelectorAll(`[data-do=star][data-id="${CSS.escape(id)}"]`)) b.setAttribute('aria-pressed', S.stars.includes(id))
+    if (list) n.textContent = App.starred(arg).toLocaleString('en-US')
+    drawn.forEach((f) => f())
   }
 
   /* ---- Clicks, typing and keys, in one place ---- */
@@ -866,15 +1060,15 @@ const App = (() => {
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return true
       if (S.dialog) {
         S.dialog = ''
-        render()
+        dialog()
       }
-      openRecord(e.dataset.id)
+      openRecord(e.dataset.id, false, 'details', true)
     },
     page: (e) => openRecord(e.dataset.id, true),
     unpeek: () => {
       if (S.chat) {
         S.chat = null
-        render()
+        drawPeek()
         return document.querySelector('[data-do=chat],[data-do=askabout]')?.focus()
       }
       if (history.state?.peek) history.back()
@@ -884,11 +1078,11 @@ const App = (() => {
       const id = e.dataset.id
       S.stars = S.stars.includes(id) ? S.stars.filter((x) => x !== id) : [...S.stars, id]
       keepMine()
-      render()
+      drawStar(id)
     },
     pop: (e) => {
       S.pop = S.pop === e.id ? '' : e.id
-      render()
+      drawMenus()
       const p = $(`#${e.id}-pop`)
       if (p) {
         p.scrollIntoView({ block: 'nearest' })
@@ -899,7 +1093,7 @@ const App = (() => {
       const id = e.dataset.id
       S.shut = isShut(id) ? S.shut.filter((x) => x !== id) : [...S.shut, id]
       store.set('shut', S.shut)
-      render()
+      screens[S.at.name].fold?.(id) || render()
     },
     shutall: (e) => {
       const l = JSON.parse(e.dataset.ids),
@@ -919,7 +1113,7 @@ const App = (() => {
     },
     menu: () => {
       S.menu = !S.menu
-      render()
+      drawMenu()
       if (S.menu) $('#nav a')?.focus()
     },
     close: hide,
@@ -955,21 +1149,26 @@ const App = (() => {
     const e = ev.target.closest('[data-do]')
     if (S.pop && !ev.target.closest(`[data-key="pop-${S.pop}"]`)) {
       S.pop = ''
-      if (!e) return render()
+      if (!e) return drawMenus()
     }
     if (S.menu && !ev.target.closest('#nav,#bar')) {
       S.menu = false
-      if (!e) return render()
+      if (!e) return drawMenu()
     }
     if (ev.target.id === 'dialog') return hide()
     if (!e || e.getAttribute('aria-disabled') === 'true') return
     const inner = ev.target.closest('a,button,input,select,label,textarea')
     if (inner && inner !== e && e.contains(inner)) return
-    if (acts[e.dataset.do]?.(e, ev) !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
+    const act = () => acts[e.dataset.do]?.(e, ev)
+    if (D.early && S.at.name === 'list' && e.closest('#main') && !LOOKS.includes(e.dataset.do)) {
+      ev.preventDefault()
+      return later(e.dataset.do, act)
+    }
+    if (act() !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
   })
   document.addEventListener('input', (ev) => {
     const f = inputs[ev.target.dataset?.in]
-    if (f && f(ev.target, ev) !== false) render()
+    if (f && f(ev.target, ev) !== false) redraw(ev.target)
   })
   document.addEventListener('submit', (ev) => {
     ev.preventDefault()
@@ -988,7 +1187,7 @@ const App = (() => {
         const id = S.pop
         ev.preventDefault()
         S.pop = ''
-        render()
+        drawMenus()
         return $('#' + id)?.focus()
       }
       if (S.edit) {
@@ -1001,7 +1200,7 @@ const App = (() => {
       }
       if (S.menu) {
         S.menu = false
-        return render()
+        return drawMenu()
       }
       if (S.peek || S.chat) return acts.unpeek()
     }
@@ -1026,14 +1225,20 @@ const App = (() => {
     }
   })
   addEventListener('hashchange', arrive)
-  let sized
+  /* What is drawn depends on how wide the window is, never on how high: a phone's browser hides and shows its bars while a list
+     is scrolled, and each time only what stands over the page finds its place again. */
+  let sized,
+    width = innerWidth
   addEventListener('resize', () => {
     cancelAnimationFrame(sized)
     sized = requestAnimationFrame(() => {
+      if (width === innerWidth && D.loaded) return drawn.forEach((f) => f())
+      width = innerWidth
       if (S.chat && !wide()) S.chat = null
       if (S.peek && !wide()) {
         const id = S.peek
         S.peek = ''
+        if (S.edit?.record === id && S.cell?.in === 'record') S.nextEdit = S.edit // what is typed there goes along
         go(id)
       } else render()
     })
@@ -1078,8 +1283,12 @@ const App = (() => {
     try {
       const c = await Data.changed()
       newer = !!(c.page && D.page && c.page !== D.page)
-      if (c.version !== (D.next || D).version) hold(await Data.load())
-      else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
+      if (c.version !== (D.next || D).version) {
+        const had = D.version,
+          data = await Data.load()
+        // Something may have been saved here while that was on its way, and it can be from before it. The next look brings the rest.
+        if (!S.busy && D.version === had) hold(data)
+      } else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
         D.checkedAt = c.checkedAt
         D.campusAt = c.campusAt ?? D.campusAt
         render()
@@ -1117,7 +1326,10 @@ const App = (() => {
     acts,
     offers,
     after: (f) => drawn.push(f),
+    settle: () => drawn.forEach((f) => f()), // once a part of a page was drawn by itself
+    alone,
     typeOf,
+    kinOf,
     rec,
     iconOf,
     unread,
@@ -1156,11 +1368,18 @@ const App = (() => {
     place,
     count,
     bones,
+    broken,
+    drawMenus,
+    drawPeek,
+    drawChat,
+    popped,
+    later,
     tabs,
     star,
     limit,
     lock,
     keepMine,
+    renamed,
     under,
     row,
     menu,
@@ -1170,6 +1389,7 @@ const App = (() => {
     may,
     toast,
     render,
+    redraw,
     dialog,
     show,
     hide,

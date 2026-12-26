@@ -69,19 +69,20 @@
     if (!J.changes.length && !Object.keys(J.problems).length) {
       S.edit = null
       S.cell = null
-      return render()
+      return App.drawCell()
     }
     if (Object.keys(J.problems).length) {
       render()
       return Form.focusProblem('edit', J)
     }
     const r = App.rec(d.record),
-      name = J.changes[0]
+      name = J.changes[0],
+      cell = S.cell
     App.save(
       async () => Data.add(await Form.upload(Form.toItems(d, J)), { approve: !J.waits }),
       (results) => {
-        const cell = S.cell
-        S.edit = S.cell = null
+        const still = S.edit === d // or another value was opened while this one was being saved: that one stays, with its text
+        if (still) S.edit = S.cell = null
         const x = results[0],
           ids = results.flatMap((y) => y.changes || [])
         App.toast(
@@ -96,7 +97,7 @@
             answered(r.id, name, cell)
           },
         )
-        back(name, cell)
+        if (still) back(name, cell)
         if (x?.result === 'saved') queueMicrotask(() => answered(r.id, name, cell)) // after the drawing that follows
       },
     )
@@ -106,7 +107,7 @@
       edit(App.rec(e.dataset.id), e.dataset.f)
       S.pop = ''
       S.cell = under(e.dataset.id, e.dataset.f)
-      render()
+      S.peek && S.cell?.in === 'record' ? App.drawPeek() : render()
       const i = document.getElementById(Form.idOf('edit', e.dataset.f))
       ;(i?.matches('.pick') ? i.querySelector('input:checked') || i.querySelector('input') : i)?.focus({
         preventScroll: true,
@@ -117,7 +118,7 @@
       const n = S.edit?.open[0],
         cell = S.cell
       S.edit = S.cell = null
-      render()
+      S.peek && cell?.in === 'record' ? App.drawPeek() : App.drawCell()
       back(n || '', cell)
     },
     /* The same editor, opened under a cell of a list. */
@@ -125,7 +126,7 @@
       edit(App.rec(e.dataset.id), e.dataset.f)
       S.pop = ''
       S.cell = { id: e.dataset.id, f: e.dataset.f, at: e.dataset.at } // `at`: the group, for a row that stands in two
-      render()
+      App.drawCell()
       toField(e.dataset.f)
     },
     rtab: (e) => {
@@ -133,7 +134,7 @@
         box = e.closest?.('.panel, .belongs')
       S.tab = e.dataset.name
       S.source = ''
-      render()
+      App.drawPeek()
       /* What the tab holds comes in; the tabs and what is above them stay. */
       if (!same)
         for (const part of box?.querySelectorAll(':scope > .tabs ~ *') || [])
@@ -151,12 +152,12 @@
     },
     restof: (e) => {
       S.blanks = S.blanks === e.dataset.id ? '' : e.dataset.id
-      render()
+      App.drawPeek()
     },
     sourceof: (e) => {
       S.tab = 'sources'
       S.source = e.dataset.f
-      render()
+      App.drawPeek()
       document.querySelector(`[data-source="${CSS.escape(e.dataset.f)}"]`)?.scrollIntoView({ block: 'center' })
     },
     askabout: (e) => App.askAbout(App.rec(e.dataset.id)),
@@ -164,7 +165,7 @@
   on({
     walk: (e) => {
       const { id, page } = e.dataset
-      App.openRecord(id, !!page, S.tab) // the next one opens at the same tab
+      App.openRecord(id, !!page, S.tab, true) // the next one opens at the same tab
       document
         .querySelector(`#${page ? 'main' : 'peek'} [data-do=walk][aria-label="${e.getAttribute('aria-label')}"]`)
         ?.focus()
@@ -407,14 +408,14 @@
   App.moved = moved
   function timing(r) {
     const firm = ['firm', 'program'].includes(r.type) && firmOf(r),
-      l = firm ? R.seasons(firm, D.records, CYCLES).filter((x) => x.opened || x.due) : []
+      l = firm ? R.seasons(firm, D.records, CYCLES, r.type === 'program' ? R.sideOf(r.values) : undefined).filter((x) => x.opened || x.due) : []
     if (l.length < 2) return ''
     return html`<section class="block timing"><header><h3>Season by season</h3></header><ul class="rows">${l.map((x) => html`<li data-key="tm-${x.cycle}"><a class="row" href="#${(x.from || x.dueFrom).id}" data-do="open" data-id="${(x.from || x.dueFrom).id}"><span class="grow"><b>${x.cycle}</b><small>${[x.opened ? `Opened ${Kit.written(x.opened)}` : 'Opening day not known', x.due && `closed ${Kit.written(x.due)}`.replace('closed', x.due >= Kit.today() ? 'closes' : 'closed')].filter(Boolean).join(', ')}</small></span>${x.moved === null ? '' : html`<span class="end ${x.moved > 0 ? 'sooner' : ''}">${x.moved ? `${Math.abs(x.moved)} days ${x.moved > 0 ? 'earlier' : 'later'}` : 'Same day'}</span>`}</a></li>`)}</ul></section>`
   }
   on({
     moreroles: (e) => {
       S.roles = S.roles === e.dataset.id ? '' : e.dataset.id
-      render()
+      App.drawPeek()
     },
   })
   const NAMES = { program: 'Programs', question: 'Interview questions', material: 'Prep material', club: 'Clubs' },
@@ -585,6 +586,7 @@
         ? whole(App.rec(id))
         : html`<div class="page"><h1 tabindex="-1">Not saved any more</h1>${App.empty('That record is gone', 'It was taken out, or the link is wrong.', html`<a class="btn" href="#home">Go to Home</a>`)}</div>`,
     {
+      history: true,
       enter: () => {
         S.tab = ''
       },

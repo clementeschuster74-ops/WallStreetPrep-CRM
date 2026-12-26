@@ -1,7 +1,7 @@
 /* The season as bars: a row for each firm and closing day, from the day it opened to the day it closes. A firm that never
    says when it closes gets one row, with a bar that runs on without an end. Drawn as one of the ways to see a list. */
 {
-  const { D, S, R, on } = App,
+  const { D, S, R } = App,
     { html, plural } = Kit,
     WEEKS = 11
   const isOpen = (r) => r.values.Status === 'Opened' && !R.over(r, Kit.today()),
@@ -57,7 +57,8 @@
     const start = Kit.plus(Kit.today(), -14),
       end = Kit.plus(start, WEEKS * 7),
       at = (d) => Math.max(0, Math.min(100, (Kit.between(start, d) / (WEEKS * 7)) * 100))
-    const rows = lanes(list, end),
+    const L = S.lists.program,
+      rows = lanes(list, end),
       weeks = Array.from({ length: WEEKS }, (_, i) => Kit.plus(start, i * 7)),
       name = (r) => R.titleOf(r).replace(/^\d{4} /, '')
     if (!rows.length)
@@ -85,14 +86,8 @@
                 : none(l),
           small = will ? '' : off ? (n <= 21 ? Kit.away(off) : '') : on ? `opened ${Kit.day(on)}` : '',
           to = one && (r || D.records.find((x) => x.type === 'firm' && R.titleOf(x) === firm))
-        return html`<li data-key="s-${key}"><a href="#${to ? to.id : 'programs'}" ${to ? html`data-do="open" data-id="${to.id}"` : html`data-do="firmopen" data-firm="${firm}" data-due="${off}"`}>${App.markOf('firm', firm)}<span class="lane-name"><b>${firm}</b><small>${one ? (r ? name(r) : '') : R.kindsOf(l)}</small></span>
+        return html`<li data-key="s-${key}"><a href="#${to ? to.id : 'programs'}" ${to ? html`data-do="open" data-id="${to.id}"` : html`data-do="sameday" data-firm="${firm}" data-f="Deadline" data-day="${off}" data-status="Opened"`}>${App.markOf('firm', firm)}<span class="lane-name"><b>${firm}</b><small>${one ? (r ? name(r) : '') : R.kindsOf(l)} ${r ? App.tags(L, l.length ? l : [r], !one) : ''}</small></span>
           <span class="track"><i class="bar ${hot ? 'hot' : ''} ${will ? 'will' : ''} ${never ? 'never' : ''} ${!on || on < start ? 'before' : ''}" style="left:${a}%;width:${will ? 0 : Math.max(1.2, b - a)}%"></i><em class="${inside ? 'inside' : ''}" style="${inside ? `right:${100 - b + (will ? 2 : 0)}%` : `left:${never ? Math.max(a, at(Kit.today())) + 2 : b}%`}">${words}${never && small ? ',' : ''}${small ? html` <small>${maybe ? 'needs your yes' : small}</small>` : ''}</em></span></a></li>`
       })}</ul></div></section>`
   }
-  on({
-    firmopen: (e) =>
-      App.openList('program', {
-        where: { Firm: [e.dataset.firm], Status: ['Opened'], ...(e.dataset.due && { Deadline: [e.dataset.due] }) },
-      }),
-  })
 }
