@@ -19,12 +19,14 @@ const Data = (() => {
     can = { read: false, file: false, schema: false, ask: true, check: false },
     WAIT = new Error('Still on its way'),
     { files, sent } = Copy,
-    later = (ms) => new Promise((r) => setTimeout(r, ms))
+    later = (ms) => new Promise((r) => setTimeout(r, ms)),
+    /* A second without an answer. The second half begins when the page has a moment, so an answer that only waited for a long drawing counts. */
+    never = (done) => setTimeout(() => setTimeout(done, 500), 500)
   let whole = Copy.kept // every record is here, or in this browser: no list needs a part of its own, and logos take nobody's place
   /* This browser keeps the files for the next time. A name goes with its content, so what is kept is never old, and what the page no
      longer names is taken out. Without room for it, or where it is not allowed, the files are fetched again. */
   const store = new Promise((done) => {
-    setTimeout(done, 1000)
+    never(done)
     try {
       const r = indexedDB.open('crm-copy', 1)
       r.onupgradeneeded = () => r.result.createObjectStore('files')
@@ -41,7 +43,7 @@ const Data = (() => {
         const r = run(files)
         r.onsuccess = () => done(r.result)
         r.onerror = failed
-        if (mode === 'readonly') setTimeout(done, 1000) // one that never answers is as good as none
+        if (mode === 'readonly') never(done) // one that never answers is as good as none
       })
     } catch {}
   }
@@ -189,14 +191,19 @@ const Data = (() => {
   }
 
   /* ---- The logos. A screen that draws a record asks `logos` for its picture. One that is not here yet is asked for by that, and
-     the record has its first letters until it is. ---- */
+     the record has its first letters until it is. Those of the screen come first, together, and each takes the place of its letters
+     without a drawing of the page. ---- */
   const packs = [],
     packOf = new Map(),
-    held = [] // the pictures, so that each stays ready to be drawn
+    held = [], // the pictures, so that each stays ready to be drawn
+    SCREEN = 40 // asked for by about as many rows as a screen shows
   let asked = new Set(),
-    line = [],
+    n = 0,
+    near = new Set(),
+    line = [], // what the screen asked for, the newest first and each drawing from its top down
+    first = near, // those of the rows on the screen
+    at = null,
     busy = 0,
-    fresh = false,
     idle = false // nothing on the screen waits for the network, so what is not on it may come
   const know = ([path, ids]) => {
     const p = { path, ids, state: '', tries: 0 }
@@ -207,28 +214,36 @@ const Data = (() => {
     new Proxy(Object.create(null), {
       get(_, id) {
         const p = packOf.get(id)
-        if (p?.state === 'coming') p.shown = true
-        if (!p || p.state) return
-        if (!asked.size) queueMicrotask(more)
+        if (!n++) queueMicrotask(drawn)
+        if (!p || p.state === 'gone') return
         asked.add(p)
+        if (n <= SCREEN) near.add(p)
       },
     }),
   )
-  /* What the newest drawing asked for goes first, from its top down. */
-  function more() {
-    line = [...new Set([...asked, ...line])].filter((p) => !p.state)
+  function drawn() {
+    const now = App.S.at
+    line = [...new Set([...asked, ...(at === now ? line : [])])]
+    first = new Set([...near].slice(0, whole ? SCREEN : now.name === 'home' ? 1 : 2)) // the records are on their way too
+    at = now
     asked = new Set()
-    if (!busy && whole) for (const p of line.splice(0, 4)) bring(p, true)
+    near = new Set()
+    n = 0
+    more()
+  }
+  function more() {
+    line = line.filter((p) => !p.state)
+    const waits = [...first].some((p) => p.state === 'coming')
+    while (busy < 4 && line.length && (first.has(line[0]) || (whole && !waits))) bring(line.shift())
     if (!busy && idle && !navigator.connection?.saveData) {
       const p = packs.find((p) => !p.state && !p.tries)
-      if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p, false)))
+      if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p)))
     }
   }
   const bytes = (b64) => (Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
-  async function bring(p, shown) {
+  async function bring(p) {
     if (p.state) return
     p.state = 'coming'
-    p.shown = shown // or as soon as a drawing asks for it on its way
     busy++
     try {
       const l = []
@@ -243,28 +258,22 @@ const Data = (() => {
       held.push(...l)
       l.forEach((i, n) => p.ids[n].forEach((id) => (logos[id] = i.src)))
       p.state = 'here'
-      fresh ||= p.shown
+      place()
     } catch {
       p.file = null
       p.state = ++p.tries < 3 ? '' : 'gone' // its records keep their first letters
     }
-    if (--busy) return
-    if (fresh) draw()
-    fresh = false
+    busy--
     more()
   }
-  /* The packs that are asked for together are one drawing. */
-  let drawing = 0,
-    drawnAt = -1e4
-  function draw() {
-    drawing ||= setTimeout(
-      () => {
-        drawing = 0
-        drawnAt = performance.now()
-        App.render()
-      },
-      Math.max(0, drawnAt + 400 - performance.now()),
-    )
+  /* The same picture as a drawing makes (`logoOf` in js/app.js). */
+  function place() {
+    for (const e of document.querySelectorAll('[data-logo]')) {
+      if (!Object.hasOwn(logos, e.dataset.logo)) continue
+      const i = document.createElement('img')
+      for (const [k, v] of Object.entries({ class: 'mono', src: logos[e.dataset.logo], alt: '', decoding: 'sync' })) i.setAttribute(k, v)
+      e.replaceWith(i)
+    }
   }
 
   /* ---- The steps ---- */
@@ -374,6 +383,8 @@ const Data = (() => {
     can,
     files,
     WAIT,
+    /* Whether the logo of a record can still come. */
+    coming: (id) => /^(coming)?$/.test(packOf.get(id)?.state ?? 'none'),
     gone,
     renewed,
     /* For Ask, whose file is loaded by its own script (pack.py puts this around it). */
@@ -403,13 +414,12 @@ const Data = (() => {
       /* What the opened screen shows comes before everything else, and Home's logos with it, unless this browser has it all. */
       if (!Copy.kept) {
         await part(App.S.at)?.files?.catch(() => {})
-        if (name === 'home') bring(packs[0], true)
+        if (name === 'home') bring(packs[0])
         if (!quick()) await packs[0].file?.catch(() => {})
       }
       if (files.told.includes(name)) getHistory()
       const [all] = await Promise.all([getRecords(), scripts('list')])
       whole = true
-      more() // the logos that were asked for meanwhile
       getHistory()
       setTimeout(settle) // when it was here before the records were taken
       return { ...all, logos, activity: all.latest, queue: [], readOnly: true, late: true }

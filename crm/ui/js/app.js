@@ -468,15 +468,17 @@ const App = (() => {
   /* A record's own picture when the server has one, its first letters when not. */
   const logoOf = (r) =>
     r && D.logos?.[r.id] ? html`<img class="mono" src="${D.logos[r.id]}" alt="" decoding="sync">` : ''
-  const mono = (name) => {
+  /* What stands there meanwhile says whose logo it waits for, so that team/data.js puts it in its place without a drawing. */
+  const till = (r) => (r && Data.coming?.(r.id) ? html` data-logo="${r.id}"` : '')
+  const mono = (name, waits) => {
     const w = String(name || '')
       .replace(/[^\p{L}\p{N} ]/gu, '')
       .split(' ')
       .filter((x) => x && !/^(and|of|the|co|university)$/i.test(x))
-    return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true">${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>`
+    return html`<i class="mono h${hue(String(name || ''))}" aria-hidden="true"${waits}>${(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase()}</i>`
   }
-  const tile = (type) =>
-    html`<i class="tile-icon t-${type}" aria-hidden="true">${icon(T[type] ? iconOf(type) : type)}</i>`
+  const tile = (type, waits) =>
+    html`<i class="tile-icon t-${type}" aria-hidden="true"${waits}>${icon(T[type] ? iconOf(type) : type)}</i>`
   /* The record a name stands for. Rows ask for the same few again and again, so each answer is kept until the records change. */
   let known = { of: null, by: new Map() }
   const named = (type, name) => {
@@ -485,21 +487,27 @@ const App = (() => {
     if (!known.by.has(key)) known.by.set(key, R.refRecord({ to: type }, name, D.records))
     return known.by.get(key)
   }
-  const markOf = (type, name) => logoOf(D.logos && named(type, name)) || mono(name)
+  const markOf = (type, name) => {
+    const r = D.logos && named(type, name)
+    return logoOf(r) || mono(name, till(r))
+  }
   /* The mark in front of a record: its own picture, else that of the firm or university it belongs to, else first letters for
      an organization and the icon of its kind for the rest. */
   const mark = (r) => {
+    const logo = logoOf(r)
+    if (logo) return logo
     const own = T[r.type].mark || (r.type === 'event' && r.values.Firm && Query.reach(r, D.records) ? 'Firm' : T[r.type].parent), // of no one school
       up = R.fieldOf(r.type, own || ''),
-      name = up && r.values[up.name]
+      name = up && r.values[up.name],
+      of = D.logos && name && named(up.to, name),
+      waits = till(r) || till(of)
     return (
-      logoOf(r) ||
-      (D.logos && name && logoOf(named(up.to, name))) ||
+      logoOf(of) ||
       (r.type === 'program' || (T[r.type].mark && name)
-        ? mono(name)
+        ? mono(name, waits)
         : ['firm', 'school', 'club', 'search'].includes(r.type)
-          ? mono(R.titleOf(r))
-          : tile(r.type))
+          ? mono(R.titleOf(r), waits)
+          : tile(r.type, waits))
     )
   }
   /* A picture that does not load is asked for once more, and then gives way to the first letters. */

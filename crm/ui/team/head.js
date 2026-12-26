@@ -13,7 +13,9 @@ const Copy = ((files) => {
   if (!kept && at !== 'home') {
     sent[path] = { stop, answer: fetch(path, { signal: stop.signal }) }
     sent[path].answer.catch(() => {})
-    document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: files.scripts.list }))
   }
+  if (kept || at !== 'home')
+    for (const k of kept ? ['list', 'more'] : ['list'])
+      document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: files.scripts[k] }))
   return { files, at, sent, before, kept }
 })(/* files */)

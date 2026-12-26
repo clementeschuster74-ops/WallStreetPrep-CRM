@@ -637,6 +637,26 @@ test('a browser that keeps files badly is no hindrance', async () => {
   })
   await whole(slow.p)
   await slow.c.close()
+  /* One that answers while the page is busy with something long is not taken for one that never does. */
+  const busy = await open({
+    init: () => {
+      const { get } = IDBObjectStore.prototype
+      IDBObjectStore.prototype.get = function (k) {
+        queueMicrotask(() => {
+          const t = performance.now()
+          while (performance.now() - t < 1100);
+        })
+        return get.call(this, k)
+      }
+    },
+  })
+  await whole(busy.p)
+  await until(busy.p, () => localStorage.getItem('crm-copy'))
+  await busy.p.waitForTimeout(300)
+  const kept = await open({ context: busy.c })
+  await whole(kept.p)
+  A.deepEqual(Object.keys(kept.asked).filter((at) => /records-/.test(at)), [])
+  await busy.c.close()
   const { p, c } = await open(),
     all = (mode, run) =>
       p.evaluate(
