@@ -59,7 +59,7 @@
   const beside = () => {
     const C = S.chat
     if (!C || C.fresh) return null
-    if (A.now?.panel) return A.now.thread
+    if (A.now?.panel && (C.thread || '') === A.now.thread.id) return A.now.thread // or an earlier one was opened meanwhile
     return (C.thread && A.threads.find((t) => t.id === C.thread)) || null
   }
   /* One question at a time: another one waits in the box, under what is typed there already. */
@@ -278,7 +278,7 @@
     if (!A.threads.includes(t)) A.threads.unshift(t)
     hold(t.id)
     if (panel) {
-      if (S.chat) S.chat.thread = t.id
+      if (S.chat && !S.chat.thread && !S.chat.fresh) S.chat.thread = t.id
     } else if (S.at.name === 'ask' && S.at.arg !== t.id && A.now.fresh) {
       history.replaceState(history.state, '', '#ask-' + t.id)
       S.at = { name: 'ask', arg: t.id }
