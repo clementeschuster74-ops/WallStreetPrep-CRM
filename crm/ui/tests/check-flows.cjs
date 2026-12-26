@@ -1578,6 +1578,15 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await state(), was)
     await p.click('#toastDo')
     await p.waitForFunction(() => App.S.at.arg === 'program' && App.S.lists.program.where.Region?.[0] === 'UK')
+    /* Home is no list. */
+    await p.evaluate(() => delete window.answer)
+    await asked()
+    await p.evaluate(() => App.go('home'))
+    await p.waitForSelector('#main .hcard, #main [data-key^=hc-]')
+    await p.evaluate(() => window.answer())
+    await toast('Your list of programs is ready')
+    await p.click('#toastDo')
+    await p.waitForSelector('#f-more')
     /* Undone from another list. */
     const before = await state()
     await p.evaluate(() => delete window.answer)

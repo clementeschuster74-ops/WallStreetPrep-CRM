@@ -1221,7 +1221,7 @@
     }
     if (id) Data.ask.drop(id).catch(() => {})
     /* It took seconds, and they went on to another page: what is open there is not touched. */
-    if (S.words !== mine) {
+    if (S.words !== mine || S.at.name !== 'list' || S.at.arg !== type) {
       if (view?.type === type) App.toast(`Your list of ${R.many(T[type])} is ready`, 'See it', () => App.openList(type, { where: view.where, sort: view.sort }))
       return
     }
