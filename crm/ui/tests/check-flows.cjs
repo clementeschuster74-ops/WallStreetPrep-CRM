@@ -58,6 +58,41 @@ const flow = (name, hash, run, o = {}) =>
     await p.fill('#addbox', text)
   }
 
+  flow('what is drawn again as it was takes back what was done to it by hand, and equal neighbours both stay', 'home', async (p) => {
+    const got = await p.evaluate(() => {
+      const at = document.body.appendChild(document.createElement('div')),
+        $ = (q) => at.querySelector(q),
+        markup = new Kit.Safe(
+          '<div><p><input id="tick" type="checkbox"><input id="ticked" type="checkbox" checked><input id="word" value="Alder"></p>' +
+            '<p><textarea id="note">Alder</textarea><select id="pick"><option>One</option><option selected>Two</option></select></p>' +
+            '<details id="more"><summary>More</summary>Rest</details><p><b id="mark" class="a">Alder</b></p>' +
+            '<ul><li data-key="k">1</li><li data-key="k">2</li></ul></div>',
+        ),
+        now = () => [$('#tick').checked, $('#ticked').checked, $('#word').value, $('#note').value, $('#pick').value, $('#more').open, $('#mark').outerHTML, $('ul').textContent]
+      Kit.draw(at, markup)
+      const was = now(),
+        parts = ['#tick', '#word', '#more', '#mark', 'ul'].map($)
+      $('#tick').checked = true
+      $('#ticked').checked = false
+      $('#word').value = $('#note').value = 'Birch'
+      $('#pick').value = 'One'
+      $('#more').open = true
+      $('#mark').style.left = '5px'
+      $('#mark').classList.add('b')
+      $('#mark').firstChild.splitText(2)
+      const hand = now()
+      Kit.draw(at, markup)
+      const again = now(),
+        same = ['#tick', '#word', '#more', '#mark', 'ul'].every((q, i) => $(q) === parts[i])
+      at.remove()
+      return { was, hand, again, same }
+    })
+    A.deepEqual(got.was, [false, true, 'Alder', 'Alder', 'Two', false, '<b id="mark" class="a">Alder</b>', '12'])
+    got.was.slice(0, 7).forEach((x, i) => A.notEqual(got.hand[i], x))
+    A.deepEqual(got.again.map((x) => (typeof x === 'string' ? x.replace(' style=""', '') : x)), got.was)
+    A.ok(got.same, 'the same parts, not new ones')
+  })
+
   /* Programs stand in one row for each firm. Under each firm's own heading every program has a row of its own. */
   const apart = (p) => p.evaluate(() => App.acts.by({ dataset: { f: 'Firm' } }))
   flow(
@@ -197,6 +232,66 @@ const flow = (name, hash, run, o = {}) =>
     },
     { w: 320, h: 700 },
   )
+
+  flow('evidence: the search is right whatever was typed before, and after a change', 'home', async (p) => {
+    await p.evaluate(() => {
+      const [a, b] = App.D.records.filter((r) => r.type === 'firm'),
+        both = { url: 'https://pages.example/one', at: '2020-01-01T10:00:00Z', by: 'you', quote: '' } // one source, two records
+      a.from = { Firm: both }
+      b.from = { Firm: both, HQ: both }
+      Object.assign(a.values, { Firm: 'Alder Test Bank' })
+      Object.assign(b.values, { Firm: 'Birch Test Bank', HQ: 'Old Town' })
+      App.take({ ...App.D })
+      App.go('evidence')
+    })
+    await p.waitForSelector('.grid')
+    const find = async (q) => {
+      await p.fill('#q', q)
+      return p.locator('.grid tbody tr').evaluateAll((l) => l.map((r) => ['title', 'Field', 'Value'].map((n) => r.querySelector(n === 'title' ? 'td.title' : `[data-l=${n}]`).textContent.trim()).join(': ')))
+    }
+    A.equal((await find('alder test')).length, 1)
+    A.equal((await find('birch test')).length, 2)
+    A.match((await find('birch test old')).join(), /Birch Test Bank.*: HQ: Old Town$/)
+    /* Folded once: the next letters read what is there. */
+    const again = await p.evaluate(() => {
+      const q = document.querySelector('#q'),
+        fold = Rules.fold
+      let n = 0
+      Rules.fold = (x) => (n++, fold(x))
+      q.value = 'birch'
+      q.dispatchEvent(new Event('input', { bubbles: true }))
+      Rules.fold = fold
+      return n
+    })
+    A.ok(again < 5, again)
+    /* A record that changed, while the search stands. */
+    await p.fill('#q', 'test')
+    await p.evaluate(() => {
+      const b = App.D.records.find((r) => r.values.HQ === 'Old Town')
+      App.take({ ...App.D, records: App.D.records.map((r) => (r === b ? { ...b, values: { ...b.values, HQ: 'New Town' } } : r)) })
+      App.render()
+    })
+    A.equal((await find('old town')).length, 0)
+    A.equal((await find('birch new town')).length, 1)
+    /* The same records with their history, which can come after them. */
+    await p.evaluate(() => {
+      const b = App.D.records.find((r) => r.values.HQ === 'New Town')
+      b.from = { HQ: { ...b.from.HQ, quote: 'Head office moved' } }
+      App.D.activity = [...App.D.activity]
+      App.render()
+    })
+    A.equal((await find('head office moved')).length, 1)
+    A.equal((await find('birch')).length, 1)
+    /* A field that got another name on the Fields page. */
+    await p.evaluate(() => {
+      Rules.fieldOf('firm', 'HQ').label = 'Main office'
+      App.go('fields')
+    })
+    await p.waitForSelector('.fieldlist')
+    await p.evaluate(() => App.go('evidence'))
+    await p.waitForSelector('.grid')
+    A.match((await find('birch main office')).join(), /: Main office: New Town$/)
+  })
 
   flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
     await p.evaluate(() => App.openList('program', { look: 'tracker' }))
@@ -507,6 +602,37 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForFunction((one) => ![one, undefined].includes(document.querySelector('#peek h2')?.textContent), one)
     await p.keyboard.press('Escape')
     await p.waitForSelector('#peek', { state: 'hidden', timeout: 2000 }) // it closes by going back, which takes a moment
+  })
+  flow('next and previous beside the list: the same tab, drawn once', 'programs', async (p) => {
+    await p.click('td.title a >> nth=1')
+    const state = () =>
+      p.evaluate(() => {
+        const on = document.activeElement.getAttribute('aria-label'),
+          was = document.querySelector('#peek').innerHTML,
+          n = window.drawn
+        App.render()
+        window.drawn = 0
+        return { on, n, tab: document.querySelector('#peek [data-do=rtab][aria-pressed=true]').dataset.name, same: was === document.querySelector('#peek').innerHTML, id: App.S.peek }
+      })
+    await p.evaluate(() => {
+      const list = App.screens.list,
+        { draw } = list
+      list.draw = (...x) => (window.drawn++, draw(...x))
+      window.drawn = 0
+    })
+    for (const tab of ['related', 'sources', 'activity', 'details']) {
+      await p.click(`#peek [data-do=rtab][data-name=${tab}]`)
+      for (const [to, step] of [['Next', 1], ['Next', 1], ['Previous', -1]]) {
+        const { id } = await state(),
+          next = await p.evaluate(([id, step]) => { const l = [...new Set(App.order)]; return l[l.indexOf(id) + step] }, [id, step])
+        await p.click(`#peek [aria-label=${to}]`)
+        A.deepEqual(await state(), { on: to, n: 1, tab, same: true, id: next })
+      }
+    }
+    /* Opened from the list, a record starts at its details. */
+    await p.click('#peek [data-do=rtab][data-name=sources]')
+    await p.click('td.title a >> nth=2')
+    A.equal((await state()).tab, 'details')
   })
   flow('filter, save as a view, find it again after a reload', 'programs', async (p) => {
     await p.click('#ff-firm-group')
@@ -865,6 +991,38 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForSelector(':is(h1, h2):has-text("Quayside Markets")')
     await p.waitForTimeout(150)
     A.equal(await p.evaluate(() => App.S.peek || App.S.at.arg), 'FRM-011')
+  })
+  flow('typing in the search draws its window, and the page under it is as it would be', 'programs', async (p) => {
+    await p.click('td.title a >> nth=1')
+    await p.waitForSelector('#peek h2')
+    await p.keyboard.press('Control+k')
+    const bad = await p.evaluate(() => {
+      const page = () => ['main', 'peek', 'nav', 'top', 'bar', 'dialog'].map((id) => document.getElementById(id).outerHTML),
+        list = App.screens.list,
+        { draw } = list,
+        box = document.querySelector('#findbox'),
+        bad = []
+      let n = 0
+      list.draw = (...x) => (n++, draw(...x))
+      for (const q of ['b', 'ba', 'ban', 'bank', 'bank zzqq', '', 'star', 'shortcuts']) {
+        n = 0
+        box.value = q
+        box.dispatchEvent(new Event('input', { bubbles: true }))
+        const drawn = n,
+          was = page()
+        App.render()
+        if (drawn) bad.push(`${q}: the list was drawn`)
+        page().forEach((x, i) => x !== was[i] && bad.push(`${q}: ${x.slice(0, 40)}`))
+      }
+      list.draw = draw
+      return bad
+    })
+    A.deepEqual(bad, [])
+    /* What is run from the window shows on the page. */
+    await p.fill('#findbox', 'star this')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('#peek [data-do=star][aria-pressed=true]')
+    A.equal(await p.evaluate(() => document.querySelector('#dialog').open), false)
   })
   flow('text in a record can never become part of the page', 'home', async (p, { saved }) => {
     await p.keyboard.press('n')
