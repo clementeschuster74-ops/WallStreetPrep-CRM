@@ -386,6 +386,21 @@ test('what Search does to a list that has only its columns waits as well', async
   await c.close()
 })
 
+test('Search that needs a column which is not in the file of the list behind it waits for it too', async () => {
+  const rest = gate(),
+    { p, errors, c } = await open({ hash: '#programs', answer: (at) => (/records-/.test(at) ? rest.held : null) })
+  await until(p, () => document.readyState !== 'loading' && document.querySelector('#main .howmany .count'))
+  await p.evaluate(() => App.offers.push(() => (App.D.records.find((r) => r.type === 'program')?.values.Notes, [])))
+  await p.keyboard.press('Control+k')
+  await until(p, () => document.querySelector('#main').hasAttribute('aria-busy'))
+  A.equal(await p.locator('#dialog .finder').count(), 1)
+  rest.open()
+  await whole(p)
+  A.match(await main(p), /Alder 0 Partners/)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('a list kept with a filter on a column that is not in its file waits as an outline', async () => {
   const rest = gate(),
     lists = { program: { laid: 5, q: '', where: { Notes: ['any'] }, whole: true, sort: 'Deadline', dir: 1, look: 'table', by: '', cols: ['Firm', 'Program name'], most: 200, chosen: [] } },

@@ -854,14 +854,16 @@ const App = (() => {
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
   let last = ''
-  function render() {
+  function trying(draw) {
     try {
-      drawAll()
+      draw()
     } catch (e) {
       if (!Data.WAIT || e !== Data.WAIT) throw e
       wait()
     }
   }
+  const render = () => trying(drawAll),
+    dialog = () => trying(drawDialog)
   function drawAll() {
     /* Its part is taken when it is needed, and no other screen is drawn from it. */
     if (!D.loaded && Data.early && (short === at() || !complete())) Data.early(short === at() ? null : S.at)
@@ -889,7 +891,7 @@ const App = (() => {
     K.draw($('#bar'), bar())
     document.body.classList.toggle('menu', S.menu)
     document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024)
-    dialog()
+    drawDialog()
     drawn.forEach((f) => f())
     // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
     for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop, .cellpop)')) {
@@ -946,7 +948,7 @@ const App = (() => {
     else return render()
     drawn.forEach((f) => f())
   }
-  function dialog() {
+  function drawDialog() {
     const e = $('#dialog'),
       d = dialogs[S.dialog]
     if (!d) {
