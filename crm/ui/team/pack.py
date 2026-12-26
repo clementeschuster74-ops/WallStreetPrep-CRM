@@ -232,7 +232,7 @@ def pack(copy, out):
     if copy == out or copy in out.parents or out in copy.parents:
         sys.exit('OUT has to be a folder apart from COPY')
     page = out / 'index.html'
-    if out.exists() and any(out.iterdir()) and ((out / '.git').exists() or not page.is_file() or 'id="first"' not in page.read_text(encoding='utf-8')):
+    if out.exists() and any(out.iterdir()) and ((out / '.git').exists() or not page.is_file() or not re.search(r'type="application/json" id="(home|first)"', page.read_text(encoding='utf-8'))):  # first: made before lists had files of their own
         sys.exit(f'{out} holds something else')
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f'.{out.name}-', dir=out.parent) as t:

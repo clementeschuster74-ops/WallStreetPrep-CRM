@@ -800,6 +800,9 @@ test('the packer never touches the copy it reads, and leaves the last one alone 
   const site = path.join(tmp, 'site')
   fs.cpSync(fast, site, { recursive: true })
   fs.mkdirSync(path.join(site, '.git'))
+  fs.rmSync(path.join(fast, 'logo.svg'))
+  pack(from, fast) // over the last one, which is its own
+  A.ok(fs.existsSync(path.join(fast, 'logo.svg')))
   for (const out of [bad, project, site]) A.throws(() => pack(from, out), /holds something else/)
   A.ok(fs.existsSync(path.join(project, 'data/crm.json')))
   A.deepEqual([all(from), all(fast)], was)
