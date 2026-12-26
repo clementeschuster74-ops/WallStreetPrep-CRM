@@ -1752,5 +1752,15 @@ class Saving(Base):
             self.assertEqual((self.private / name).read_bytes(), (self.data.parent / 'dumped').read_bytes())
 
 
+class Places(unittest.TestCase):
+    def test_a_kept_place_is_the_plain_one(self):
+        given = ['New York, NY', 'HOUSTON, Texas, United States of America', 'TX - Houston - 5847 San Felipe St Ste 3800', 'Boston, MA Chicago, IL', 'London, Greater London, England, United Kingdom', 'Remote', '2 Locations', 'Zoë; New York', ' ']
+        watch.tidy.cache_clear()
+        for place in given * 2:  # the second time round it comes from what was kept
+            self.assertEqual(watch.tidy(place), boards.tidy(place), place)
+            self.assertIs(type(watch.tidy(place)), str, place)  # text cannot be changed by the one who gets it
+        self.assertEqual(watch.tidy.cache_info().misses, len(given))
+
+
 if __name__ == '__main__':
     unittest.main()
