@@ -139,9 +139,14 @@
     if (!n) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
+      const from = F.at,
+        line = () => document.getElementById('find-' + F.at),
+        was = Motion.ground(line())
       F.at = (F.at + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
       render()
-      document.getElementById('find-' + F.at)?.scrollIntoView({ block: 'nearest' })
+      line()?.scrollIntoView({ block: 'nearest' })
+      // One step slides. A held key, or the jump from one end to the other, is at once.
+      if (!e.repeat && Math.abs(F.at - from) === 1) Motion.slide(line(), was)
       return true
     }
     if (e.key === 'Enter' && e.target.id === 'findbox') {

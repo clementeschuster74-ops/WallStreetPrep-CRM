@@ -57,6 +57,15 @@
           : `[data-do="edit"][data-f="${CSS.escape(name)}"]`,
       )
       ?.focus()
+  /* The value that was saved, in the table or among the details, answers once. So does the one an Undo puts back. */
+  const answered = (id, name, cell) => {
+    const at = `[data-id="${id}"][data-f="${CSS.escape(name)}"]`
+    Motion.answer(
+      cell && cell.in !== 'record'
+        ? document.querySelector('[data-do="cell"]' + at)?.closest('td')
+        : document.querySelector('[data-do="edit"]' + at)?.closest('.fact, .block'),
+    )
+  }
   function saveEdit() {
     const d = S.edit,
       J = Form.judge(d)
@@ -86,9 +95,13 @@
               ? x.why || 'Sent to Updates for someone to check'
               : x?.why || 'That is already saved.',
           ids.length ? 'Undo' : '',
-          () => App.undo(ids, 'Undone.'),
+          async () => {
+            await App.undo(ids, 'Undone.')
+            answered(r.id, name, cell)
+          },
         )
         back(name, cell)
+        if (x?.result === 'saved') queueMicrotask(() => answered(r.id, name, cell)) // after the drawing that follows
       },
     )
   }

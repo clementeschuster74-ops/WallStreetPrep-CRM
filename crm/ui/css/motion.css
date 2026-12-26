@@ -21,5 +21,70 @@
 
 
 /* ==== Work: adding, editing, saving, deciding, the search window, Fields ==== */
+/* The search window opens downward from the top. */
+dialog.find[open] {
+  animation: none;
+}
+dialog.find[open] > .sheet {
+  transform-origin: 50% 0;
+  animation: work-open var(--move) var(--ease) backwards;
+}
+@keyframes work-open {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 -8px;
+  }
+}
+/* The chosen line's ground is a layer of its own, so that the arrow keys can slide it (Motion.slide). */
+.finder ul {
+  isolation: isolate;
+}
+.finder li[aria-selected='true'] {
+  position: relative;
+  background: none;
+}
+.finder li[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--r);
+  background: var(--brand-soft);
+  transform-origin: 50% 0;
+}
+/* The ring round a row of choices has the corners of every control. */
+.field .pick {
+  border-radius: var(--r);
+}
+/* Saved: the tick is drawn once. */
+.done .tick {
+  animation: work-tick var(--move) var(--ease) backwards;
+}
+.done .tick .icon {
+  animation: work-draw var(--glide) var(--ease) backwards;
+}
+@keyframes work-tick {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+@keyframes work-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+/* Files held over the window. */
+.dropping::after {
+  animation: show var(--quick) var(--ease);
+}
+/* The names under a box open and narrow as it is typed in, so they never fade. */
+.combo .pop {
+  animation: none;
+}
+.fieldrow .btn .icon {
+  transition: rotate var(--move) var(--ease);
+}
 
 /* ==== end of work ==== */

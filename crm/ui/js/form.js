@@ -176,10 +176,12 @@ const Form = (() => {
   }
   /* Puts the cursor on the first thing that needs fixing. */
   function focusProblem(key, J) {
-    const n = Object.keys(J.problems)[0],
-      id = n === 'Source' ? key + '-source' : n.startsWith('parent ') ? idOf(key + '-p', n.slice(7)) : idOf(key, n)
+    const ids = Object.keys(J.problems).map((n) =>
+      n === 'Source' ? key + '-source' : n.startsWith('parent ') ? idOf(key + '-p', n.slice(7)) : idOf(key, n),
+    )
     setTimeout(() => {
-      const e = document.getElementById(id)
+      for (const id of ids) Motion.ring(document.getElementById(id))
+      const e = document.getElementById(ids[0])
       ;(e?.matches('.pick') ? e.querySelector('input') : e)?.focus()
       e?.scrollIntoView({ block: 'center' })
     }, 0)
@@ -207,6 +209,7 @@ const Form = (() => {
         raw: { [T[f.to].title]: o.fresh, ...(domain && { 'Website domain': domain }) },
       }
       render()
+      Motion.unfold(document.querySelector('[data-key="nest"]'))
       document
         .getElementById(idOf(input.dataset.d + '-p', T[f.to].fields[1].name))
         ?.querySelector('input')
@@ -238,6 +241,7 @@ const Form = (() => {
       const d = draftAt(e.dataset.d)
       ;(S.files ||= new Map()).set(f.name, f)
       put(e, f.name)
+      queueMicrotask(() => Motion.unfold(document.getElementById(e.id)?.closest('.filepick')?.querySelector('.filename')))
       if (!d.record && !d.raw[T[d.type].title]) {
         const g = R.fileRow(f.name, D.records, Kit.today()).given
         for (const n in g) if (!d.raw[n]) d.raw[n] = g[n]
