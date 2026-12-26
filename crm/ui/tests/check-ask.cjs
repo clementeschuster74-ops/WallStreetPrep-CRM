@@ -57,7 +57,11 @@ const idle = (p) => p.waitForSelector('[data-do=askstop]', { state: 'detached' }
 const past = async (p) => {
   await p.click('.talkbar')
   await p.waitForSelector('.chats')
-  await p.waitForTimeout(60) // it comes up a little, also when motion is reduced
+  // It comes up a little, also when motion is reduced.
+  await p.evaluate(() => {
+    const e = document.querySelector('.chats')
+    return Promise.all(document.getAnimations().flatMap((a) => (a.effect.target.contains(e) ? a.finished : [])))
+  })
 }
 const LONG = {
   text: `Three of them need you first:\n\n1. **Quayside** closes first.\n2. [Its program](#PRG-0001) asks for a letter, and [this one](#PRG-9999) is gone.\n\n- one\n- two\n\n| Firm | Closes |\n|---|---|\n| Quayside Markets and Company International | 2027-01-20 |\n\n${'A longer sentence that fills the line and wraps onto the next one. '.repeat(12)}`,
