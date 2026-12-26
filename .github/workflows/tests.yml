@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency: # a newer push to a branch takes the place of the run before it; every run on main finishes
+  group: tests-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   engine:
     runs-on: ubuntu-latest
