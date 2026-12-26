@@ -26,6 +26,7 @@ class Gaps(unittest.TestCase):
     def lacks(self, part='firms', **k):
         return {m['what']: m['records'] for m in self.of(part, **k)[0]['missing']}
 
+    # GOOD TEST: caught a result that hung on the order of the records.
     def test_the_same_records_give_the_same_list_in_any_order_and_nothing_is_changed(self):
         before = copy.deepcopy(self.records)
         one = gaps(self.records, DAY, calendars=())

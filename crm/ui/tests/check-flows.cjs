@@ -270,6 +270,7 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.locator('.tracker tbody tr').count(), was)
   })
 
+  // GOOD TEST: caught full-time jobs that were gone from the Tracker.
   flow('tracker: role and area side by side; under a firm internships before full-time jobs, and investment banking first', 'home', async (p) => {
     const firm = await p.evaluate(() => {
       const l = App.D.records.filter((r) => r.type === 'program').slice(0, 5),
@@ -306,6 +307,7 @@ const flow = (name, hash, run, o = {}) =>
     const say = (n) => p.locator(`.tracker tbody:has([data-do=trackopen]) tr:has(td.title a) td[data-l="${n}"]`).allInnerTexts().then((l) => l.slice(0, 2).map((x) => x.trim())) // its own two come first
     A.deepEqual([await say('Role'), await say('Opening'), await say('Closes'), await say('Location')], [['Intern', 'Intern'], ['Jan 15 ’25', 'Open now'], ['Closed', '–'], ['New York, NY', 'UK']])
   })
+  // GOOD TEST: caught a note of our own shown as a quote.
   flow('a posting is quoted, our own words about an application form are not', 'home', async (p) => {
     const id = await p.evaluate(() => {
       const r = App.D.records.find((r) => r.type === 'program')
@@ -544,6 +546,7 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.textContent('.howmany'), String(all))
     A.equal(await p.getAttribute('#ff-firm', 'aria-label'), 'Firm')
   })
+  // GOOD TEST: caught a list that opened without its usual filter.
   flow('discovery programs are a tab beside the internships, and full-time jobs come last in the list', 'programs', async (p) => {
     await p.evaluate(() => {
       App.D.records.filter((r) => r.type === 'program').forEach((r, i) => Object.assign(r.values, { Region: 'US', Cycle: ['Early insight', 'Spring 2027', 'Full-time 2027'][i] || 'Summer 2028' }))
@@ -589,6 +592,7 @@ const flow = (name, hash, run, o = {}) =>
     await p.evaluate(() => (App.D.names = { MO: 'Maya Ortiz' }))
     A.equal(await p.evaluate(() => App.by('MO')), 'Maya Ortiz')
   })
+  // GOOD TEST: caught a form that had to be scrolled.
   flow('the Add window shows a whole new record without scrolling, and so does its list of kinds', 'programs', async (p) => {
     await p.setViewportSize({ width: 1230, height: 720 })
     for (const t of await p.evaluate(() => Object.keys(App.T))) {
@@ -686,6 +690,7 @@ const flow = (name, hash, run, o = {}) =>
     await city('Chicago').click()
     A.deepEqual((await left(p, 'Location')).sort(), ['Chicago', 'Chicago, IL; Boston, MA'])
   })
+  // GOOD TEST: caught a deadline filter that was gone.
   flow('programs that close between two days, or from one day on', 'programs', async (p, { data }) => {
     const due = (await data()).records
         .filter(coming)
@@ -925,6 +930,7 @@ const flow = (name, hash, run, o = {}) =>
     }
     return bad
   }
+  // GOOD TEST: caught 2 mistakes, among them buttons too small to tap.
   for (const [w, h, dark] of [
     [320, 640],
     [390, 844, true],
@@ -1133,6 +1139,7 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.locator('[data-key=hc-due] ul').count(), 0)
     A.equal(await p.locator('.homecard ul').count(), 5)
   })
+  // GOOD TEST: caught links with no name for a screen reader.
   flow('the narrow menu shows the round logo and the icons, each where it was, with the button beside the logo', 'home', async (p) => {
     await p.setViewportSize({ width: 1512, height: 861 })
     const icons = await p.$$eval('#nav .links svg path', (l) => l.map((e) => e.getAttribute('d')))

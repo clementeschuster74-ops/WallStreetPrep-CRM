@@ -250,6 +250,9 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
     node --test crm/ui/tests/check-ask.cjs            the assistant: every part of an answer, and that nothing moves while one comes in
     node --test crm/ui/tests/check-design.cjs         corners, heights, type and colors on every screen; needs the preview and Playwright
 
+A test marked GOOD TEST has caught a real mistake: one the code was then fixed for. Keep it, also when it is slow. One without the
+mark may be as good; it has not been needed yet.
+
 The second also opens ten screens at seven sizes, light and dark, and fails on anything that runs off the side, a control
 with no name, a small target on a phone, cut text, or weak contrast. 720 by 450 stands for 200% zoom.
 
