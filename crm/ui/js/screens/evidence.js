@@ -4,6 +4,9 @@
     { html, icon, plural } = Kit
   let most = 100,
     kept = {}
+  /* What the search looks through, for as long as the log is open. Many facts say the same, so each text is folded once. */
+  let texts = new Map(),
+    said = new Map()
   /* Tens of thousands, of which a hundred are shown. They are gathered when the records or their history are others, not each time the
      log is opened, and what is looked at in only a few, such as the field, is asked for there. The newest first; of those saved
      together, the last record first. */
@@ -20,14 +23,12 @@
           types[r.type] = (types[r.type] || 0) + 1
         }
       const all = [...at.keys()].sort().reverse().flatMap((k) => at.get(k).reverse())
+      said = new Map() // of the facts of before
       kept = { records: D.records, activity: D.activity, all, types, none: all.filter((e) => !Kit.link(e.x.url)).length }
     }
     return kept
   }
   const fieldOf = (e) => R.fieldOf(e.r.type, e.name) || { name: e.name, kind: 'text' }
-  /* What the search looks through, for as long as the log is open. Many facts say the same, so each text is folded once. */
-  let texts = new Map(),
-    said = new Map()
   const fold = (text) => {
     if (!texts.has(text)) texts.set(text, R.fold(text))
     return texts.get(text)
