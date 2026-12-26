@@ -852,6 +852,18 @@ const App = (() => {
     S.dialog = ''
     render()
   }
+  /* A star changes nothing on a list or a record but its own buttons and the number on the tab Starred, so only those are drawn
+     again. Not where more depends on it: among the starred, on any other screen, beside the assistant, whose first questions
+     name what is starred, and where the same press closes a menu. A place that shows what is starred on a list has to be added. */
+  function drawStar(id) {
+    const { name, arg } = S.at,
+      list = name === 'list' && S.lists[arg],
+      n = $('#main [data-do=starred] .count')
+    if (!D.loaded || !(name === 'record' || (list && !list.stars && n)) || S.chat || S.dialog || $('.pop') || document.body.classList.contains('menu')) return render()
+    for (const b of document.querySelectorAll(`[data-do=star][data-id="${CSS.escape(id)}"]`)) b.setAttribute('aria-pressed', S.stars.includes(id))
+    if (list) n.textContent = App.starred(arg).toLocaleString('en-US')
+    drawn.forEach((f) => f())
+  }
 
   /* ---- Clicks, typing and keys, in one place ---- */
   on({
@@ -886,7 +898,7 @@ const App = (() => {
       const id = e.dataset.id
       S.stars = S.stars.includes(id) ? S.stars.filter((x) => x !== id) : [...S.stars, id]
       keepMine()
-      render()
+      drawStar(id)
     },
     pop: (e) => {
       S.pop = S.pop === e.id ? '' : e.id
