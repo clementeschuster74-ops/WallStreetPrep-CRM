@@ -48,6 +48,12 @@ class Gaps(unittest.TestCase):
         self.assertIn('Daily job board', self.lacks())
         self.assertNotIn('Daily job board', self.lacks(boards=['Pell River']))
 
+    def test_a_board_that_has_refused_for_a_week_checks_nothing(self):
+        page = 'Programs not checked this week'
+        self.records[-1]['postings'] = [{'link': 'https://pell.example/1', 'src': ['a', 'b']}]
+        lacks = lambda **read: page in self.lacks(read=read)
+        self.assertEqual([lacks(a='2027-01-03T12:00:00+00:00', b=''), lacks(a='2027-01-02T12:00:00+00:00', b=''), lacks(a='2026-12-01T12:00:00+00:00', b='2027-01-09T12:00:00+00:00'), lacks()], [False, True, False, True])
+
     def test_what_is_filled_in_leaves_the_list(self):
         was = self.of('schools')[0]
         self.records[2]['values'].update({'Career office page': 'https://hollis.example/careers', 'Employment report': 'https://hollis.example/report', 'Report year': '2026'})
