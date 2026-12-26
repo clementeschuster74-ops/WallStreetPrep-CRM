@@ -247,7 +247,7 @@ class Book:
             listed_by(p, sid)
             p.pop('closed', None)
             for k in ('place', 'opened'):
-                if row[k]:
+                if row[k] and (k != 'place' or row.get('page') or not p.get('read')):  # what its own page said goes before the list
                     p[k] = row[k] if k != 'opened' or not p[k] else min(p[k], row[k])
             p['place'] = p['place'] or boards.named(row['title'])
             if sid == p['src'][0]:
