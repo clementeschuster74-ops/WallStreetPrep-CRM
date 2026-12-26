@@ -3584,9 +3584,18 @@ dialog::backdrop {
   width: auto;
   max-width: 170px;
 }
+.many > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
 .many-rows > li {
-  padding: 12px 0;
+  margin: 0 -4px;
+  padding: 12px 4px; /* room for the line around a box, which would be cut off at the edge */
   border-top: 1px solid var(--line);
+  content-visibility: auto; /* a list can be 2,000 rows long, and those out of sight need no layout */
+  contain-intrinsic-size: auto 90px;
 }
 .many-rows header {
   display: flex;

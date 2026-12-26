@@ -409,9 +409,66 @@
   const live = () => A.rows.rows.filter((r) => !r.gone),
     rejudge = (i, more) => {
       const r = A.rows.rows[i],
-        n = { given: { ...r.given, ...more }, source: r.source, guessed: r.guessed }
-      A.rows.rows[i] = { ...R.judgeRow(A.rows.type, n, D.records, today()), guessed: r.guessed }
+        n = { given: more ? { ...r.given, ...more } : r.given, source: r.source, guessed: r.guessed }
+      A.rows.rows[i] = { ...R.judgeRow(A.rows.type, n, D.records, today()), guessed: r.guessed, shown: r.shown }
     }
+  /* The rows are judged again once the saved records are others: after a save, an undo, or someone else's change. When all of
+     the last save was undone, here or in Updates, its rows are back in the list. */
+  const fresh = (m) => {
+    if ((m.seen ??= D.records) === D.records) return
+    m.seen = D.records
+    if (m.saved) {
+      const ids = new Set(m.saved.ids),
+        back = D.activity.filter((a) => a.undone && ids.has(a.id)).length
+      if (back === ids.size) for (const i of m.saved.rows) m.rows[i].gone = false
+      if (back) m.saved = null
+    }
+    m.rows.forEach((r, i) => {
+      if (r.gone) return
+      rejudge(i)
+      m.rows[i].refused = r.refused
+    })
+  }
+  /* A long sheet is drawn in parts. A row that needs the person is always drawn, and one that was drawn stays. */
+  const PART = 200,
+    needs = (r) => r.state === 'fix' || r.refused || r.near,
+    hidden = () => live().filter((r) => !r.shown)
+  /* The server takes 2,000 items and 5 MB in one call. A row that changes a saved record is an item for each cell. */
+  const ITEMS = 2000,
+    BYTES = 4.8e6, // a little less, for what stands around the items
+    itemsOf = (r, records, at) =>
+      R.items(
+        {
+          type: A.rows.type,
+          record: r.record?.id,
+          values: r.record ? Object.fromEntries(r.changes.map((n) => [n, r.values[n]])) : r.values,
+          source: r.source,
+        },
+        records,
+        S.me,
+        at,
+      ),
+    sizeOf = (r) => {
+      if (r.size) return r.size // a row that is changed is made anew
+      const l = itemsOf(r, [r.record], new Date().toISOString())
+      return (r.size = [l.length, new TextEncoder().encode(JSON.stringify(l)).length])
+    }
+  /* The rows that can be saved, and how many of them, from the top, one save takes. A row is never split. */
+  function ready() {
+    const rows = live().filter((r) => ['new', 'change'].includes(r.state))
+    let items = 0,
+      bytes = 0
+    const over = rows.findIndex((r) => {
+      const [n, b] = sizeOf(r)
+      return (items += n) > ITEMS || (bytes += b) > BYTES
+    })
+    return over < 0 ? [rows, []] : [rows.slice(0, over || 1), rows.slice(over || 1)]
+  }
+  const count = (n) => n.toLocaleString('en-US'),
+    unread = (m) =>
+      m.sheet
+        ? `Only the first ${count(m.rows.length)} rows were read, down to “${m.rows.at(-1).given[T[m.type].title] || 'No name'}”. Paste the other ${count(m.more)} next, with the line of headings above them.`
+        : `Only the first ${m.rows.length} were read. Add the other ${m.more} next.`
   function cell(r, i, n) {
     const f = R.fieldOf(A.rows.type, n),
       p = r.problems[n],
@@ -428,19 +485,35 @@
       return html`<span class="cell ${p ? 'bad' : ''}">${label}<input id="${id}" type="text" data-in="cell" data-i="${i}" data-f="${n}" value="${v}" aria-invalid="${!!p}" autocomplete="off">${p ? html`<small class="bad">${p}</small>` : ''}</span>`
     return html`<span class="cell wide">${label}<textarea id="${id}" rows="${Math.min(6, Math.max(2, v.split('\n').length))}" data-in="cell" data-i="${i}" data-f="${n}" placeholder="${n === 'Good answer' ? 'What a strong answer covers. You can add it later.' : ''}">${v}</textarea></span>`
   }
+  const tally = () => {
+    const n = (s) => live().filter((r) => r.state === s).length
+    return html`<h3>${[n('new') && `${count(n('new'))} new`, n('change') && `${count(n('change'))} to add to`, n('fix') && `${count(n('fix'))} to fix`, n('same') && `${count(n('same'))} already saved`].filter(Boolean).join(', ') || 'No rows left'}</h3>${A.rows.saved ? html`<button class="btn quiet" data-do="undorows" aria-disabled="${!!S.busy}">${icon('undo')}Undo the last save</button>` : ''}`
+  }
+  const inRow = (m, r, i) => {
+    const t = T[m.type]
+    return html`<header><span class="pill ${STATE[r.state][1]}">${STATE[r.state][0]}</span><b>${r.values[t.title] || 'No name yet'}</b><button class="iconbtn" data-do="droprow" data-i="${i}" aria-label="Take out row ${i + 1}">${icon('close')}</button></header>
+        ${r.refused ? html`<p class="bad" role="alert">Not saved. ${r.refused}</p>` : ''}${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map((c) => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
+        ${r.state === 'same' ? '' : html`<div class="cells">${m.map.filter((c) => c !== t.title || r.problems[c]).map((c) => cell(r, i, c))}</div>`}`
+  }
+  const saveBar = (m) => {
+    const t = T[m.type],
+      fix = live().filter((r) => r.state === 'fix').length,
+      [go, later] = ready(),
+      left = R.needsSource(m.type) ? go.filter((r) => !r.source).length : 0
+    return html`<p>${fix ? `${plural(fix, 'row')} to fix ${fix === 1 ? 'stays' : 'stay'} here. ` : ''}${later.length ? `That is more than one save takes. The first ${count(go.length)} go now, and the other ${count(later.length)} stay here for the next. ` : ''}${!go.length ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p><button class="btn main" data-do="saverows" aria-disabled="${!go.length}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go.length, t.one, R.many(t))}</button>`
+  }
   function many(m) {
     const t = T[m.type],
-      rows = live(),
-      n = (s) => rows.filter((r) => r.state === s).length,
-      go = n('new') + n('change'),
       all = t.fields.filter(
         (f) =>
           (f.kind === 'list' &&
             ['Topic', 'Round', 'Difficulty', 'Kind', 'Cycle', 'Region', 'Status', 'Type'].includes(f.name)) ||
           (f.kind === 'ref' && ['firm', 'school'].includes(f.to)),
-      ),
-      left = rows.filter((r) => ['new', 'change'].includes(r.state) && R.needsSource(m.type) && !r.source).length
-    return html`<section class="many" data-key="many"><header><h3>${[n('new') && `${n('new')} new`, n('change') && `${n('change')} to add to`, n('fix') && `${n('fix')} to fix`, n('same') && `${n('same')} already saved`].filter(Boolean).join(', ') || 'No rows left'}</h3></header>
+      )
+    fresh(m)
+    live().forEach((r, i) => (r.shown ||= i < PART || !!needs(r)))
+    const rest = hidden()
+    return html`<section class="many" data-key="many"><header>${tally()}</header>
       <div class="forall"><span>For all of them</span>${all.map(
         (f) =>
           html`<label class="sr" for="all-${Kit.id(f.name)}">${R.label(f)}</label><select id="all-${Kit.id(f.name)}" data-in="forall" data-f="${f.name}"><option value="">${R.label(f)}</option>${(f.kind ===
@@ -452,63 +525,97 @@
             : R.schema.lists[f.list]
           ).map((w) => html`<option value="${w}">${w}</option>`)}</select>`,
       )}</div>
-      ${m.left.length ? html`<p class="hint">Left out, because there is no field for ${m.left.length > 1 ? 'them' : 'it'}: ${m.left.join(', ')}</p>` : ''}${m.more > 0 ? html`<p class="hint">Only the first ${m.rows.length} were read. Add the other ${m.more} next.</p>` : ''}
+      ${m.left.length ? html`<p class="hint">Left out, because there is no field for ${m.left.length > 1 ? 'them' : 'it'}: ${m.left.join(', ')}</p>` : ''}${m.more > 0 ? html`<p class="hint">${unread(m)}</p>` : ''}
       <ol class="many-rows">${m.rows.map((r, i) =>
         r.gone
           ? ''
-          : html`<li data-key="many-${i}" class="${r.state}"><header><span class="pill ${STATE[r.state][1]}">${STATE[r.state][0]}</span><b>${r.values[t.title] || 'No name yet'}</b><button class="iconbtn" data-do="droprow" data-i="${i}" aria-label="Take out row ${i + 1}">${icon('close')}</button></header>
-        ${r.refused ? html`<p class="bad" role="alert">Not saved. ${r.refused}</p>` : ''}${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map((c) => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
-        ${r.state === 'same' ? '' : html`<div class="cells">${m.map.filter((c) => c !== t.title || r.problems[c]).map((c) => cell(r, i, c))}</div>`}</li>`,
+          : r.shown
+            ? html`<li data-key="many-${i}" class="${r.state}">${inRow(m, r, i)}</li>`
+            : r === rest[0] // where the first one that is not drawn would be, so that nothing above it moves
+              ? html`<li data-key="many-rest"><button class="btn quiet" data-do="morerows">Show ${Math.min(PART, rest.length)} more of ${count(rest.length)}</button><span class="hint">None of these needs a fix. They are saved with the others.</span></li>`
+              : '',
       )}</ol></section>
-      <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${!go ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p><button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, R.many(t))}</button></footer>`
+      <footer class="savebar">${saveBar(m)}</footer>`
+  }
+  /* A change to one row draws that row and the counts, not the whole list: that takes too long to type in. */
+  function drawRow(i) {
+    const $ = (s) => document.querySelector('#dialog ' + s),
+      li = $(`[data-key="many-${i}"]`),
+      r = A.rows.rows[i]
+    if (r.gone) {
+      const next = li.nextElementSibling || li.previousElementSibling
+      li.remove()
+      ;(next?.querySelector('button') || $('#addbox')).focus()
+    } else {
+      li.className = r.state
+      Kit.draw(li, inRow(A.rows, r, i))
+    }
+    Kit.draw($('.many > header'), tally())
+    Kit.draw($('.savebar'), saveBar(A.rows))
   }
   function saveMany() {
     const m = A.rows,
-      go = live().filter((r) => ['new', 'change'].includes(r.state))
+      [go, later] = ready()
     if (!go.length) return
     const at = new Date().toISOString(),
-      t = T[m.type]
+      t = T[m.type],
+      place = new Map(m.rows.map((r, i) => [r, i])) // a row that is changed meanwhile is made anew, in the same place
     const of = new Map(), // the row each item is from
       items = go.flatMap((r) => {
-        const l = R.items(
-          {
-            type: m.type,
-            record: r.record?.id,
-            values: r.record ? Object.fromEntries(r.changes.map((n) => [n, r.values[n]])) : r.values,
-            source: r.source,
-          },
-          D.records,
-          S.me,
-          at,
-        )
+        const l = itemsOf(r, D.records, at)
         for (const x of l) of.set(x.id, r)
         return l
       })
     App.save(
       async () => Data.add(await Form.upload(items), { approve: true }),
       (results) => {
-        const no = new Map(results.filter((r) => r.result === 'refused').map((r) => [of.get(r.id), r.why]))
-        const here = A.rows === m // or another form was started while these were being saved: that one stays
-        go.forEach((r) => {
-          if (!no.has(r) || !here) return (r.gone = true)
-          const i = m.rows.indexOf(r)
-          rejudge(i, {}) // what was saved of it is no change any more
-          m.rows[i].refused = no.get(r)
-        })
+        const no = new Map(results.filter((r) => r.result === 'refused').map((r) => [of.get(r.id), r.why])),
+          told = new Set(results.filter((r) => r.result !== 'known').map((r) => of.get(r.id))),
+          known = go.filter((r) => !told.has(r)).length,
+          off = [], // the places of the rows this save takes off the list
+          here = A.rows === m // or another form was started while these were being saved: that one stays
+        let more = 0,
+          waits = 0
+        if (here) {
+          fresh(m)
+          for (const r of go) {
+            const i = place.get(r),
+              now = m.rows[i]
+            if (now.gone) continue
+            now.refused = no.get(r)
+            // It was changed while it was being saved, and that is not saved yet.
+            if (no.has(r) || (now.given !== r.given && now.state !== 'same')) continue
+            // Two rows for one record: the first was saved, and what only the second says is a change to it now.
+            if (!told.has(r)) {
+              if (now.state === 'change') {
+                more++
+                continue
+              }
+              if (now.state === 'new') waits++
+            }
+            now.gone = true
+            off.push(i)
+          }
+        }
         const kept = !here || live().some((r) => r.state !== 'same'),
           ok = results.filter((r) => r.result === 'saved'),
           wait = new Set(results.filter((r) => r.result === 'waiting').map((r) => of.get(r.id))).size,
           ids = ok.flatMap((r) => r.changes || []),
           say =
             [
-              ok.length && `${plural(go.length - no.size - wait, t.one, R.many(t))} saved`,
+              ok.length && `${plural(go.length - no.size - wait - known, t.one, R.many(t))} saved`,
+              known > more + waits && `${count(known - more - waits)} already saved`,
+              more && `${count(more)} left that ${more === 1 ? 'says' : 'say'} more of one that is saved`,
+              waits && `${count(waits)} already in Updates`,
               wait && `${wait} sent to Updates`,
               no.size && `${no.size} not saved`,
+              later.length && `${count(later.length)} left for the next save`,
             ]
               .filter(Boolean)
-              .join(', ') || 'Those were already saved.'
+              .join(', ')
+        m.saved = ids.length ? { ids, rows: off } : null
         if (kept) App.toast(say, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'))
-        else A = S.add = { ...blank(), done: { title: say, type: m.type, many: true, results, waits: !!wait && !ok.length, known: !ok.length && !wait && 'Nothing was added.' } }
+        else A = S.add = { ...blank(), done: { title: say, type: m.type, many: true, more: m.more > 0 && unread(m), results, waits: !!wait && !ok.length, known: !ok.length && !wait && 'Nothing was added.' } }
       },
     )
   }
@@ -516,7 +623,7 @@
     const ids = d.results.flatMap((r) => r.changes || []),
       t = T[d.type],
       place = d.keep && (d.keep.Firm || d.keep.School)
-    return html`<section class="done" role="status" data-key="done"><span class="tick">${icon(d.known ? 'copy' : 'check')}</span><h3>${d.title}</h3><p>${d.known || (d.waits ? 'In Updates, waiting for someone to check it.' : 'Saved on this computer.')}</p>
+    return html`<section class="done" role="status" data-key="done"><span class="tick">${icon(d.known ? 'copy' : 'check')}</span><h3>${d.title}</h3><p>${d.known || (d.waits ? 'In Updates, waiting for someone to check it.' : 'Saved on this computer.')}</p>${d.more ? html`<p class="hint">${d.more}</p>` : ''}
       <div class="acts mid"><button class="btn main" id="addagain" data-do="again">${icon('plus')}Add ${d.many || !d.keep ? 'something else' : `another ${t.one === 'material' ? 'piece of material' : t.one}${place ? ` for ${place}` : ''}`}</button>${d.record ? html`<a class="btn" href="#${d.record}" data-do="open" data-id="${d.record}">Open it</a>` : d.many ? html`<a class="btn" href="#${t.many}">See ${t.many}</a>` : ''}${ids.length ? html`<button class="btn quiet" data-do="undoadd" data-ids="${ids.join(' ')}">${icon('undo')}Undo</button>` : ''}</div></section>`
   }
 
@@ -554,7 +661,11 @@
     },
   }
   onInput({
-    cell: (e) => rejudge(+e.dataset.i, { [e.dataset.f]: e.value }),
+    cell: (e) => {
+      rejudge(+e.dataset.i, { [e.dataset.f]: e.value })
+      drawRow(+e.dataset.i)
+      return false
+    },
     forall: (e) => {
       const v = e.value,
         n = e.dataset.f
@@ -657,8 +768,20 @@
     },
     droprow: (e) => {
       A.rows.rows[+e.dataset.i].gone = true
-      render()
+      drawRow(+e.dataset.i)
     },
+    morerows: () => {
+      const rest = hidden(),
+        i = A.rows.rows.indexOf(rest[0])
+      for (const r of rest.slice(0, PART)) r.shown = true
+      App.dialog()
+      if (rest.length > PART) return
+      // The button that was pressed is gone. The row itself, not its button: one more press of Enter would take it out.
+      const li = document.querySelector(`[data-key="many-${i}"]`)
+      li.tabIndex = -1
+      li.focus()
+    },
+    undorows: () => App.undo(A.rows.saved.ids, 'Undone. The rows are back in the list.'),
     again: () => {
       const d = A.done
       A = S.add = blank()
