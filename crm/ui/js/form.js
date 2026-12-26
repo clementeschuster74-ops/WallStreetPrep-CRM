@@ -214,7 +214,7 @@ const Form = (() => {
         type: f.to,
         raw: { [T[f.to].title]: o.fresh, ...(domain && { 'Website domain': domain }) },
       }
-      render()
+      App.redraw(input)
       Motion.unfold(document.querySelector('[data-key="nest"]'))
       document
         .getElementById(idOf(input.dataset.d + '-p', T[f.to].fields[1].name))
@@ -222,10 +222,10 @@ const Form = (() => {
         ?.focus()
     } else {
       put(input, o.v)
-      render()
+      App.redraw(input)
       input.focus()
       S.combo = null
-      render()
+      App.redraw(input)
     }
   }
   const chosen = (e) => {
@@ -268,12 +268,12 @@ const Form = (() => {
     setdate: (e) => {
       const d = draftAt(e.dataset.d)
       d.raw[e.dataset.f] = e.dataset.v
-      render()
+      App.redraw(e)
       document.getElementById(idOf(e.dataset.d, e.dataset.f))?.focus()
     },
     notthis: (e) => {
       put(e, chosen(e).filter((w) => w !== e.dataset.v).join('; '))
-      render()
+      App.redraw(e)
       document.getElementById(e.dataset.for)?.focus()
     },
     pickref: (e) => {
@@ -323,7 +323,7 @@ const Form = (() => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       S.combo = { id: x.id, at: open ? (S.combo.at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length : 0 }
-      render()
+      App.redraw(x)
       document.getElementById(`${x.id}-${S.combo.at}`)?.scrollIntoView({ block: 'nearest' })
       return true
     }

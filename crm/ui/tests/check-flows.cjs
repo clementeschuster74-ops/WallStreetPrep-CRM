@@ -747,6 +747,49 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.evaluate(() => App.by('MO')), 'Maya Ortiz')
   })
   // GOOD TEST: caught a form that had to be scrolled.
+  flow('what is typed and picked in a form draws the form alone, and the page is as it would be', 'programs', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const { draw } = App.screens.list
+      App.screens.list.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart, value } = document.activeElement
+        return JSON.stringify([...['#main', '#peek', '#nav', '#top', '#bar', '#dialog'].map((q) => document.querySelector(q).innerHTML), [...document.querySelectorAll('input, textarea, select')].map((e) => (/checkbox|radio/.test(e.type) ? e.checked : e.value)), document.body.className, [id, { ...dataset }, selectionStart, value]])
+      }
+    })
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const key = (k) => () => p.keyboard.press(k)
+    /* A field of the record beside the list. */
+    await p.click('td.title a >> nth=0')
+    await p.click('#peek [data-do=edit][data-f=Location] >> nth=0')
+    await p.waitForSelector('#peek .cellpop :focus')
+    for (const k of ['End', 'x', 'y', 'ArrowLeft', 'Backspace', 'z']) await press('in the panel, ' + k, key(k))
+    A.match(await p.evaluate(() => document.activeElement.value), /zy$/)
+    await p.keyboard.press('Escape')
+    A.equal(await p.locator('.cellpop').count(), 0)
+    await p.click('#peek [data-do=unpeek]')
+    /* The Add window: its picker, another type, one more field. */
+    await p.evaluate(() => App.openAdd({ type: 'program' }))
+    const firm = p.locator('#dialog .combo input').first(),
+      list = p.locator('#dialog .combo .pop')
+    await firm.focus()
+    await press('a letter in the picker', key('a'))
+    for (const k of ['ArrowDown', 'ArrowDown', 'ArrowUp']) await press('in the picker, ' + k, key(k))
+    A.ok(await list.isVisible())
+    await press('take what is marked', key('Enter'))
+    A.ok(await list.isHidden())
+    A.ok((await firm.inputValue()).length > 1)
+    await press('one more field', () => p.locator('#dialog [data-do=openfield]').first().click())
+    await p.click('#astypes')
+    await press('another type', () => p.click('#dialog [data-do=astype][data-type=firm]'))
+    A.equal(await p.locator('#astypes-pop').count(), 0)
+  })
   flow('the Add window shows a whole new record without scrolling, and so does its list of kinds', 'programs', async (p) => {
     await p.setViewportSize({ width: 1230, height: 720 })
     for (const t of await p.evaluate(() => Object.keys(App.T))) {
