@@ -1,0 +1,241 @@
+"""Makes the read-only team copy open fast: python3 crm/ui/team/pack.py COPY OUT
+
+COPY is the finished copy: the pages of crm/ui/ with js/ask/, data/records.json, data/activity.json, data/rest.json and the
+logos beside them. OUT is the same copy in files that come in the order a person needs them (data.js here says which):
+
+  index.html        the frame, the styles, the scripts Home needs, what Home shows, and then its logos
+  js/more-*.js      the other scripts
+  data/records-*    every record, as one list for each field
+  data/history-*    what changed and where each value came from, without what the records say already
+  data/logos-*      the logos, a few together
+
+Nothing is left out: OUT opens to the same screens as COPY. Each of these names has the content in it, so a browser may keep the
+files, and never shows an old one with a new page. The page and COPY have to be of one version of crm/ui/.
+"""
+import base64
+import datetime as dt
+import hashlib
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parents[1] / 'engine')]
+from intake import fold
+
+# What Home and the frame are made of. Every other script of js/load.js comes after them.
+FIRST = ('kit', 'motion', 'rules', 'query', 'data', 'shape', 'app', 'screens/timeline', 'screens/home')
+# What Home reads of a record. Of any other field of an event it only has to know that it is filled in.
+READS = {
+    'program': ('Firm', 'Program name', 'Cycle', 'Program type', 'Status', 'Deadline', 'Opened on', 'Region'),
+    'event': ('Event', 'Firm', 'School', 'Date', 'Time', 'Status', 'Who may attend', 'Colleges'),
+    'firm': ('Firm', 'Firm type', 'HQ'),
+    'school': ('School', 'City'),
+}
+ROWS = 8  # lines of a card on Home whose logos come with the page. It shows five, and tomorrow the first may be gone
+PACK = 40_000  # bytes of logos in one file
+small = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
+inside = lambda x: small(x).replace('<', '\\u003c')  # in the page, where "</script" would end it
+
+
+def records(all_, types):
+    """Every record: for each kind, the ids and one list for each field, with 0 where a record has none."""
+    order, out, more = [], {}, {}
+    for r in all_:
+        if not order or order[-1][0] != r['type']:
+            order.append([r['type'], 0])
+        order[-1][1] += 1
+        if len(r) > 3:
+            more[r['id']] = {k: v for k, v in r.items() if k not in ('id', 'type', 'values')}
+    for type_ in dict.fromkeys(r['type'] for r in all_):
+        rows = [r for r in all_ if r['type'] == type_]
+        fields = [f['name'] for f in types[type_]['fields']]
+        fields += [f for f in dict.fromkeys(f for r in rows for f in r['values']) if f not in fields]
+        ways, way = {}, {}  # a record whose fields stand in an order of their own keeps it
+        for i, r in enumerate(rows):
+            own = tuple(fields.index(f) for f in r['values'])
+            if list(own) != sorted(own):
+                way[i] = ways.setdefault(own, len(ways))
+        out[type_] = dict(ids=[r['id'] for r in rows], fields=fields, columns=[[r['values'].get(f, 0) for r in rows] for f in fields], ways=list(ways), way=way)
+    return dict(order=order, types=out, more=more)
+
+
+def history(activity, all_, types):
+    """Every change, newest first. 0 stands for what the record says itself: its name, the value it has now, its own link. A 1 for a
+    source is that of the change before, and a number for the words of a page points at the change that has them, from 1."""
+    at = {r['id']: i for i, r in enumerate(all_)}
+    names, words, out, before, last = [], {}, {k: [] for k in ('at', 'by', 'record', 'label', 'field', 'old', 'value', 'source', 'quote')}, {}, 0
+    known = {'id', *out}
+    more = {}
+    for i, a in enumerate(activity):
+        r = all_[at[a['record']]]
+        t, v = types[r['type']], r['values']
+        title = v.get(t['title'])
+        name = f"{v.get('Firm')}, {title}" if r['type'] == 'program' else title
+        if a['by'] not in names:
+            names.append(a['by'])
+        out['at'].append(0 if a['at'] == before.get('at') else a['at'])
+        out['by'].append(names.index(a['by']))
+        out['record'].append(at[a['record']] - last)
+        last = at[a['record']]
+        out['label'].append(0 if a['label'] == name else a['label'])
+        out['field'].append(a['field'])
+        out['old'].append(a['old'])
+        out['value'].append(0 if a['value'] == (v.get(a['field']) if a['field'] else title) else a['value'])
+        out['source'].append(1 if a['source'] == before.get('source') else 0 if a['source'] == v.get(t['link']) else a['source'])
+        q = a.get('quote', '')
+        out['quote'].append(words[q] if q in words else q)
+        if q:
+            words.setdefault(q, i + 1)
+        if set(a) - known:
+            more[i] = {k: x for k, x in a.items() if k not in known}
+        before = a
+    return dict(out, names=names, more=more)
+
+
+def for_home(all_, activity, rest, types, logo_of):
+    """What Home shows, on this day and on the days after, when nobody has made the copy again: every open program with a day ahead or
+    opened in the last two weeks, every event ahead, and the records of the last changes, with the firms and schools they name.
+    So its numbers are the right ones. Returns that, and the logos of its first lines."""
+    day = dt.date.fromisoformat((rest.get('checkedAt') or dt.datetime.now(dt.timezone.utc).isoformat())[:10]) - dt.timedelta(1)  # it is yesterday still somewhere
+    since, day = str(day - dt.timedelta(14)), str(day)
+    by_id = {r['id']: r for r in all_}
+    of = lambda type_: [r for r in all_ if r['type'] == type_]
+    v = lambda r, f: r['values'].get(f, '')
+    programs = [r for r in of('program') if v(r, 'Status') == 'Opened' and (v(r, 'Deadline') >= day or v(r, 'Opened on') >= since)]
+    events = [r for r in of('event') if v(r, 'Date') >= day]
+    lines, latest = [], []
+    for a in activity:
+        lines.append(a)
+        if not a.get('undone') and a['record'] in by_id and a['record'] not in latest:
+            latest.append(a['record'])
+            if len(latest) == 5:
+                break
+    latest = [by_id[i] for i in latest]
+    short = lambda x: re.sub(r' (and co|and company|partners|capital|securities|advisors|university|college|llc|lp|inc)$', '', fold(x))  # as in rules.js
+    named = {}
+    for r in all_:
+        if r['type'] in ('firm', 'school'):
+            t = v(r, types[r['type']]['title'])
+            for k in {fold(t), short(t)}:
+                named.setdefault((r['type'], k), []).append(r)
+    refs = lambda r: [x for f in types[r['type']]['fields'] if f.get('kind') == 'ref' and v(r, f['name']) for k in (fold(v(r, f['name'])), short(v(r, f['name']))) for x in named.get((f['to'], k), [])]
+    mine = [*programs, *events, *latest]
+    ids = {r['id'] for r in mine} | {x['id'] for r in mine for x in refs(r)}
+    reads = lambda r: [*READS.get(r['type'], r['values']), types[r['type']]['title']]
+    cut = lambda r: dict(id=r['id'], type=r['type'], values={k: x if k in reads(r) else 1 for k, x in r['values'].items() if k in reads(r) or r['type'] == 'event'})
+    # The logos of the first lines of each card, in the order of the page.
+    first = lambda rows, key: list({v(r, 'Firm'): r for r in sorted(rows, key=key, reverse=True)}.values())[::-1][:ROWS]
+    shown = [
+        *first([r for r in programs if v(r, 'Deadline') >= day], lambda r: (v(r, 'Deadline'), v(r, 'Firm'))),
+        *latest, *sorted(events, key=lambda r: v(r, 'Date'))[:ROWS],
+        *sorted(sorted(programs, key=lambda r: v(r, 'Firm')), key=lambda r: v(r, 'Opened on'), reverse=True)[:3 * ROWS]]
+    logos = list(dict.fromkeys(logo_of[x['id']] for r in shown for x in (r, *refs(r)) if x['id'] in logo_of))
+    return dict(records=records([cut(r) for r in all_ if r['id'] in ids], types), activity=[{k: a[k] for k in ('id', 'at', 'record')} for a in lines], checkedAt=rest.get('checkedAt', ''), campusAt=rest.get('campusAt', ''), names=rest.get('names', {})), logos
+
+
+def in_order(all_, types, schema, logo_of):
+    """The logos as lists show them: firms with programs first, by kind of firm, then the other firms, the schools, and the rest by name."""
+    groups = [t for g in schema.get('firmGroups', {}).values() for t in g]
+    busy = {fold(r['values'].get('Firm')) for r in all_ if r['type'] == 'program'}
+    kinds = ['firm', 'school', *types]
+
+    def place(r):
+        v = r['values']
+        name, kind = fold(v.get(types[r['type']]['title'])), v.get('Firm type')
+        return kinds.index(r['type']), r['type'] == 'firm' and name not in busy, groups.index(kind) if kind in groups else len(groups), name
+
+    return list(dict.fromkeys(logo_of[r['id']] for r in sorted(all_, key=place) if r['id'] in logo_of))
+
+
+def pack(copy, out):
+    copy, out = Path(copy), Path(out)
+    if out.exists() and any(out.iterdir()) and not (out / 'data').is_dir():
+        sys.exit(f'{out} holds something else')
+    read = lambda n: (copy / n).read_text(encoding='utf-8')
+    load = lambda n: json.loads(read(n))
+    schema, all_, activity, rest = load('schema.json'), load('data/records.json'), load('data/activity.json'), load('data/rest.json')
+    types = schema['types']
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+
+    def put(name, text):
+        """A file with its content in its name."""
+        stem, end = name.rsplit('.', 1)
+        path = f'{stem}-{hashlib.sha256(text.encode()).hexdigest()[:10]}.{end}'
+        (out / path).parent.mkdir(parents=True, exist_ok=True)
+        (out / path).write_text(text, encoding='utf-8')
+        return path
+
+    # What opens as it is: pictures, the letters, and what Ask loads with the first question.
+    for f in sorted(copy.rglob('*')):
+        n = f.relative_to(copy).as_posix()
+        if f.is_file() and not re.match(r'index\.html$|schema\.json$|css/|data/|js/(?!ask/(sql-asm|engine))', n):
+            (out / n).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, out / n)
+
+    # The logos. A record keeps the name of its picture, and several may share one.
+    pictures = {n: (kind, b64) for p in rest.pop('packs', []) for n, kind, b64 in load(p)}
+    logo_of = {i: n for i, n in rest.pop('logoOf', {}).items() if n in pictures}
+    whose = {}
+    for i, n in logo_of.items():
+        whose.setdefault(n, []).append(i)
+    home, first = for_home(all_, activity, rest, types, logo_of)
+    packs, size = [], PACK
+    for n in in_order(all_, types, schema, logo_of):
+        if n in first:
+            continue
+        if size >= PACK:
+            packs.append([])
+            size = 0
+        packs[-1].append(n)
+        size += len(pictures[n][1]) * 3 // 4
+    folded = lambda l: '[' + ',\n'.join(small(pictures[n]) for n in l) + ']'
+    all_rest = dict(records(all_, types), rest=rest, logos=[[put('data/logos.json', folded(l)), [whose[n] for n in l]] for l in packs])
+
+    # The scripts, in the order of js/load.js.
+    order = re.findall(r"'([\w/-]+)'", re.search(r'SCRIPTS = \[(.*?)\]', read('js/load.js'), re.S)[1])
+    code = {n: (HERE / 'data.js').read_text(encoding='utf-8') if n == 'data' else read(f'js/{n}.js') for n in order}
+    if any('</script' in x or '<!--' in x for x in code.values()):
+        sys.exit('A script holds words that would end it inside a page')
+    if 'ask/asker' in code and (copy / 'data/ask.json').is_file():
+        path, asker = put('data/ask.json', read('data/ask.json')), code['ask/asker']
+        if asker.count("'data/ask.json'") != 1:
+            sys.exit('js/ask/asker.js does not load data/ask.json once')
+        code['ask/asker'] = asker.replace("'data/ask.json'", f"'{path}'")
+    later = [n for n in order if n not in FIRST]
+    joined = lambda l: '\n'.join(f'/* {n} */\n{code[n]}' for n in l)
+    screens = lambda l, more='': {m[1] for n in l for m in re.finditer(r"\bscreen\(\s*'(\w+)'(.*?)(?=\bscreen\(|\Z)", code[n], re.S) if more in m[2]}
+    files = dict(
+        records=put('data/records.json', small(all_rest)),
+        history=put('data/history.json', small(history(activity, all_, types))),
+        scripts=put('js/more.js', joined(later)),
+        screens=sorted(screens(later)),
+        told=sorted(screens(later, 'history: true')),
+    )
+    home['logos'] = [whose[n] for n in first]
+
+    page = read('index.html')
+    styles = re.findall(r'\s*<link rel="stylesheet" href="([^"]+)" />', page)
+    page = re.sub(r'\s*<link rel="stylesheet" href="[^"]+" />', '', page)
+    css = '\n'.join(read(n) for n in styles).replace('url(../', 'url(')
+    script = '<script src="js/load.js"></script>'
+    if not styles or page.count(script) != 1 or '</style' in css:
+        sys.exit('index.html is not the page this was made for')
+    page = page.replace('</head>', f'<style>\n{css}</style>\n  </head>').replace(script, f'''<script type="application/json" id="first">{inside(dict(files=files, first=home))}</script>
+    <script>
+const SCHEMA = {inside(schema)}
+{joined(n for n in order if n in FIRST)}
+{(HERE / 'first.js').read_text(encoding='utf-8')}</script>
+    <script type="application/json" id="logos">{inside([pictures[n] for n in first])}</script>''')
+    (out / 'index.html').write_text(page, encoding='utf-8')
+    return files
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    pack(*sys.argv[1:])
+    print(sum(f.is_file() for f in Path(sys.argv[2]).rglob('*')), 'files in', sys.argv[2])

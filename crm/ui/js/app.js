@@ -19,6 +19,8 @@ const App = (() => {
     gaps: null, // what is missing, worked out by the server (engine/gaps.py)
     names: {},
     loaded: false,
+    early: false, // only what Home shows is here (team/data.js), and so only Home is drawn
+    late: false, // the records are here, and where each value came from and what changed is still on its way
     readOnly: !!Data.NO, // the team copy says so itself, so that no button to add shows while it loads and then goes away
     trouble: '',
   }
@@ -54,6 +56,7 @@ const App = (() => {
     onInput = (o) => Object.assign(inputs, o),
     onSubmit = (o) => Object.assign(submits, o)
   const T = R.T,
+    kinOf = (type) => Object.values(T).find((t) => t.family?.includes(type))?.family || [type], // the kinds that share one place in the menu
     typeOf = (many) => Object.keys(T).find((k) => T[k].many === many),
     rec = (id) => D.byId?.get(id)
   const iconOf = (type) => T[type].icon || 'other'
@@ -133,7 +136,9 @@ const App = (() => {
       me: data.me || null,
       names: data.names || {},
       readOnly: !!data.readOnly,
-      loaded: true,
+      loaded: !data.early,
+      early: !!data.early,
+      late: !!data.late,
       trouble: '',
     })
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
@@ -189,7 +194,7 @@ const App = (() => {
       if (fresh.length) tellDrops(fresh)
     } catch (e) {
       if (!D.loaded) D.trouble = e.message
-      else toast(e.message)
+      if (D.loaded || D.early) toast(e.message, 'Try again', () => acts.reload())
       render()
     }
   }
@@ -685,7 +690,7 @@ const App = (() => {
   const here = (where) => {
     const a = S.at,
       r = a.name === 'record' && rec(a.arg)
-    const kin = (k) => T[App.kinOf(k)[0]].many === where // the menu has the first of a family
+    const kin = (k) => T[kinOf(k)[0]].many === where // the menu has the first of a family
     return a.name === where || (a.name === 'list' && kin(a.arg)) || (r && kin(r.type))
       ? 'page'
       : false
@@ -739,20 +744,24 @@ const App = (() => {
   }
   /* Kept when the page is left, unless something is open over it that would not be there next time. */
   const keepShape = () => {
-    if (D.loaded && !S.pop && !S.cell && !S.dialog && !S.peek && !S.chat && !document.querySelector('#main > .page > .empty')) Shape.keep(shapeName(), $('#main'))
+    if (D.loaded && complete() && !S.pop && !S.cell && !S.dialog && !S.peek && !S.chat && !document.querySelector('#main > .page > .empty')) Shape.keep(shapeName(), $('#main'))
   }
   addEventListener('pagehide', keepShape)
+  /* A screen is drawn when what it shows is here: Home with what came first, a list with the records, and a screen that says where
+     values came from or what changed (`history`) with the history. Until then it is an outline, never half of what is saved. */
+  const complete = () => (D.loaded ? !D.late || !screens[S.at.name].history : D.early && S.at.name === 'home')
   const broken = () =>
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
   let last = ''
   function render() {
     /* Nothing in an outline can be pressed yet. */
-    $('#main').inert = !D.loaded && !D.trouble
+    const ready = complete()
+    $('#main').inert = !ready && !D.trouble
     if ($('#main').inert) $('#main').setAttribute('aria-busy', 'true')
     else $('#main').removeAttribute('aria-busy')
-    if (D.trouble && !D.loaded) K.draw($('#main'), broken())
-    else if (!D.loaded) K.draw($('#main'), skeleton())
+    if (D.trouble && !ready) K.draw($('#main'), broken())
+    else if (!ready) K.draw($('#main'), skeleton())
     else {
       const s = screens[S.at.name]
       if (S.peek && !rec(S.peek)) S.peek = ''
@@ -783,11 +792,13 @@ const App = (() => {
   }
   /* The panel keeps what it holds while it slides away, inert, and is emptied once it is gone. On the way to another screen and
      in a narrow window, where it has moved into the page, it goes at once. */
+  const soon = (r) =>
+    html`<header class="head">${tile(r.type)}<span class="here">${T[r.type].one[0].toUpperCase() + T[r.type].one.slice(1)}</span><div class="acts"><button class="iconbtn" data-do="unpeek" aria-label="Close">${icon('close')}</button></div></header><div class="panel" aria-busy="true"><div class="top">${mark(r)}<div class="grow"><h2 tabindex="-1">${titled(r)}</h2></div></div>${D.trouble ? empty('The rest did not load', D.trouble, html`<button class="btn" data-do="reload">Try again</button>`) : bones(7)}</div>`
   let shown = '',
     shownAt = ''
   function drawPanel() {
     const p = $('#peek'),
-      body = S.chat ? App.chat() : S.peek ? App.peek(rec(S.peek)) : null,
+      body = S.chat ? App.chat() : S.peek ? (D.late ? soon(rec(S.peek)) : App.peek(rec(S.peek))) : null,
       id = S.chat ? '' : S.peek,
       next = shown && id && id !== shown,
       moved = shownAt !== S.at.name + S.at.arg
@@ -1097,6 +1108,7 @@ const App = (() => {
     history.replaceState({ entry }, '')
     S.at = read(location.hash)
     screens[S.at.name].enter?.(S.at.arg, {})
+    if (Data.early) take(Data.early())
     render()
     return refresh()
   }
@@ -1118,6 +1130,7 @@ const App = (() => {
     offers,
     after: (f) => drawn.push(f),
     typeOf,
+    kinOf,
     rec,
     iconOf,
     unread,

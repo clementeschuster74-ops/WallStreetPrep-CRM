@@ -35,6 +35,7 @@
     },
     {
       peeks: true,
+      history: true,
       enter: () => {
         most = 100
       },
