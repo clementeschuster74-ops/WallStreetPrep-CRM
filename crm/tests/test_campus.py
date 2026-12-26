@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
@@ -56,7 +57,9 @@ class Web(unittest.TestCase):
                     raise page
                 if isinstance(page, int):
                     raise HTTPError(url, page, 'no', {}, io.BytesIO())
-                return io.BytesIO(page.encode())
+                answer = io.BytesIO(page.encode())
+                answer.headers = Message()  # not packed
+                return answer
         listed = Path(tmp.name, 'list.json')
         listed.write_text(json.dumps(LIST))
         for what in (mock.patch.object(feeds, 'OPENER', Opener()), mock.patch.object(campus, 'LIST', listed)):
