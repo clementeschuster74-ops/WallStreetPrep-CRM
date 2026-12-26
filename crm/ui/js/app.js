@@ -716,7 +716,7 @@ const App = (() => {
   let folds = []
   const isShut = (id) => S.shut.includes(id)
   const foldHead = (id, face) => {
-    folds.push(id)
+    if (!folds.includes(id)) folds.push(id) // a group drawn by itself is in it already
     return html`<button class="foldhead" data-do="shut" data-id="${id}" aria-expanded="${!isShut(id)}">${icon(isShut(id) ? 'right' : 'down')}${face}</button>`
   }
   /* All of them at once. Call it after what holds the headings is drawn. With nothing to fold it stays, and rests. */
@@ -923,10 +923,12 @@ const App = (() => {
     drawn.forEach((f) => f())
     placeMenus()
   }
+  /* Whether a part of a list can be drawn by itself: nothing is open over the page that the same press closes. */
+  const alone = () => D.loaded && S.at.name === 'list' && !S.dialog && !document.body.classList.contains('menu') && !$('.popwrap > .pop')
   /* The record beside a list, and the rows that are marked as open there: each says in data-of which records it stands for,
      and `here` is the first word of its class. */
   function drawPeek() {
-    if (!D.loaded || S.at.name !== 'list' || S.dialog || document.body.classList.contains('menu') || $('.popwrap > .pop, #main .cellpop') || (S.peek && !rec(S.peek))) return render()
+    if (!alone() || $('#main .cellpop') || (S.peek && !rec(S.peek))) return render()
     for (const e of document.querySelectorAll('#main tr.here')) e.className = e.className.replace(/^here/, '')
     if (S.peek) for (const e of document.querySelectorAll(`#main tr[data-of~="${CSS.escape(S.peek)}"]`)) e.className = 'here' + e.className
     drawPanel()
@@ -1082,7 +1084,7 @@ const App = (() => {
       const id = e.dataset.id
       S.shut = isShut(id) ? S.shut.filter((x) => x !== id) : [...S.shut, id]
       store.set('shut', S.shut)
-      render()
+      screens[S.at.name].fold?.(id) || render()
     },
     shutall: (e) => {
       const l = JSON.parse(e.dataset.ids),
@@ -1315,6 +1317,8 @@ const App = (() => {
     acts,
     offers,
     after: (f) => drawn.push(f),
+    settle: () => drawn.forEach((f) => f()), // once a part of a page was drawn by itself
+    alone,
     typeOf,
     kinOf,
     rec,
@@ -1356,6 +1360,7 @@ const App = (() => {
     count,
     bones,
     broken,
+    drawMenus,
     drawPeek,
     drawChat,
     popped,

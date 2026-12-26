@@ -882,6 +882,51 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), 1)
   })
   /* On a list and on a record only the star and the number on its tab are drawn again: the page must be what a full drawing makes. */
+  flow('a list says what its records, the day and the stars say now, whatever it was asked before', 'home', async (p) => {
+    const bad = await p.evaluate(() => {
+      const { D, S, T } = App,
+        now = () => (App.render(), document.querySelector('#main').innerHTML),
+        out = [],
+        /* The list as it is, and drawn from copies of the same records, of which nothing was asked yet. */
+        check = (what) => {
+          const got = now()
+          App.take({ ...D, records: JSON.parse(JSON.stringify(D.records)) })
+          if (now() !== got) out.push(`${S.at.arg}: ${what}`)
+          return got
+        },
+        change = (id, values) => App.take({ ...D, records: D.records.map((r) => (r.id === id ? { ...r, values: { ...r.values, ...values } } : r)) }),
+        differs = (what, had, run) => {
+          run()
+          const got = check(what)
+          if (got === had) out.push(`${S.at.arg}: ${what} shows nothing`)
+          return got
+        }
+      for (const q of ['', 'summer'])
+        for (const type of ['program', 'firm']) {
+          App.openList(type)
+          S.at = { name: 'list', arg: type }
+          const L = S.lists[type]
+          Object.assign(L, { q: type === 'firm' ? '' : q, by: 'Firm group', where: type === 'firm' ? {} : { Kind: ['Internship'] }, whole: true })
+          let had = check('at first')
+          const r = App.rec(App.order.find((id) => App.rec(id).type === 'program')) || D.records.find((r) => r.type === 'program' && r.values.Status === 'Opened' && r.values.Deadline > Kit.today()),
+            firm = Rules.refRecord({ to: 'firm' }, r.values.Firm, D.records)
+          had = differs('a record changes', had, () => change(r.id, { Deadline: Kit.plus(Kit.today(), 1), Status: 'Opened', Region: 'US', Cycle: T.program.now }))
+          had = differs('the firm it names changes', had, () => change(firm.id, { 'Firm type': firm.values['Firm type'] === 'Hedge fund' ? 'Consulting' : 'Hedge fund' }))
+          had = differs('one is added', had, () => App.take({ ...D, records: [...D.records, { ...App.rec(r.id), id: `PRG-9${type}${q}` }] }))
+          const today = Kit.today()
+          had = differs('the day', had, () => {
+            window.CRM_TODAY = Kit.plus(today, 3)
+            App.take({ ...D }) // it says which programs are over
+          })
+          delete window.CRM_TODAY
+          had = check('the day it was')
+          had = differs('a star', had, () => (S.stars = [...S.stars, type === 'firm' ? firm.id : r.id]))
+          differs('one is taken out', had, () => App.take({ ...D, records: D.records.filter((x) => x.id !== r.id) }))
+        }
+      return out
+    })
+    A.deepEqual(bad, [])
+  })
   flow('a star leaves every screen as a full drawing of it would, and draws no list for it', 'home', async (p) => {
     const bad = await p.evaluate(async () => {
       const bad = [],
@@ -2020,5 +2065,134 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('#bar [data-do=menu]')
     await p.locator('#f-more').evaluate((e) => e.click())
     A.deepEqual(await p.evaluate(() => [document.body.classList.contains('menu'), document.querySelector('#bar [data-do=menu]').getAttribute('aria-expanded'), !!document.querySelector('#f-more-pop')]), [false, 'false', true])
+  })
+  flow('a cell that opens and closes, a tick and a group that folds draw only what changes, and the page is as it would be', 'programs', async (p, { toast }) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const { draw } = App.screens.list
+      App.screens.list.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart } = document.activeElement
+        return JSON.stringify([
+          ...['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML),
+          [...document.querySelectorAll('#main input, #main select')].map((e) => (e.type === 'checkbox' ? e.checked : e.value)),
+          [id, { ...dataset }, selectionStart, !!document.querySelector('.cellpop:popover-open'), document.querySelector('.tablewrap').scrollTop],
+          App.order,
+        ])
+      }
+    })
+    /* `n`: how often the list is drawn. The page is compared with the one that a whole drawing leaves. */
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const press1 = (q, i = 0) => () => p.locator('#main ' + q).nth(i).evaluate((e) => e.click()),
+      count = (q) => p.locator('#main ' + q).count(),
+      cells = async (what) => {
+        const at = (i) => press1('.grid [data-do=cell]', i)
+        await press(what + ': open a cell', at(0))
+        A.equal(await count('.cellpop'), 1)
+        A.ok(await p.evaluate(() => document.activeElement.closest('.cellpop')), what)
+        await press(what + ': another one', at(4))
+        A.equal(await count('.cellpop'), 1)
+        await press(what + ': Esc', () => p.keyboard.press('Escape'))
+        A.equal(await count('.cellpop'), 0)
+        A.equal(await p.evaluate(() => document.activeElement.dataset.do), 'cell')
+        await press(what + ': open it again', at(4))
+        await press(what + ': Cancel', () => p.click('.cellpop [data-do=editoff]'))
+        await press(what + ': and again', at(0))
+        await press(what + ': press beside it', press1('h1'))
+        A.equal(await count('.cellpop'), 0)
+      },
+      ticks = async (what, q) => {
+        await press(`${what}: tick`, press1(q))
+        A.equal(await count('.bulk'), 1)
+        await press(`${what}: a second one`, press1('.grid tbody [data-in^=choose]', 2))
+        await press(`${what}: all`, press1('[data-in=chooseall]'))
+        await press(`${what}: one less`, press1(q))
+        await press(`${what}: none`, press1('.bulk [data-do=unchoose]'))
+        A.equal(await count('.bulk, #main tr.chosen, #main input:checked, #main input.some'), 0)
+      },
+      folds = async (what) => {
+        const n = await count('tbody tr')
+        await press(`${what}: fold`, press1('.grouphead [data-do=shut]'))
+        A.ok((await count('tbody tr')) < n)
+        await press(`${what}: tick the folded group`, press1('[data-in=choosegroup]'))
+        await press(`${what}: unfold`, press1('.grouphead [data-do=shut]'))
+        A.equal(await count('tbody tr'), n)
+        await press(`${what}: tick it no more`, press1('[data-in=choosegroup]'))
+      }
+    /* Programs under their firm, a firm closed and open. */
+    await ticks('a firm', '[data-in=choosebank]')
+    await folds('programs')
+    await press1('[data-do=bank]')()
+    await ticks('a program', '[data-in=choose]')
+    await folds('an open firm')
+    await cells('programs')
+    /* The record beside the list stays, and its row stays marked. */
+    if (await count('td.title a')) await press1('td.title a')()
+    await ticks('beside a record', '[data-in=choose]')
+    await cells('beside a record')
+    A.equal(await count('tr.here'), 1)
+    /* A row that stands in two groups is ticked in both, and its editor opens in the one that was pressed. */
+    await p.evaluate(() => {
+      const r = App.D.records.find((r) => r.type === 'firm')
+      r.values['Firm type'] = 'Bulge bracket; Middle market'
+      App.openList('firm', { where: {} })
+    })
+    await p.waitForSelector('#main h1:has-text("Firms")')
+    await p.evaluate(() => App.acts.by({ dataset: { f: 'Firm type' } }))
+    const two = await p.evaluate(() => App.D.records.find((r) => r.type === 'firm').id)
+    A.equal(await count(`tr[data-of="${two}"]`), 2)
+    await press('a row in two groups', press1(`[data-in=choose][value="${two}"]`, 1))
+    A.equal(await count(`tr.chosen[data-of="${two}"]`), 2)
+    await press('and no more', press1(`[data-in=choose][value="${two}"]`))
+    await press('its cell', press1(`tr[data-of="${two}"] [data-do=cell]`))
+    A.equal(await count('.cellpop'), 1)
+    await p.keyboard.press('Escape')
+    await cells('firms')
+    await ticks('firms', '[data-in=choose]')
+    await folds('firms')
+    /* What was typed and not saved is left with Esc. Saved and undone, the list is drawn. */
+    const hq = '.grid [data-do=cell][data-f=HQ]'
+    await press1(hq)()
+    await p.fill('.cellpop input', 'Boston, MA')
+    await press('Esc over what was typed', () => p.keyboard.press('Escape'))
+    await press1(hq)()
+    await p.fill('.cellpop input', 'Boston, MA')
+    await p.keyboard.press('Control+Enter')
+    await toast('saved')
+    await press('a tick after a save', press1('[data-in=choose]'))
+    await press('a cell after a save', press1(hq, 1))
+    await p.keyboard.press('Escape')
+    /* A table that shows only its first rows gets others when a group folds: the list is drawn. */
+    await p.evaluate(() => ((App.S.lists.firm.most = 3), App.render()))
+    await press('fold where not every row shows', press1('.grouphead [data-do=shut]'), 1)
+    await press('unfold there', press1('.grouphead [data-do=shut]'), 1)
+    /* A press that also closes a menu takes a whole drawing. */
+    await p.click('#f-more')
+    await press1('.grid [data-do=cell]')()
+    A.deepEqual([await count('.popwrap > .pop'), await count('.cellpop')], [0, 1])
+  })
+  flow('a box that is pressed while an editor is open keeps its tick', 'firms', async (p) => {
+    const box = async () => {
+        const at = await p.locator('#main [data-in=choose]').nth(4).locator('..').boundingBox()
+        await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2) // with the mouse: the press closes the editor before the box is read
+      },
+      chosen = () => p.evaluate(() => App.S.lists.firm.chosen.length)
+    for (const editor of ['.grid [data-do=cell][data-f=HQ] >> nth=8', '#peek [data-do=edit] >> nth=1']) {
+      if (editor.startsWith('#peek')) await p.click('#main td.title a >> nth=1')
+      for (const n of [1, 0]) {
+        await p.locator(editor).evaluate((e) => e.click())
+        await p.waitForSelector('.cellpop')
+        await box()
+        A.equal(await p.locator('.cellpop').count(), 0)
+        A.equal(await chosen(), n, editor)
+        A.equal(await p.locator('#main tr.chosen').count(), n)
+      }
+    }
   })
 })

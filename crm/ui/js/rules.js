@@ -261,7 +261,7 @@ const Rules = ((schema) => {
     if (all?.n !== records.length) names.set(records, (all = { n: records.length, of: Object.create(null) }))
     let x = all.of[type]
     if (x) return x
-    x = { id: new Map(), title: new Map(), short: null }
+    x = { id: new Map(), title: new Map(), short: null, asked: new Map() }
     records.forEach((r, i) => {
       if (r.type !== type) return
       const t = fold(titleOf(r))
@@ -272,8 +272,12 @@ const Rules = ((schema) => {
   }
   function refRecord(f, value, records) {
     if (!value) return undefined
-    const x = byName(records, f.to),
-      a = x.id.get(value),
+    const x = byName(records, f.to)
+    if (!x.asked.has(value)) x.asked.set(value, lookUp(f, value, records, x)) // many records name the same few
+    return x.asked.get(value)
+  }
+  function lookUp(f, value, records, x) {
+    const a = x.id.get(value),
       b = x.title.get(fold(value)),
       i = a === undefined ? b : b === undefined ? a : Math.min(a, b)
     if (i !== undefined) return records[i]
@@ -715,7 +719,8 @@ const Rules = ((schema) => {
         // Firms still open programs for one season while the next is open. That is no guide to when a season opens.
         !(v.Status === 'Opened' && v['Opened on'] && days(v['Opened on'], x.values['Opened on']) < 180),
     )
-    const named = same.filter((x) => noYear(x.values['Program name']) === noYear(v['Program name'])),
+    const own = same.length && noYear(v['Program name']),
+      named = same.filter((x) => noYear(x.values['Program name']) === own),
       one = named.length ? named : same.filter((x) => v.Track && x.values.Track === v.Track)
     return one.length === 1 ? { day: one[0].values['Opened on'], from: one[0] } : { day: '' }
   }
