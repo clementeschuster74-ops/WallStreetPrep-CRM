@@ -5200,7 +5200,7 @@
    "type": "firm",
    "values": {
     "Firm": "TPG",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Growth equity",
     "Early careers page": "https://www.tpg.com/careers",
     "Website domain": "tpg.com"
    }
@@ -5210,7 +5210,7 @@
    "type": "firm",
    "values": {
     "Firm": "Warburg Pincus",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Growth equity",
     "Early careers page": "https://www.warburgpincus.com/careers",
     "Website domain": "warburgpincus.com"
    }
@@ -5230,7 +5230,7 @@
    "type": "firm",
    "values": {
     "Firm": "Carlyle",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.carlyle.com/careers",
     "Website domain": "carlyle.com"
    }
@@ -5240,7 +5240,7 @@
    "type": "firm",
    "values": {
     "Firm": "Apollo Global Management",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.apollo.com/careers",
     "Website domain": "apollo.com"
    }
@@ -5250,7 +5250,7 @@
    "type": "firm",
    "values": {
     "Firm": "General Atlantic",
-    "Firm type": "Private equity",
+    "Firm type": "Growth equity; Venture capital",
     "Early careers page": "https://www.generalatlantic.com/careers",
     "Website domain": "generalatlantic.com"
    }
@@ -7229,7 +7229,7 @@
    "type": "firm",
    "values": {
     "Firm": "KKR",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.kkr.com/careers/student-careers/student-career-opportunities",
     "Website domain": "kkr.com"
    }
@@ -7419,7 +7419,7 @@
    "type": "firm",
    "values": {
     "Firm": "Audax Group",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.audaxgroup.com/careers",
     "Website domain": "audaxgroup.com"
    }
@@ -7439,7 +7439,7 @@
    "type": "firm",
    "values": {
     "Firm": "Norwest",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Growth equity",
     "Early careers page": "https://www.norwest.com/careers",
     "Website domain": "norwest.com"
    }
@@ -7459,7 +7459,7 @@
    "type": "firm",
    "values": {
     "Firm": "Bain Capital",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.baincapital.com/careers",
     "Website domain": "baincapital.com"
    }
@@ -7489,7 +7489,7 @@
    "type": "firm",
    "values": {
     "Firm": "ICONIQ Capital",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Growth equity; Venture capital",
     "Early careers page": "https://www.iconiqcapital.com/careers",
     "Website domain": "iconiqcapital.com"
    }
@@ -7529,7 +7529,7 @@
    "type": "firm",
    "values": {
     "Firm": "Battery Ventures",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Private equity; Venture capital",
     "Early careers page": "https://www.battery.com",
     "Website domain": "battery.com"
    }
@@ -7579,7 +7579,7 @@
    "type": "firm",
    "values": {
     "Firm": "PSP Investments",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.investpsp.com/en/careers",
     "Website domain": "investpsp.com"
    }
@@ -7589,7 +7589,7 @@
    "type": "firm",
    "values": {
     "Firm": "StepStone Group",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Venture capital",
     "Early careers page": "https://www.stepstonegroup.com/careers",
     "Website domain": "stepstonegroup.com"
    }
@@ -7609,7 +7609,7 @@
    "type": "firm",
    "values": {
     "Firm": "Long Ridge Equity Partners",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Growth equity",
     "Early careers page": "https://www.long-ridge.com",
     "Website domain": "long-ridge.com"
    }
@@ -7619,7 +7619,7 @@
    "type": "firm",
    "values": {
     "Firm": "Level Equity",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Private equity; Growth equity or VC",
     "Early careers page": "https://www.levelequity.com",
     "Website domain": "levelequity.com"
    }
@@ -7759,7 +7759,7 @@
    "type": "firm",
    "values": {
     "Firm": "Bessemer Venture Partners",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Venture capital",
     "Early careers page": "https://www.bvp.com/careers",
     "Website domain": "bvp.com"
    }
@@ -8239,7 +8239,7 @@
    "type": "firm",
    "values": {
     "Firm": "Insight Partners",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Growth equity; Venture capital",
     "Early careers page": "https://www.insightpartners.com/careers",
     "Website domain": "insightpartners.com"
    }
@@ -8249,7 +8249,7 @@
    "type": "firm",
    "values": {
     "Firm": "Blackstone",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.blackstone.com/careers/students/",
     "Website domain": "blackstone.com"
    }
@@ -8289,7 +8289,7 @@
    "type": "firm",
    "values": {
     "Firm": "Ares Management",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.aresmgmt.com/careers",
     "Website domain": "aresmgmt.com"
    }
@@ -8309,7 +8309,7 @@
    "type": "firm",
    "values": {
     "Firm": "Stone Point Capital",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://www.stonepoint.com",
     "Website domain": "stonepoint.com"
    }
@@ -13662,7 +13662,7 @@
    "type": "firm",
    "values": {
     "Firm": "New Mountain Capital",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://job-boards.greenhouse.io/newmountaincapitalllc"
    }
   },
@@ -13671,7 +13671,7 @@
    "type": "firm",
    "values": {
     "Firm": "Onex",
-    "Firm type": "Private equity",
+    "Firm type": "Private equity; Private credit",
     "Early careers page": "https://onex.com/careers",
     "Website domain": "onex.com"
    }
@@ -13709,7 +13709,7 @@
    "type": "firm",
    "values": {
     "Firm": "Kleiner Perkins",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Venture capital",
     "Early careers page": "https://www.kleinerperkins.com/fellows/",
     "Website domain": "kleinerperkins.com"
    }
@@ -13719,7 +13719,7 @@
    "type": "firm",
    "values": {
     "Firm": "8VC",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Venture capital",
     "Early careers page": "https://www.8vc.com/fellowships",
     "Website domain": "8vc.com"
    }
@@ -13729,7 +13729,7 @@
    "type": "firm",
    "values": {
     "Firm": "Khosla Ventures",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Venture capital",
     "Early careers page": "https://jobs.khoslaventures.com/jobs",
     "Website domain": "khoslaventures.com"
    }
@@ -13769,7 +13769,7 @@
    "type": "firm",
    "values": {
     "Firm": "Andreessen Horowitz (a16z)",
-    "Firm type": "Growth equity or VC",
+    "Firm type": "Venture capital",
     "Early careers page": "https://a16z.com/college-talent/",
     "Website domain": "a16z.com"
    }

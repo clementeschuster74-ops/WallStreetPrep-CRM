@@ -389,8 +389,9 @@
       label = html`<label for="${id}">${R.label(f)}</label>`
     if (f.kind === 'list') {
       const now = r.values[n],
-        ok = R.schema.lists[f.list].includes(now)
-      return html`<span class="cell ${p ? 'bad' : ''}">${label}<select id="${id}" data-in="cell" data-i="${i}" data-f="${n}" aria-invalid="${!!p}"><option value="">${p ? 'Choose' : 'Not set'}</option>${R.schema.lists[f.list].map((w) => html`<option value="${w}" ${ok && w === now ? html`selected` : ''}>${w}</option>`)}</select>${p ? html`<small class="bad">${v ? `“${v}” is not one of the choices` : p}</small>` : ''}</span>`
+        ok = !!now && !p,
+        l = R.schema.lists[f.list]
+      return html`<span class="cell ${p ? 'bad' : ''}">${label}<select id="${id}" data-in="cell" data-i="${i}" data-f="${n}" aria-invalid="${!!p}"><option value="">${p ? 'Choose' : 'Not set'}</option>${(ok && !l.includes(now) ? [now, ...l] : l).map((w) => html`<option value="${w}" ${ok && w === now ? html`selected` : ''}>${f.many ? R.parts(f, w).join(', ') : w}</option>`)}</select>${p ? html`<small class="bad">${v ? `“${v}” is not one of the choices` : p}</small>` : ''}</span>`
     }
     if (p || f.kind !== 'long')
       return html`<span class="cell ${p ? 'bad' : ''}">${label}<input id="${id}" type="text" data-in="cell" data-i="${i}" data-f="${n}" value="${v}" aria-invalid="${!!p}" autocomplete="off">${p ? html`<small class="bad">${p}</small>` : ''}</span>`

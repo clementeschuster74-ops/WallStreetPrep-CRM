@@ -169,7 +169,7 @@ def snapshot(folder, seen, kept, read_sql=True):
         database.make(folder / 'records.db', database.tables(seen, dt.date.today())).close()
         lines.append(database.about())
     put('conversations.jsonl', [{'title': t['title'], 'at': t['at'], 'said': [f'{m["who"]}: {m["text"]}' for m in t['messages'] if m.get('text') and not m.get('plain')]} for t in kept['threads']], 'earlier conversations, newest first. Look here when the person refers to something said before')
-    (folder / 'schema.json').write_text(json.dumps({'types': {k: [{n: f[n] for n in ('name', 'kind', 'list', 'to', 'need') if n in f} for f in t['fields']] for k, t in schema['types'].items()}, 'lists': schema['lists']}, ensure_ascii=False, indent=1), encoding='utf-8')
+    (folder / 'schema.json').write_text(json.dumps({'types': {k: [{n: f[n] for n in ('name', 'kind', 'list', 'many', 'to', 'need') if n in f} for f in t['fields']] for k, t in schema['types'].items()}, 'lists': schema['lists']}, ensure_ascii=False, indent=1), encoding='utf-8')
     return '\n'.join(lines)
 
 
@@ -324,9 +324,10 @@ def view_of(v, records):
         f = field_of(v['type'], w['field'])
         if not f:
             return None  # a filter that lost a part would show the wrong records
-        have = {r['values'].get(f['name']) for r in records if r['type'] == v['type']}
-        good = [x if x in ('', 'any') or f['kind'] == 'date' and re.fullmatch(r'next \d{1,3} days', x) or x in have else intake.term(f['list'], x) if f['kind'] == 'list' else None for x in w['values']]
-        if not good or any(x is None or x == '' and y != '' for x, y in zip(good, w['values'])):
+        have = {x for r in records if r['type'] == v['type'] for x in intake.several(f, r['values'].get(f['name']))}
+        words = [x for y in w['values'] for x in intake.several(f, y)]
+        good = [x if x in ('', 'any') or f['kind'] == 'date' and re.fullmatch(r'next \d{1,3} days', x) or x in have else intake.term(f['list'], x) if f['kind'] == 'list' else None for x in words]
+        if not good or any(x is None or x == '' and y != '' for x, y in zip(good, words)):
             return None
         where[f['name']] = good
     return dict(type=v['type'], where=where, sort=v['sort'] if field_of(v['type'], v['sort']) else '')

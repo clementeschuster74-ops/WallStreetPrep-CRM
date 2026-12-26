@@ -680,8 +680,28 @@ test('every type of firm is in one group, and the groups stand in the order of t
   A.equal(R.groupOf('Regional bank'), 'Middle market')
   A.ok(R.rank(['a', 'b'], 'new') > R.rank(['a', 'b'], 'b'), 'a choice the page does not know yet comes last, not first')
   // Banks first and trading last, the same in both lists, so that neither way of grouping puts a type out of its place.
-  A.deepEqual(R.schema.lists['Firm group'], ['Bulge bracket', 'Elite boutique', 'Middle market', 'Merchant bank', 'Private equity, credit and VC', 'Hedge fund', 'Asset and wealth management', 'Consulting, tax and audit', 'Other', 'Trading and quant'])
+  A.deepEqual(R.schema.lists['Firm group'], ['Bulge bracket', 'Elite boutique', 'Middle market', 'Merchant bank', 'Private equity', 'Growth equity', 'Venture capital', 'Private credit', 'Growth equity or VC, to sort', 'Hedge fund', 'Asset and wealth management', 'Consulting, tax and audit', 'Other', 'Trading and quant'])
   A.deepEqual(R.schema.lists['Firm type'], R.schema.lists['Firm group'].flatMap((k) => g[k]))
+})
+test('a firm that does several things is in each of those groups, and its program where it is for', () => {
+  const Groups = new Function('Rules', 'Query', 'Kit', `${src('../js/groups.js')};return Groups`)(R, Query, { today: () => '2026-12-24', show: (v) => v }),
+    both = { ...house, values: { ...house.values, 'Firm type': 'Private equity; Private credit' } },
+    l = [
+      both,
+      role('any', { 'Program name': 'Summer Analyst' }),
+      role('name', { 'Program name': 'Private Credit Summer Analyst', Track: 'Private equity' }),
+      role('part', { 'Program name': 'Summer Analyst', Division: 'Direct Lending' }),
+      role('track', { 'Program name': 'Summer Analyst', Track: 'Private equity' }),
+      role('else', { 'Program name': 'Summer Analyst', Track: 'Accounting' }),
+    ],
+    of = (type, by) => Object.fromEntries(Groups.make(type, by, l.filter((r) => r.type === type), l).map((g) => [g.key, g.rows.map((r) => r.id).join()])),
+    find = (type, where) => Query.run(l, { type, where }).map((r) => r.id)
+  A.deepEqual(of('firm', 'Firm group'), { 'Private equity': house.id, 'Private credit': house.id })
+  A.deepEqual(of('program', 'Firm group'), { 'Private equity': 'any,track,else', 'Private credit': 'any,name,part,else' })
+  A.deepEqual(find('firm', { 'Firm group': ['Private equity', 'Private credit'] }), [house.id], 'one record, however many of its groups are asked for')
+  A.deepEqual(find('firm', { 'Firm type': ['Private credit'] }), [house.id])
+  A.deepEqual(find('program', { 'Firm group': ['Private credit'] }).sort(), ['any', 'else', 'name', 'part'])
+  for (const t in R.schema.forType) A.ok(R.schema.lists['Firm type'].includes(t) && R.schema.forType[t].tracks.every((x) => R.schema.lists.Track.includes(x)), t)
 })
 test('a firm is found by each season it recruits for', () => {
   const l = [role('a', {}), role('b', { Cycle: 'Full-time 2028' })]

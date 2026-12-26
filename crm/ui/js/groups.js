@@ -3,10 +3,15 @@ const Groups = (() => {
   const R = Rules,
     TINTS = 10
   const ORDER = [4, 1, 3, 8, 0, 5, 2, 7, 6, 9] // the tints of css/app.css, set so that neighbors in a list differ and a firm type is not mistaken for another kind of tag
+  const FIRMS = [4, 1, 3, 8, 0, 5, 2, 7, 9, 6] // the same, with gray for the firms that are still to be sorted
   const tint = (f, v) => {
     const l = f?.kind === 'list' && R.schema.lists[f.list]
     if (f?.list === 'Standing' && l.includes(v)) return [0, 5, 3, 9][l.indexOf(v)] ?? 9 // the lowest is gray
-    return l ? ORDER[(Math.max(0, l.indexOf(v)) + (/^Firm (type|group)$/.test(f.list) ? 0 : 4)) % TINTS] : 6
+    if (/^Firm (type|group)$/.test(f?.list)) {
+      const g = R.schema.lists['Firm group']
+      return FIRMS[Math.max(0, (g.includes(v) ? g : l).indexOf(v)) % TINTS] // "Private equity" has one color, as a type and as a group
+    }
+    return l ? ORDER[(Math.max(0, l.indexOf(v)) + 4) % TINTS] : 6
   }
   const monday = (v) => Kit.plus(v, -((new Date(v + 'T00:00:00Z').getUTCDay() + 6) % 7)),
     short = (v) => Kit.show(v, { month: 'short', day: 'numeric' })
@@ -70,14 +75,16 @@ const Groups = (() => {
       ...(t.worked || []).filter((w) => ['field', 'group', 'part', 'side'].includes(w.show)).map((w) => Query.column(type, w.name)),
     ]
   }
-  function make(type, by, rows, records) {
+  /* A record with several choices, such as a firm for private equity and private credit, stands under each of them that `only` lets through. */
+  function make(type, by, rows, records, only = () => true) {
     const f = by && Query.column(type, by)
     if (!f) return [{ key: 'all', rows }]
     const m = new Map()
-    for (const r of rows) {
-      const p = place(r, f, Query.held(r, by, records), type)
-      m.has(p.key) ? m.get(p.key).rows.push(r) : m.set(p.key, { ...p, rows: [r] })
-    }
+    for (const r of rows)
+      for (const v of f.many ? Query.parts(type, by, Query.held(r, by, records), records).filter(only) : [Query.held(r, by, records)]) {
+        const p = place(r, f, v, type)
+        m.has(p.key) ? m.get(p.key).rows.push(r) : m.set(p.key, { ...p, rows: [r] })
+      }
     return [...m.values()].sort((a, b) => (a.sort < b.sort ? -1 : 1))
   }
   return { make, choices, tint, TINTS }

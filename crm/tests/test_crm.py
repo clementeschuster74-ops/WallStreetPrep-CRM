@@ -90,7 +90,7 @@ class Watching(Base):
         kinds = json.loads((store.HERE / 'schema.json').read_text(encoding='utf-8'))['lists']['Firm type']
         rows = {r['Firm']: r for r in watch.firms(read)}
         for s in listed:
-            self.assertIn(rows[s['firm']]['Firm type'], kinds, s['firm'])
+            self.assertLessEqual(set(rows[s['firm']]['Firm type'].split('; ')), set(kinds), s['firm'])
             self.assertEqual('provider' in s, any(x['id'] == s['id'] for x in read), s['id'])
 
     def test_the_day_a_site_drops_old_postings_is_not_a_deadline(self):

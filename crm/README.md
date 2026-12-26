@@ -206,6 +206,8 @@ on a disk that stays, with a backup. To move a CRM from a Mac to the server, mov
 
 - **A field, a list term or a kind of record**: a line in `schema.json`. A column under `worked` is counted from the records
   that point at it (programs, next deadline, a season's opening, the group of a firm, the seasons it recruits for) and never typed. `groups` is the menu.
+  `many` on a list field lets it hold several choices, joined by "; " in the order of the list. Which of its firm's types a program is for is
+  worked out twice, for the page (`typesFor` in `ui/js/rules.js`) and for Ask (`types_for` in `engine/lookup.py`): change both.
 - **A firm's job board**: an entry in `engine/boards.json`. `provider` is one of the readers in `feeds.py`.
   Without a `provider` the firm has a record and is followed by search and by people, because there is no board we may read.
 - **A university's calendar**: an entry in `engine/campus.json`. `school` is the name as it is saved here, letter for

@@ -451,7 +451,9 @@ const App = (() => {
           ? new Date(`2000-01-01T${v}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
         : f?.kind === 'ref'
           ? R.titleOf(R.refRecord(f, v, D.records) || { type: f.to, values: { [T[f.to].title]: v } })
-          : v
+          : f?.many
+            ? R.parts(f, v).join(', ')
+            : v
   /* A small square with a record's first letters, so rows are found by shape and color as well as by name. */
   const HUES = 9,
     hue = (t) => [...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES
@@ -591,7 +593,7 @@ const App = (() => {
       r.type === 'program' && R.sideOf(r.values) !== T.program.split.now ? R.sideOf(r.values) : '',
       r.values.School && r.type !== 'school' ? several(r) || r.values.School : '',
       r.type === 'program' ? r.values.Cycle : '',
-      r.type === 'firm' ? r.values['Firm type'] : '',
+      r.type === 'firm' ? (r.values['Firm type'] || '').replaceAll('; ', ', ') : '',
       r.type === 'firm' ? r.values.HQ : '',
       r.type === 'school' ? r.values.City : '',
       r.type === 'question' || r.type === 'material' ? r.values.Topic : '',

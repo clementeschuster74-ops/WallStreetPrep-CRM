@@ -4,7 +4,7 @@
     { html, icon, plural, store } = Kit,
     PAGE = 200
   const LAID = 2, // goes up when lists start out another way, so that one kept in the browser starts over once
-    laidOf = (type) => LAID + ({ school: 1, program: 2 }[type] || 0) // schools start by rank now, programs with their dates and their region
+    laidOf = (type) => LAID + ({ school: 1, program: 3, firm: 1 }[type] || 0) // schools start by rank now, programs with their dates and their region, and firms have other groups
   const fresh = (type) => ({
     laid: laidOf(type),
     q: '',
@@ -79,6 +79,11 @@
   /* The firms of a group that have nothing posted, so that a group never looks as if they were all of it. Not under a filter that is about
      the programs: there, "nothing posted" would say too much. */
   const ABOUT = ['Firm group', 'Firm type', 'Firm']
+  /* A firm stands in each of its groups. A list narrowed to one of them has only that one, and not the firm's others beside it. */
+  const within = (L) => {
+    const { [L.by]: own, 'Firm type': types, 'Firm group': groups } = L.where
+    return (v) => (own?.length ? Query.fits(v, own) : L.by === 'Firm group' && types?.length ? types.some((t) => R.groupOf(t) === v) : L.by === 'Firm type' && groups?.length ? groups.includes(R.groupOf(v)) : true)
+  }
   const without = (type, L) => {
     const t = T[type],
       out = new Map()
@@ -87,13 +92,13 @@
     const f = R.fieldOf(type, t.each),
       about = Object.fromEntries(ABOUT.slice(0, 2).map((k) => [k, L.where[k] || []])),
       named = L.where[t.each] || [],
-      has = new Set(Query.run(D.records, { type, where: L.where }).map((r) => R.refRecord(f, r.values[t.each], D.records)?.id)),
+      split = (r) => Query.parts(r.type, L.by, Query.held(r, L.by, D.records), D.records), // a firm can have a program in one of its groups and none in the other
+      has = new Set(Query.run(D.records, { type, where: L.where }).flatMap((r) => split(r).map((k) => R.refRecord(f, r.values[t.each], D.records)?.id + '|' + k))),
       words = R.fold(L.q).split(' ').filter(Boolean)
     for (const r of Query.run(D.records, { type: f.to, where: about, sort: t.each })) {
       const name = ' ' + R.fold(R.titleOf(r))
-      if (has.has(r.id) || (named.length && !named.includes(R.titleOf(r))) || !words.every((w) => name.includes(' ' + w))) continue
-      const k = Query.held(r, L.by, D.records)
-      out.has(k) ? out.get(k).push(r) : out.set(k, [r])
+      if ((named.length && !named.includes(R.titleOf(r))) || !words.every((w) => name.includes(' ' + w))) continue
+      for (const k of split(r).filter((k) => within(L)(k) && !has.has(r.id + '|' + k))) out.has(k) ? out.get(k).push(r) : out.set(k, [r])
     }
     return out
   }
@@ -102,7 +107,7 @@
       cut = false
     const none = without(type, L),
       by = none.size && Query.column(type, L.by),
-      made = Groups.make(type, L.by, rows.map(App.was), D.records),
+      made = Groups.make(type, L.by, rows.map(App.was), D.records, within(L)),
       bare = [...none.keys()].filter((k) => k && !made.some((g) => g.key === k)).map((k) => ({ key: k, label: k, sort: R.rank(R.schema.lists[by.list], k), tint: Groups.tint(by, k), rows: [] }))
     return [...made, ...bare].sort((a, b) => (bare.length ? (a.sort < b.sort ? -1 : 1) : 0)).map((g) => ({ ...g, rest: none.get(g.key) || [] })).map((g) => {
       const id = [type, L.by, g.key].join('|'),
@@ -441,9 +446,9 @@
     if (f.name === T[type].each) return [212, 166] // the name that each row goes by
     if (type === 'program' && COMPACT[f.name]) return COMPACT[f.name]
     const longest = f.kind === 'list' ? Math.max(...R.schema.lists[f.list].map((v) => v.length)) : 0,
-      body = f.kind === 'list' ? Math.min(228, longest * 7 + 64) : WIDE[f.number ? 'count' : f.kind] || 160
+      body = f.many ? 250 : f.kind === 'list' ? Math.min(228, longest * 7 + 64) : WIDE[f.number ? 'count' : f.kind] || 160
     const ideal = Math.ceil(Math.max(body, R.label(f).length * 6.9 + 44)) // its whole heading, with the icon
-    return [ideal, Math.min(ideal, f.kind === 'list' ? Math.min(136, longest * 7 + 54) : LEAST[f.number ? 'count' : f.kind] || 96)]
+    return [ideal, Math.min(ideal, f.many ? 216 : f.kind === 'list' ? Math.min(136, longest * 7 + 54) : LEAST[f.number ? 'count' : f.kind] || 96)]
   }
   /* The columns of any table: a number is a width that never changes, a pair is [what it needs, its least], and 0 is the one column that
      takes the rest. `cqw` is the room the table has (see .tablewrap and .boxed-grid). */
@@ -557,6 +562,11 @@
     if (!v) return html`<span class="none" aria-label="Nothing saved">–</span>`
     if (Query.several(r, f.name, D.records)) return App.reach(r, 'list')
     if (f.kind === 'ref') return App.chip(f, v)
+    if (f.many) {
+      const l = R.parts(f, Query.held(r, f.name, D.records)),
+        tag = (x) => html`<span class="pill h${Groups.tint(f, x)}" title="${l.join(', ')}">${x}</span>`
+      return l.length > 1 ? html`<span class="tags">${l.map(tag)}</span>` : tag(l[0])
+    }
     if (T[type].tags?.includes(f.name)) return html`<span class="pill h${Groups.tint(f, v)}" title="${v}">${v}</span>`
     if (f.kind === 'date') {
       const d = Query.held(r, f.name, D.records),
@@ -587,18 +597,18 @@
     }
     const every = groups.flatMap((g) => g.rows),
       pickGroup = (key, name, rows) => (rows.length ? pick(html`data-in="choosegroup" data-key="${key}"`, rows, `Choose ${rows.length === 1 ? 'the one' : `all ${rows.length.toLocaleString('en-US')}`} in ${name}`) : D.readOnly ? '' : html`<span class="pickbox"></span>`)
-    const line = (r, under) =>
+    const line = (r, under, at) =>
       html`<tr data-key="tr-${r.id}" class="${S.peek === r.id ? 'here' : ''} ${chosen.has(r.id) ? 'chosen' : ''} ${under === true ? 'child' : under ? 'sole' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${chosen.has(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
         (f) =>
           f.name === t.title
             ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${jobs(type, L) ? '' : App.jobTag([r])}${sideOf(type, L.where) ? '' : App.sideTag([r])}</a>${App.lock(r)}</td>`
             : under === true && f.name === t.each
             ? html`<td class="blankcell"></td>`
-            : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : f.name === 'Visa sponsorship' ? Query.held(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.cell.in !== 'record' && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${(under && dated(f, r)) || cell(type, f, r)}${f.fixed || (under && f.name.startsWith('Opened')) || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" data-tip="${r.values[f.name] ? 'Change' : 'Add'}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
+            : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : f.name === 'Visa sponsorship' ? Query.held(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.cell.at === at && S.cell.in !== 'record' && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${(under && dated(f, r)) || cell(type, f, r)}${f.fixed || (under && f.name.startsWith('Opened')) || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" data-at="${at}" data-tip="${r.values[f.name] ? 'Change' : 'Add'}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
       )}</tr>`
     /* A firm with several programs: what is true of them, and the way down to each. A firm with one shows that one. */
-    const unit = (u) => {
-      if (u.rows.length < 2) return line(u.rows[0], eachOf(type, L) && 'sole')
+    const unit = (u, at) => {
+      if (u.rows.length < 2) return line(u.rows[0], eachOf(type, L) && 'sole', at)
       const f = R.refRecord(R.fieldOf(type, t.each), u.firm, D.records),
         name = f ? R.titleOf(f) : u.firm,
         open = opened(L, u),
@@ -617,7 +627,7 @@
               ? html`<td class="title">${down(face === t.title && !cols.some((x) => x.name === t.each) ? html`${who}${n}` : n)}</td>`
               : ((x) => html`<td data-l="${R.label(c)}" class="${isNumber(c) ? 'num' : ''} ${x ? 'term' : 'blankcell'}">${x || html`<span class="none" aria-label="Nothing saved">–</span>`}</td>`)(ofAll(type, c, u.rows, main, L.sort)),
         )}</tr>`,
-        ...(open ? u.rows.map((r) => line(r, true)) : []),
+        ...(open ? u.rows.map((r) => line(r, true, at)) : []),
       ]
     }
     /* The rest of a group's firms, behind one line at its end. */
@@ -633,7 +643,8 @@
           ? g.rest.map((f) => {
               const page = f.values['Early careers page'],
                 sought = D.gaps?.looked?.[f.values.Firm],
-                had = R.worksOut('firm', 'Recruiting for') ? Query.text(f, 'Recruiting for', D.records) : ''
+                its = Query.parts(f.type, L.by, Query.held(f, L.by, D.records), D.records).length > 1 ? Query.run(D.records, { type, where: { ...L.where, 'Firm group': [], 'Firm type': [], [t.each]: [R.titleOf(f)] } }) : [], // what it has in its other groups
+                had = its.length ? `${its.length === 1 ? 'one' : its.length}, for ${[...new Set(its.flatMap((r) => Query.parts(type, L.by, Query.held(r, L.by, D.records), D.records)))].join(' and ').toLowerCase()}` : R.worksOut('firm', 'Recruiting for') ? Query.text(f, 'Recruiting for', D.records) : ''
               return html`<tr class="restline ${S.peek === f.id ? 'here' : ''}" data-key="none-${f.id}"><td class="tick">${App.star(f)}</td><td class="title" colspan="${span - 1}"><div class="restrow"><a href="#${f.id}" data-do="open" data-id="${f.id}">${App.mark(f)}${App.fit(R.titleOf(f))}</a><small>${had ? `Has ${had}` : sought ? html`<span title="Looked up ${Kit.day(sought.day)}">${sought.why}</span>` : ''}</small>${page ? html`<a class="link" href="${page}" target="_blank" rel="noopener noreferrer">Careers page${icon('out')}</a>` : ''}</div></td></tr>`
             })
           : []),
@@ -649,7 +660,7 @@
               html`${g.ref ? html`${of ? App.mark(of) : ''}<b>${of ? R.titleOf(of) : g.label}</b>` : html`<b class="pill h${g.tint}">${g.label}</b>`}<small>${howMany(type, L, g.key, g.rows, g.n, g.rest.length)}</small>`,
             ) // "Collapse all" folds the groups further down too
         if (!g.here) return ''
-        return html`<tbody data-key="g-${g.key}" data-g="${g.key}">${g.label ? html`<tr class="grouphead"><td colspan="${span}">${pickGroup(g.key, of ? R.titleOf(of) : g.label, g.rows)}${name}</td></tr>` : ''}${g.shown.map(unit)}${g.rest.length && !g.shut && g.shown.length === g.n ? others(g) : ''}</tbody>`
+        return html`<tbody data-key="g-${g.key}" data-g="${g.key}">${g.label ? html`<tr class="grouphead"><td colspan="${span}">${pickGroup(g.key, of ? R.titleOf(of) : g.label, g.rows)}${name}</td></tr>` : ''}${g.shown.map((u) => unit(u, String(g.key)))}${g.rest.length && !g.shut && g.shown.length === g.n ? others(g) : ''}</tbody>`
       })}
       ${nothing ? html`<tbody><tr class="grouphead"><td colspan="${span}">${nothing}</td></tr></tbody>` : ''}
       ${left ? html`<tbody class="ends" data-key="more"><tr class="more"><td colspan="${span}"><button class="btn quiet" data-do="moreof">Show ${Math.min(PAGE, left)} more of ${left.toLocaleString('en-US')}</button></td></tr></tbody>` : ''}
@@ -671,7 +682,7 @@
       g = R.fieldOf(type, L.group) || groups[0],
       opts = R.schema.lists[g.list],
       cols = [...opts, '']
-        .map((v) => [v, rows.filter((r) => (r.values[g.name] || '') === v)])
+        .map((v) => [v, rows.filter((r) => R.parts(g, r.values[g.name]).includes(v))])
         .filter(([v, l]) => l.length || (g.name === 'Status' && v))
     return html`<div class="boardbar">Grouped by ${menu('group', html`${App.fieldIcon(g)}<b>${R.label(g)}</b>${icon('down')}`, () => html`<div class="checks">${groups.map((f) => html`<button class="line ${f === g ? 'on' : ''}" data-do="group" data-f="${f.name}">${R.label(f)}</button>`)}</div>`)}${D.readOnly ? '' : html`<span class="hint">Drag a card to change its ${R.label(g).toLowerCase()}.</span>`}</div>
       <div class="board" tabindex="0" role="region" aria-label="Board">${cols.map(([v, l]) => html`<section class="col" data-drop="${v}" data-f="${g.name}"><h3>${v ? App.pill(v) : html`<span class="pill">Blank</span>`}<span class="count">${l.length}</span></h3><ul>${l.slice(0, 40).map((r) => html`<li data-key="card-${r.id}"><a class="card" href="#${r.id}" data-do="open" data-id="${r.id}" draggable="${!D.readOnly && !!v}"><span class="lead">${App.mark(r)}<b>${R.titleOf(r)}</b></span><small>${App.under(r)}</small>${r.values.Deadline && r.values.Status === 'Opened' ? value(type, R.fieldOf(type, 'Deadline'), r.values.Deadline, r) : ''}</a></li>`)}</ul>${l.length > 40 ? html`<p class="hint">and ${l.length - 40} more</p>` : ''}${D.readOnly || !v ? '' : html`<button class="btn quiet" data-do="addtype" data-type="${type}" data-f="${g.name}" data-v="${v}">${icon('plus')}Add</button>`}</section>`)}</div>`
@@ -946,7 +957,7 @@
     },
     chooseall: (e) => {
       const L = state()
-      L.chosen = e.checked ? laid(S.at.arg, L, found(S.at.arg, L)).flatMap((g) => g.rows.map((r) => r.id)) : []
+      L.chosen = e.checked ? [...new Set(laid(S.at.arg, L, found(S.at.arg, L)).flatMap((g) => g.rows.map((r) => r.id)))] : []
     },
     bulkf: (e) => {
       S.bulk = { f: e.value, v: '' }
@@ -1293,11 +1304,13 @@
     },
   })
   /* Dropping a card on a column opens the change, filled in, so the source is still checked. */
-  let held = ''
+  let held = '',
+    from = ''
   document.addEventListener('dragstart', (e) => {
     const c = e.target.closest?.('.card')
     if (c) {
       held = c.dataset.id
+      from = c.closest('[data-drop]')?.dataset.drop
       e.dataTransfer.effectAllowed = 'move'
       e.dataTransfer.setData('text/plain', held)
     }
@@ -1319,7 +1332,8 @@
     e.preventDefault()
     const r = App.rec(held),
       f = c.dataset.f,
-      v = c.dataset.drop
+      many = R.fieldOf(r.type, f)?.many && R.parts(R.fieldOf(r.type, f), r.values[f]),
+      v = many && c.dataset.drop ? [...new Set([...many.filter((x) => x && x !== from), c.dataset.drop])].join('; ') : c.dataset.drop // of several choices, the one it was dragged from makes way
     held = ''
     c.classList.remove('over')
     if (!v || (r.values[f] || '') === v) return

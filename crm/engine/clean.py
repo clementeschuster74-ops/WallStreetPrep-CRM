@@ -5,7 +5,7 @@ be free of the kept records. So a new field, note or label stays out until someo
 Words a person types themselves (a question's text, a chat) are theirs, and go as they are.
 """
 import intake
-from intake import SCHEMA, SHIPPED, TYPES, fold, link_key, name_of, title_of
+from intake import SCHEMA, SHIPPED, TYPES, fold, link_key, name_of, several, title_of
 
 WRITTEN = ('text', 'long', 'link', 'domain', 'file')  # an edit of these may keep part of what stood there; a date or a choice does not
 
@@ -61,7 +61,7 @@ class Clean:
     def value(self, type_, name, v):
         """What a person wrote or chose, or ''. Names of other records are looked at last, in refs()."""
         f = self.field(type_, name)
-        if not f or f['kind'] == 'list' and v not in self.lists.get(f['list'], ()) or f['kind'] == 'link' and link_key(v) in self.secret:
+        if not f or f['kind'] == 'list' and not set(several(f, v)) <= set(self.lists.get(f['list'], ())) or f['kind'] == 'link' and link_key(v) in self.secret:
             return ''
         return v
 

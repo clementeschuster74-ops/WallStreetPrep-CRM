@@ -53,7 +53,7 @@
     document
       .querySelector(
         cell && cell.in !== 'record'
-          ? `[data-do="cell"][data-id="${cell.id}"][data-f="${CSS.escape(name)}"]`
+          ? `[data-do="cell"][data-id="${cell.id}"][data-f="${CSS.escape(name)}"]${cell.at ? `[data-at="${CSS.escape(cell.at)}"]` : ''}`
           : `[data-do="edit"][data-f="${CSS.escape(name)}"]`,
       )
       ?.focus()
@@ -124,7 +124,7 @@
     cell: (e) => {
       edit(App.rec(e.dataset.id), e.dataset.f)
       S.pop = ''
-      S.cell = { id: e.dataset.id, f: e.dataset.f }
+      S.cell = { id: e.dataset.id, f: e.dataset.f, at: e.dataset.at } // `at`: the group, for a row that stands in two
       render()
       toField(e.dataset.f)
     },
@@ -468,10 +468,10 @@
         ? html`<ul class="events">${events.slice(0, 30).map((a) => change(a))}</ul>`
         : html`<p class="blank">No changes recorded yet.</p>`
     const H = new Kit.Safe(page ? 'h1' : 'h2'),
-      top = html`<div class="top">${App.mark(r)}<div class="grow"><${H} tabindex="-1">${App.titled(r)}</${H}><p class="sub">${reach?.field === t.parent ? App.reach(r, page ? 'page' : 'peek') : up ? html`<a href="#${up.id}">${R.titleOf(up)}</a>` : r.type === 'question' || r.type === 'material' ? App.under(r) || t.one : ''}${(r.type === 'program' ? [r.values.Cycle, r.values.Location] : [r.values['Firm type'], r.values.Standing, r.values.HQ, r.values.City, r.values.Country]).filter(Boolean).map((x) => html`<span>${x}</span>`)}${r.values.Status && r.type !== 'program' ? App.pill(r.values.Status) : ''}${App.limit(r)}</p></div>${App.star(r)}</div>`
+      top = html`<div class="top">${App.mark(r)}<div class="grow"><${H} tabindex="-1">${App.titled(r)}</${H}><p class="sub">${reach?.field === t.parent ? App.reach(r, page ? 'page' : 'peek') : up ? html`<a href="#${up.id}">${R.titleOf(up)}</a>` : r.type === 'question' || r.type === 'material' ? App.under(r) || t.one : ''}${(r.type === 'program' ? [r.values.Cycle, r.values.Location] : [r.values['Firm type']?.replaceAll('; ', ', '), r.values.Standing, r.values.HQ, r.values.City, r.values.Country]).filter(Boolean).map((x) => html`<span>${x}</span>`)}${r.values.Status && r.type !== 'program' ? App.pill(r.values.Status) : ''}${App.limit(r)}</p></div>${App.star(r)}</div>`
     const go = button(r, link)
     /* The record before and after this one, in the order of the list it was opened from. */
-    const order = App.order || [],
+    const order = [...new Set(App.order || [])], // a firm that stands in two groups is one step
       at = order.indexOf(r.id),
       walk =
         at < 0 || order.length < 2

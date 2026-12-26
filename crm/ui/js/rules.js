@@ -163,6 +163,9 @@ const Rules = ((schema) => {
     return words.find((w) => set(w) === set(text)) || ''
   }
 
+  /* The choices in a value. A field with `many` in schema.json can hold more than one, joined by "; ". */
+  const parts = (f, v) => (f?.many && v ? v.split(/;\s*/) : [v || ''])
+
   /* Several lines keep their line breaks. */
   const tidy = (x) =>
     String(x ?? '')
@@ -186,7 +189,8 @@ const Rules = ((schema) => {
         ? { value: '', problem: `${f.kind === 'ref' ? 'Choose' : 'Add'} the ${label(f).toLowerCase()}.` }
         : { value: '' }
     if (f.kind === 'list') {
-      const value = term(f.list, raw)
+      const found = parts(f, raw).filter((x) => x.trim()).map((x) => term(f.list, x)),
+        value = !f.many ? term(f.list, raw) : found.every(Boolean) ? schema.lists[f.list].filter((x) => found.includes(x)).join('; ') : '' // each once, in the order of the list
       return value ? { value } : { value: raw, problem: `Choose one of: ${schema.lists[f.list].join(', ')}.` }
     }
     if (f.kind === 'date') {
@@ -390,6 +394,23 @@ const Rules = ((schema) => {
   const partOf = (v) => (v.Country === 'Canada' ? 'Canada' : Object.keys(schema.parts).find((p) => schema.parts[p].includes(v.State)) || '') // East Coast, Midwest, by its state
   /* Whose recruiting it is: the US and Canada, or Europe, which run on other seasons. A region nobody saved is not guessed. */
   const sideOf = (v) => Object.keys(schema.sides).find((s) => schema.sides[s].includes(v.Region || '')) || 'Not known'
+  /* Which of its firm's types a program is for: those that its name or division says, or else those that its track fits. All of them
+     when neither tells. crm/engine/lookup.py does the same: types_for. */
+  function typesFor(v, types) {
+    if (types.length < 2) return types
+    const rule = schema.forType,
+      text = `${v['Program name'] || ''} ${v.Division || ''}`,
+      says = types.filter((t) => rule[t] && new RegExp(`\\b(?:${rule[t].says})\\b`, 'i').test(text)),
+      near = types.filter((t) => rule[t]?.tracks.includes(v.Track))
+    return says.length ? says : near.length ? near : types
+  }
+  /* The types of a firm, and of a program those that it is for. */
+  function typesOf(r, records) {
+    const f = fieldOf('firm', 'Firm type')
+    if (r.type === 'firm') return parts(f, r.values[f.name])
+    return typesFor(r.values, parts(f, refRecord(fieldOf(r.type, 'Firm'), r.values.Firm, records)?.values[f.name]))
+  }
+  const groupsOf = (types) => [...new Set(types.map(groupOf))] // a firm stands in each of its groups
   const groupOf = (kind) => Object.keys(schema.firmGroups).find((g) => schema.firmGroups[g].includes(kind)) || (kind ? 'Other' : '')
 
   /* ---- Links ----
@@ -452,7 +473,7 @@ const Rules = ((schema) => {
       const to = w.through && refRecord(fieldOf(r.type, w.through), r.values[w.through], records)
       if (w.show === 'kind') return out(`A program for ${r.values.Cycle || 'no season'} is counted here.`, [rests(r, 'Cycle'), rests(r, 'Program type')])
       if (w.show === 'group')
-        return out(`Firms of the type “${(to || r).values['Firm type'] || ''}” are in this group.`, [rests(to || r, 'Firm type')])
+        return out(`By what the firm does: ${typesOf(r, records).join(', ')}.`, [rests(to || r, 'Firm type'), ...(to && typesOf(to, records).length > 1 ? [rests(r, 'Track')] : [])])
       if (w.show === 'side') return out('By the region saved for it.', [rests(r, 'Region')])
       if (w.show === 'part') return out('By the state it is in.', [rests(r, 'State'), rests(r, 'Country')])
       if (w.show === 'field') return out(`The same as on the record of ${titleOf(to || r)}.`, to ? [rests(to, name)] : [])
@@ -486,9 +507,9 @@ const Rules = ((schema) => {
   }
   /* One firm across the seasons: when its summer program opened and closed, and how much earlier or later that is than the season
      before, counted on the calendar. The earliest opening of a season speaks for it. */
-  function seasons(firm, records, cycles, side = 'US and Canada') {
+  function seasons(firm, records, cycles, side = 'US and Canada', only = null) {
     const l = kin(firm, 'program', records).filter(
-      (x) => sideOf(x.values) === side && ['', 'Summer analyst', 'Full-time analyst'].includes(x.values['Program type'] || ''),
+      (x) => sideOf(x.values) === side && (!only || only(x)) && ['', 'Summer analyst', 'Full-time analyst'].includes(x.values['Program type'] || ''),
     )
     const out = cycles.map((c) => {
       /* What opens after the spring before a summer is a late extra, not the season's own opening. */
@@ -526,8 +547,8 @@ const Rules = ((schema) => {
     if (!w) return none
     if (w.show === 'kind') return say(programKind(r.values), programKind(r.values))
     if (w.show === 'group') {
-      const g = groupOf((w.through ? refRecord(fieldOf(r.type, w.through), r.values[w.through], records) : r)?.values['Firm type'])
-      return say(g, g, g && pad(schema.lists['Firm group'].indexOf(g)))
+      const l = groupsOf(typesOf(r, records)).filter(Boolean)
+      return say(l.join(', '), l.join('; '), l[0] && pad(schema.lists['Firm group'].indexOf(l[0])))
     } // the few groups students think in, bulge brackets and elite boutiques first
     if (w.show === 'side') {
       const s = sideOf(r.values)
@@ -539,9 +560,9 @@ const Rules = ((schema) => {
     }
     if (w.show === 'field') {
       const p = refRecord(fieldOf(r.type, w.through), r.values[w.through], records),
-        v = p?.values[name] || ''
+        v = name === 'Firm type' ? typesOf(r, records).join('; ') : p?.values[name] || ''
       if (p && worksOut(p.type, name)) return worked(p, name, records, today)
-      return say(v, v)
+      return say(name === 'Firm type' ? v.replaceAll('; ', ', ') : v, v)
     } // the same field of its firm or school
     const its = kin(r, w.from, records).filter((x) =>
       Object.entries(w.where || {}).every(([f, v]) => v.includes(x.values[f] || '')),
@@ -1588,6 +1609,10 @@ const Rules = ((schema) => {
     openPostings,
     proof,
     groupOf,
+    groupsOf,
+    typesOf,
+    typesFor,
+    parts,
     rank,
     season,
     search,

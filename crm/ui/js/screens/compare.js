@@ -23,15 +23,21 @@
       sides = new Set(rows.map((r) => R.sideOf(r.values))), // days of two regions are never compared with each other
       side = sides.size === 1 ? [...sides][0] : undefined,
       field = Query.column('firm', 'Firm group'),
+      picked = S.lists.program?.where || {},
+      on = picked['Firm group']?.length ? (k) => picked['Firm group'].includes(k) : picked['Firm type']?.length ? (k) => R.groupsOf(picked['Firm type']).includes(k) : null,
       firms = D.records
         .filter((r) => r.type === 'firm' && names.has(R.titleOf(r)))
-        .map((f) => ({ f, l: R.seasons(f, D.records, cycles, side), k: R.groupOf(f.values['Firm type']) }))
+        .flatMap((f) => {
+          const l = R.groupsOf(R.typesOf(f, D.records))
+          return l.map((k) => ({ f, l: R.seasons(f, D.records, cycles, side, l.length > 1 && ((r) => R.groupsOf(R.typesOf(r, D.records)).includes(k))), k })) // in each of its groups, with the programs that are for it
+        })
+        .filter((x) => !on || on(x.k))
         .filter((x) => x.l.some((y) => y.opened || y.due)),
       W = App.columns([44, [240, 150], ...cycles.map(() => [200, 128]), 0]),
       groups = [...R.schema.lists['Firm group'], ''].map((k) => ({ k, l: firms.filter((x) => x.k === k) })).filter((g) => g.l.length)
     /* The nearest opening first, so the firms that moved ahead stand on top; those with no day for the newest season follow. */
     for (const g of groups) g.l.sort((a, b) => (a.l[0].opened || '9' + (a.l[1]?.opened || '9') < (b.l[0].opened || '9' + (b.l[1]?.opened || '9')) ? -1 : 1))
-    App.order = groups.flatMap((g) => g.l.map((x) => x.f.id))
+    App.order = [...new Set(groups.flatMap((g) => g.l.map((x) => x.f.id)))]
     if (!cycles.length || !groups.length) return App.empty('No dates to compare yet', 'A firm shows here once the day its program opened or closed is saved for a season.')
     return html`<div class="tablewrap" tabindex="0" role="region" aria-label="Seasons side by side"><table class="grid compare">${W.cols}<thead><tr><th class="tick"><span class="sr">Star</span></th><th scope="col"><span>Firm</span></th>${cycles.map((c) => html`<th scope="col"><span>${c}</span></th>`)}<th scope="col"><span>${cycles[1] ? `${cycles[0].slice(-4)} against ${cycles[1].slice(-4)}` : ''}</span></th></tr></thead>${groups.map(({ k, l }) => {
       const id = 'compare|' + k,
