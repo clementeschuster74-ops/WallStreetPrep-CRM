@@ -1478,4 +1478,24 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForTimeout(400) // the box is read 0.3 s after the last key
     A.equal(await p.inputValue('#add-firm'), 'Calder Row')
   })
+  flow('what is typed stays when the page is drawn again by itself', 'programs', async (p) => {
+    /* A box whose words no screen keeps says so with data-keep. */
+    const stays = async (box, words) => {
+      await p.fill(box, words)
+      await p.evaluate(() => App.hold({ ...App.D, activity: [{ id: 'z' + Math.random(), at: new Date().toISOString(), by: 'you', record: 'PRG-0001', label: 'x', field: 'Notes', value: 'y' }, ...App.D.activity] }))
+      A.equal(await p.inputValue(box), words)
+    }
+    await p.click('#saveview')
+    await stays('#viewname', 'My London list')
+    await p.evaluate(() => App.go('fields'))
+    await p.locator('[data-do=fopen]').first().click()
+    await stays('#termnew', 'Quant trading')
+    await p.evaluate(() => {
+      App.waiting()[0].url = ''
+      App.S.updates.tab = 'wait'
+      App.go('updates')
+    })
+    await p.waitForSelector('[data-form=addlink] input')
+    await stays(`[id="${await p.locator('[data-form=addlink] input').first().getAttribute('id')}"]`, 'https://northgate.example/students/2028')
+  })
 })
