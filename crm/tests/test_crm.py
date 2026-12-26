@@ -206,21 +206,18 @@ class Watching(Base):
 
     def test_nothing_ends_the_updater(self):
         """It runs in one thread. What ended it was silent, and the page went on saying that it was watching."""
-        runs, waits, said = [], [], io.StringIO()
+        steps, waits, said = [ValueError('a damaged file'), None, UnicodeEncodeError('utf-8', '\ud83d', 0, 1, 'surrogates not allowed'), *[OSError(28, 'No space left on device')] * 7, None, KeyboardInterrupt()], [], io.StringIO()
 
-        def run(*_, **k):
-            runs.append(len(runs))
-            if len(runs) == 6:
-                raise KeyboardInterrupt  # the loop has no end of its own
-            if len(runs) in (1, 2):
-                'half an emoji \ud83d'.encode()
-            if len(runs) == 4:
-                raise OSError(28, 'No space left on device')
+        def step(*_, **k):
+            if x := steps.pop(0):
+                raise x
             return {'due': 0}
-        with mock.patch.object(watch, 'run', run), mock.patch.object(watch, 'found_there'), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'sleep', waits.append), mock.patch.object(watch, 'SHARED', -1), \
+        said.write = mock.Mock(side_effect=lambda text: 1 / 0 if 'space' in text else io.StringIO.write(said, text))  # the log is on the full disk too
+        with mock.patch.object(watch, 'run', step), mock.patch.object(watch, 'found_there'), mock.patch.object(watch.workbooks, 'bring_in', lambda _: step() if len(steps) == 12 else None), mock.patch.object(watch.time, 'sleep', waits.append), mock.patch.object(watch, 'SHARED', -1), \
                 mock.patch.object(watch, 'git', lambda *a, **k: mock.Mock(stdout='true')), mock.patch.object(watch, 'share', mock.Mock(side_effect=ValueError('a damaged file'))), contextlib.redirect_stdout(said), self.assertRaises(KeyboardInterrupt):
             watch.keep(self.store)
-        self.assertEqual((waits, said.getvalue().count('\n'), 'No space left' in said.getvalue()), ([60, 60, 10, 60, 10], 2, True))
+        self.assertEqual(waits, [60, 10, 60, 120, 240, 480, 960, 1920, 3600, 3600, 10])  # less often while it stays that way: each try asks the boards again
+        self.assertEqual([x.split(': ')[1].split('(')[0] for x in said.getvalue().splitlines()], ['ValueError', 'UnicodeEncodeError'])
 
     def test_a_save_that_fails_leaves_the_file_as_it_was_and_no_other(self):
         save(self.data, PUBLIC, {'version': 1})

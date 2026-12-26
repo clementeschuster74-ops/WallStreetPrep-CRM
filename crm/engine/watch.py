@@ -443,20 +443,24 @@ def _run(sources, reader, data, at, every, clock, sites, most, away):
 
 def keep(store):
     """For as long as the app runs. A run takes the ten boards that have waited longest, so an opening shows as soon as those are in."""
-    store.settle_in()
-    workbooks.bring_in(store)
-    sources, sites, since, shared, finds = boards.sources(), boards.Sites(), time.monotonic(), time.monotonic(), 0
-    told = ''
+    sources, sites, since, shared, finds, wrong, wait = [], boards.Sites(), time.monotonic(), time.monotonic(), 0, '', 0
     while True:
         if time.monotonic() - since > 6 * 3600:  # what robots.txt says is looked up again
             sites, since = boards.Sites(), time.monotonic()
-        found = {'due': 0}
         try:
-            found, told = run(sources, data=store.data, sites=sites, most=WORKERS, away=time.monotonic() - SEEN['at'] > AWAY), ''
+            if not sources:
+                store.settle_in()
+                workbooks.bring_in(store)
+                sources = boards.sources()
+            found, wrong, wait = run(sources, data=store.data, sites=sites, most=WORKERS, away=time.monotonic() - SEEN['at'] > AWAY), '', 0
         except Exception as e:  # a full disk, say: the next run may do better. This thread is the only one, so nothing may end it
-            if told != ascii(e):  # said once, not at every try
-                told = ascii(e)
-                print(f'The job boards could not be read, and are tried again every minute: {told}', flush=True)
+            if wrong != ascii(e):  # said once, not at every try
+                wrong = ascii(e)
+                with contextlib.suppress(Exception):  # what is printed goes to a file on that disk
+                    print(f'The job boards could not be read, and are tried again: {wrong}', flush=True)
+            wait = min(2 * wait or 60, 3600)  # the boards were asked each time, so less often if it stays that way
+            time.sleep(wait)
+            continue
         if time.time() >= finds:  # the clock on the wall, which goes on while the computer sleeps
             finds = time.time() + FINDS_AGAIN
             with contextlib.suppress(Exception):  # no git, no internet, or a file this version cannot read, which must not stop the updater: next time
@@ -468,7 +472,7 @@ def keep(store):
                 if git(HERE, 'config', '--type=bool', 'crm.share', ok=True).stdout.strip() == 'true':
                     print(f'What this copy read, for the repository: {share(store)}', flush=True)
         if found['due'] < WORKERS:
-            time.sleep(60 if told else 10)
+            time.sleep(10)
 
 
 def leads(found, data=DATA, at=None):
