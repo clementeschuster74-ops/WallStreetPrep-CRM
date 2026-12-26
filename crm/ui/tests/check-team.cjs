@@ -369,6 +369,23 @@ test('a list opens from its own columns as it is with everything, and what needs
   }
 })
 
+test('what Search does to a list that has only its columns waits as well', async () => {
+  const rest = gate(),
+    { p, errors, c } = await open({ hash: '#firms', answer: (at) => (/records-/.test(at) ? rest.held : null) })
+  await until(p, () => document.readyState !== 'loading' && document.querySelector('#main .howmany .count'))
+  await p.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (x) => (window.copied = x) } }))
+  await p.keyboard.press('Control+k')
+  await p.keyboard.type('to a sheet')
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('#toast :text("still on its way")')
+  A.equal(await p.evaluate(() => window.copied), undefined)
+  rest.open()
+  await p.waitForSelector('#toast :text("copied")')
+  A.match(await p.evaluate(() => window.copied), /Birch 1 Partners/)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('a list kept with a filter on a column that is not in its file waits as an outline', async () => {
   const rest = gate(),
     lists = { program: { laid: 5, q: '', where: { Notes: ['any'] }, whole: true, sort: 'Deadline', dir: 1, look: 'table', by: '', cols: ['Firm', 'Program name'], most: 200, chosen: [] } },

@@ -772,6 +772,13 @@ const App = (() => {
     short = at()
     render()
   }
+  /* Does it now, or once every record is here, wherever it was pressed: on the list or in Search. True when it waits. */
+  function later(what, run) {
+    if (!D.early || S.at.name !== 'list' || LOOKS.includes(what)) return run()
+    App.waits('records', run)
+    wait()
+    return true
+  }
   const broken = () =>
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
@@ -1020,12 +1027,12 @@ const App = (() => {
     if (!e || e.getAttribute('aria-disabled') === 'true') return
     const inner = ev.target.closest('a,button,input,select,label,textarea')
     if (inner && inner !== e && e.contains(inner)) return
+    const act = () => acts[e.dataset.do]?.(e, ev)
     if (D.early && S.at.name === 'list' && e.closest('#main') && !LOOKS.includes(e.dataset.do)) {
       ev.preventDefault()
-      App.waits('records', () => acts[e.dataset.do]?.(e, ev))
-      return wait()
+      return later(e.dataset.do, act)
     }
-    if (acts[e.dataset.do]?.(e, ev) !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
+    if (act() !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
   })
   document.addEventListener('input', (ev) => {
     const f = inputs[ev.target.dataset?.in]
@@ -1218,6 +1225,7 @@ const App = (() => {
     count,
     bones,
     broken,
+    later,
     tabs,
     star,
     limit,

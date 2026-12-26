@@ -1349,7 +1349,7 @@
     click =
       (what, d = {}) =>
       () =>
-        App.acts[what]({ dataset: d })
+        App.later(what, () => App.acts[what]({ dataset: d }))
   App.offers.push(() => {
     if (S.at.name !== 'list') return []
     const type = S.at.arg,
