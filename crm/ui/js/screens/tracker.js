@@ -119,7 +119,8 @@
       inFirm = (a, b) => ranks.get(a).reduce((n, x, i) => n || x - ranks.get(b)[i], 0) || order(a, b)
     const L = S.lists.program,
       on = L.where,
-      narrowed = L.q || L.stars || Object.keys(on).some((k) => on[k].length && !['Cycle', 'Firm group', 'Firm type', 'Kind'].includes(k)),
+      split = T.program.split,
+      narrowed = L.q || L.stars || Object.keys(on).some((k) => on[k].length && !['Cycle', 'Firm group', 'Firm type', 'Kind'].includes(k) && !(k === split.by && on[k][0] === split.now)),
       firms = D.records.filter(
         (r) =>
           r.type === 'firm' &&

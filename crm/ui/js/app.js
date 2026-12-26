@@ -575,6 +575,12 @@ const App = (() => {
     const n = rows.filter((r) => r.type === 'program' && R.programKind(r.values) === 'Full-time').length
     return n ? html`<small class="pill jobtag">${n < rows.length ? 'Some full-time' : 'Full-time'}</small>` : ''
   }
+  /* So does a program that is not of the US and Canada, wherever the two can stand together. */
+  const sideTag = (rows) => {
+    const all = new Set(rows.filter((r) => r.type === 'program').map((r) => R.sideOf(r.values))),
+      l = [...all].filter((s) => s !== T.program.split.now)
+    return l.length ? html`<small class="pill jobtag">${all.size > 1 ? 'Some ' : ''}${l.length > 1 ? 'abroad' : l[0] === 'Not known' ? 'Region not known' : l[0]}</small>` : ''
+  }
   const under = (r) =>
     [
       r.type === 'headhunter' ? (r.values.Date ? K.day(r.values.Date) : r.values.Period) : '',
@@ -582,6 +588,7 @@ const App = (() => {
       r.type === 'timing' ? r.values.When : '',
       r.type === 'search' ? r.values.Focus : '',
       r.type === 'program' ? r.values.Firm : '',
+      r.type === 'program' && R.sideOf(r.values) !== T.program.split.now ? R.sideOf(r.values) : '',
       r.values.School && r.type !== 'school' ? several(r) || r.values.School : '',
       r.type === 'program' ? r.values.Cycle : '',
       r.type === 'firm' ? r.values['Firm type'] : '',
@@ -1138,6 +1145,7 @@ const App = (() => {
     markOf,
     titled,
     jobTag,
+    sideTag,
     logo,
     keyName,
     tile,

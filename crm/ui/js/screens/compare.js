@@ -20,10 +20,12 @@
       has = new Set(rows.map((r) => r.values.Cycle)),
       cycles = R.schema.lists.Cycle.filter((c) => (full ? /^Full-time \d/ : /^Summer \d/).test(c) && has.has(c)).sort().reverse().slice(0, 3),
       names = new Set(rows.map((r) => r.values.Firm)),
+      sides = new Set(rows.map((r) => R.sideOf(r.values))), // days of two regions are never compared with each other
+      side = sides.size === 1 ? [...sides][0] : undefined,
       field = Query.column('firm', 'Firm group'),
       firms = D.records
         .filter((r) => r.type === 'firm' && names.has(R.titleOf(r)))
-        .map((f) => ({ f, l: R.seasons(f, D.records, cycles), k: R.groupOf(f.values['Firm type']) }))
+        .map((f) => ({ f, l: R.seasons(f, D.records, cycles, side), k: R.groupOf(f.values['Firm type']) }))
         .filter((x) => x.l.some((y) => y.opened || y.due)),
       W = App.columns([44, [240, 150], ...cycles.map(() => [200, 128]), 0]),
       groups = [...R.schema.lists['Firm group'], ''].map((k) => ({ k, l: firms.filter((x) => x.k === k) })).filter((g) => g.l.length)

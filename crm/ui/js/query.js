@@ -208,7 +208,7 @@ const Query = (() => {
         ? column(R.fieldOf(type, w.through).to, name)
         : w.show === 'group'
           ? { kind: 'list', list: 'Firm group' }
-          : w.show === 'part'
+          : ['part', 'side'].includes(w.show)
             ? { kind: 'list', list: name }
           : w.show === 'each'
             ? { kind: 'list', list: R.fieldOf(w.from, w.field).list }

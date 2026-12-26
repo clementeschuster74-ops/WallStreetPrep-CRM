@@ -92,6 +92,12 @@ class Asked(unittest.TestCase):
         self.shows('Do any programs sponsor visas?', says='4 more have “Visa sponsorship” blank')
         self.shows('programs that do not sponsor visas', 'PRG-0006')
 
+    def test_whose_recruiting(self):
+        where = lambda q: self.ask(q)[0]['view']['where'].get('Region')
+        self.assertEqual(where('european programs'), ['UK', 'Europe'])
+        self.assertEqual(where('north american programs'), ['US', 'Canada'])
+        self.shows('canadian programs', says='No programs (Canada) are saved.')
+
     def test_how_people_put_it(self):
         self.shows('Has Pell River closed?', says='No closed programs at Pell River Partners are saved. 2 are open.')
         self.shows('Which Harrow Bank programs are closed?', 'PRG-0004', 'PRG-0007', says='2 closed programs at Harrow Bank are saved. 1 is open.')

@@ -15,6 +15,12 @@
   const line = ({ mark, name, text, day, soon, to }) =>
     html`<li><a class="item" ${to}>${mark}<span class="grow"><b title="${name}">${name}</b><small title="${text}">${text}</small></span>${day ? html`<span class="end ${soon ? 'hot' : ''}">${Kit.day(day)}<small>${Kit.away(day)}</small></span>` : ''}</a></li>`
   const record = (r) => html`href="#${r.id}" data-key="${r.id}"`
+  /* Days of the US and Canada and of Europe stand side by side here, so what is not of the first says so. */
+  const abroad = (l) => {
+    const all = [...new Set(l.map((r) => R.sideOf(r.values)))],
+      far = all.filter((s) => s !== T.program.split.now)
+    return !far.length ? '' : all.length > 1 ? `Some in ${far.join(' or ')}: ` : `${far[0]}: `
+  }
   /* A firm is one line, however many programs it has, with the nearest of their days. More than one leads to the list. */
   const firms = (rows, field, soon) => {
     const m = new Map()
@@ -28,7 +34,7 @@
       return line({
         mark: App.mark(r),
         name: r.values.Firm,
-        text: l.length > 1 ? R.kindsOf(l) : `${R.programKind(r.values) === 'Full-time' ? 'Full-time job: ' : ''}${R.titleOf(r).replace(r.values.Firm, '').replace(/^\W+/, '')}`,
+        text: `${abroad(l)}${l.length > 1 ? R.kindsOf(l) : `${R.programKind(r.values) === 'Full-time' ? 'Full-time job: ' : ''}${R.titleOf(r).replace(r.values.Firm, '').replace(/^\W+/, '')}`}`,
         day,
         soon: soon && left(r) <= 7,
         to:

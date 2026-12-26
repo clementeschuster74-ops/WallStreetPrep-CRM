@@ -58,7 +58,8 @@ day it also reads the universities' calendars (see Campus events, below).
 it `XLSX`, and never puts it over a person's answer. Records are matched by name, not by number, so the updater can add
 firms and programs meanwhile. To publish a change made on a copy that has the workbooks: close the app there, run
 `workbooks.py`, look through what it wrote, and commit it. It leaves out names and contact details of people, chat invite links,
-what people added, and all history. It says how many it left out, and lists words that could be a name for you to read first.
+what people added, all history, and what is Wall Street Prep's own: its relationships with schools and clubs, its club list, and any
+text that mentions Wall Street Prep. It says how many it left out, and lists words that could be a name for you to read first.
 
 ## Campus events
 
@@ -96,6 +97,9 @@ that nobody ever got in. Placement rank and Analysts at top banks hold that coun
 The kind of school, public or private, and whether undergraduates can earn a business degree come from the U.S. Department of
 Education's records for 2021 to 2023. The part of the country goes by the state (`parts` in `schema.json`). Clubs, events,
 calendars, headhunter visits and hiring can be narrowed by all of these under Type of school (`bunch` in `schema.json`).
+
+Recruiting in the US and Canada and recruiting in Europe, the UK included, are kept apart (`sides` in `schema.json`), because they
+run on other seasons. It goes by the region saved for a program. A blank one is shown as not known.
 
 `engine/pages.py` opens the page behind each open or expected program that no job board lists, once a day, and looks for the
 saved quote, letter for letter. A program whose page is gone, or lost its words, is listed under Records to fix. An open

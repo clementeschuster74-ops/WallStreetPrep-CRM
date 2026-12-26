@@ -43,7 +43,7 @@ SAYS = {
         'full time': ('Kind', ['Full-time']), 'full time job': ('Kind', ['Full-time']), 'full time role': ('Kind', ['Full-time']), 'full time program': ('Kind', ['Full-time']), 'full time analyst': ('Kind', ['Full-time']), 'spring week': ('Program type', ['Spring week or insight']), 'insight week': ('Program type', ['Spring week or insight']),
         'discovery': ('Cycle', [c for c in SCHEMA['lists']['Cycle'] if c.startswith(('Early insight', 'Spring'))]),
         'junior': ('Year of study', ['Penultimate year']), 'senior': ('Year of study', ['Final year']), 'freshman': ('Year of study', ['First year']), 'freshmen': ('Year of study', ['First year']), 'sophomore': ('Year of study', ['Second year']),
-        'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'rolling basis': ('Review type', ['Rolling']),
+        'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'canadian': ('Region', ['Canada']), 'europe': ('Region', ['UK', 'Europe']), 'european': ('Region', ['UK', 'Europe']), 'us and canada': ('Region', ['US', 'Canada']), 'north american': ('Region', ['US', 'Canada']), 'rolling basis': ('Review type', ['Rolling']),
     },
     'firm': {'bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES), 'pe fund': ('Firm type', ['Private equity']), 'private equity fund': ('Firm type', ['Private equity']), 'investment bank': ('Segment', ['Investment bank']), 'middle market': ('Firm type', ['Middle market bank'])},
     'club': {
