@@ -120,9 +120,15 @@
       toField(e.dataset.f)
     },
     rtab: (e) => {
+      const same = S.tab === e.dataset.name,
+        box = e.closest('.panel, .belongs')
       S.tab = e.dataset.name
       S.source = ''
       render()
+      /* What the tab holds comes in; the tabs and what is above them stay. */
+      if (!same)
+        for (const part of box?.querySelectorAll(':scope > .tabs ~ *') || [])
+          Motion.play(part, [{ opacity: 0 }, { opacity: 1 }])
     },
     stage: (e) => App.openEdit(App.rec(e.dataset.id), 'Status', { raw: { Status: e.dataset.v }, touched: ['Status'] }),
     editsave: saveEdit,
