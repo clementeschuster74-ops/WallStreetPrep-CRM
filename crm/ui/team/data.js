@@ -201,6 +201,7 @@ const Data = (() => {
      without a drawing of the page. ---- */
   const packs = [],
     packOf = new Map(),
+    ofHome = new Set(files.logos[0][1].flat()), // the first file is Home's alone, and its logos stand in the others too
     held = [], // the pictures, so that each stays ready to be drawn
     SCREEN = 40 // asked for by about as many rows as a screen shows
   let asked = new Set(),
@@ -216,10 +217,11 @@ const Data = (() => {
     packs.push(p)
     for (const id of ids.flat()) packOf.set(id, p)
   }
+  const packFor = (id) => (App.S.at.name === 'home' && ofHome.has(id) && packs[0].state !== 'gone' ? packs[0] : packOf.get(id))
   const logos = Object.create(
     new Proxy(Object.create(null), {
       get(_, id) {
-        const p = packOf.get(id)
+        const p = packFor(id)
         if (!n++) queueMicrotask(drawn)
         if (!p || p.state === 'gone') return
         asked.add(p)
@@ -242,7 +244,7 @@ const Data = (() => {
     const waits = [...first].some((p) => p.state === 'coming')
     while (line.length && (first.has(line[0]) ? busy < 4 : whole && !waits && busy < (idle ? 4 : 2))) bring(line.shift())
     if (!busy && idle && !navigator.connection?.saveData) {
-      const p = packs.find((p) => !p.state && !p.tries)
+      const p = packs.find((p, i) => i && !p.state && !p.tries)
       if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p)))
     }
   }
@@ -262,7 +264,7 @@ const Data = (() => {
       }
       await Promise.all(l.map((i) => i.decode().catch(() => {})))
       held.push(...l)
-      l.forEach((i, n) => p.ids[n].forEach((id) => (logos[id] = i.src)))
+      l.forEach((i, n) => p.ids[n].forEach((id) => Object.hasOwn(logos, id) || (logos[id] = i.src)))
       p.state = 'here'
       place()
     } catch {
@@ -399,7 +401,7 @@ const Data = (() => {
     files,
     WAIT,
     /* Whether the logo of a record can still come. */
-    coming: (id) => ['', 'coming'].includes(packOf.get(id)?.state),
+    coming: (id) => ['', 'coming'].includes(packFor(id)?.state),
     get,
     gone,
     renewed,
