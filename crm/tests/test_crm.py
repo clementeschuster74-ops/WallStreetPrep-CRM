@@ -397,6 +397,28 @@ class Watching(Base):
         for hour in (3, 6):
             self.assertEqual(go(T.format(1, hour), lambda *_: {'text': '', 'place': 'WASHINGTON DC; CHICAGO, IL'}), 'Washington, DC; Chicago, IL')
 
+    def test_the_one_city_of_a_list_never_replaces_the_ones_a_page_gave(self):
+        """A page is opened once a day. The list names one city all day, and each change back and forth was a false line in the history."""
+        posting = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='')
+        page = {'text': '', 'place': 'New York, NY; Houston, TX; Chicago, IL'}
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: page):
+            for day in (1, 2):
+                for hour in (6, 7, 8):
+                    watch.run([A], data=self.data, at=T.format(day, hour), sites=object(), every=0)
+                    self.assertEqual(self.programs()[0]['values']['Location'], 'New York, NY; Houston, TX; Chicago, IL')
+            self.assertEqual([a for a in self.store.view()['activity'] if a['field'] == 'Location'], [])
+        def shut(*_):
+            raise boards.Blocked('showed a bot check')
+        posting['location'] = 'Boston, MA'
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', shut):
+            for day, place in ((3, 'New York, NY; Houston, TX; Chicago, IL'), (9, 'New York, NY; Houston, TX; Chicago, IL'), (10, 'Boston, MA')):  # its page has not opened for a week, so the list counts again
+                watch.run([A], data=self.data, at=T.format(day, 6), sites=object(), every=0)
+                self.assertEqual(self.programs()[0]['values']['Location'], place)
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: {'text': ''}):  # and where the page names none
+            posting['location'] = 'Dallas, TX'
+            watch.run([A], data=self.data, at=T.format(11, 6), sites=object(), every=0)
+            self.assertEqual(self.programs()[0]['values']['Location'], 'Dallas, TX')
+
     def test_an_anticipated_last_day_that_passed_is_said_and_closes_nothing(self):
         go, day = self.pages('Anticipated Posting Close Date:\nJan 10, 2027'), lambda v: (v['Status'], v.get('Deadline'), v.get('Announced last day'))
         self.assertEqual(day(go(T.format(9, 0))), ('Opened', '2027-01-10', None))

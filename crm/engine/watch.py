@@ -43,6 +43,7 @@ WORKED = re.compile(r'(?<!0[-–])(?<!0 to )\b(?:[1-9]|one|two|three|four|five|s
 QUIET, AWAY = 30 * 60, 15 * 60  # seconds between reads while nobody has the CRM open, and since a page last asked before that is so
 SEEN = {'at': time.monotonic()}  # when a page last asked for news (server.py): it does so every 10 seconds while someone can see it
 SHARE, LATELY = 10, 7 * 86400  # no site is kept busy for more than a tenth of the time; how long a no is remembered
+WEEK = 7  # days for which a page that will not open any more still counts for more than the list
 AGAIN, EMPTY = 20 * 60, 6 * 3600  # seconds before one missing posting is believed, and a whole empty board
 BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
 FINDS, FINDS_AGAIN = 24 * 3600, 3600  # between two looks for what the daily search found, and after a look that failed
@@ -168,9 +169,10 @@ def read(src, seen, sites, at):
         if page and not boards.where(r['location'], r['role'])[0]:
             regions[r['url']] = region
         region = region or regions.get(r['url'], '')
+        long = not page and '' < looked.get(r['url'], '')[:10] < (dt.date.fromisoformat(today) - dt.timedelta(days=WEEK)).isoformat()  # its page was read once, and not in the last week
         if r['url'] in jobs:
             program = program[0].replace('Summer', 'Full-time'), 'Full-time analyst'
-        rows.append(dict(n=n, title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **page))
+        rows.append(dict(n=n, title=r['role'], link=r['url'], place=places, region=region, cycle=program[0], kind=program[1], opened=r['posted'], due=due, **({'near': True} if near else {}), **({'long': True} if long else {}), **page))
     rows.sort(key=lambda r: r.pop('n'))  # in the order of the list again
     links = {r['link'] for r in rows}
     seen['looked'] = {k: v for k, v in looked.items() if k in links}
@@ -269,7 +271,7 @@ class Book:
             listed_by(p, sid)
             p.pop('closed', None)
             for k in ('place', 'opened'):
-                if row[k]:
+                if row[k] and (k != 'place' or row.get('page') or row.get('long') or not p.get('read')):  # what its own page said goes before the list
                     p[k] = row[k] if k != 'opened' or not p[k] else min(p[k], row[k])
             p['place'] = p['place'] or boards.named(row['title'])
             if sid == p['src'][0]:
