@@ -256,7 +256,7 @@ test('Home is there first, with its true numbers, and every other screen is an o
   const lists = gate(),
     told = gate(),
     { p, errors, c } = await open({
-      answer: (at) => (/records-|more-/.test(at) ? lists.held : /history-/.test(at) ? told.held : null),
+      answer: (at) => (/(records|programs|more)-/.test(at) ? lists.held : /history-/.test(at) ? told.held : null),
       mine: { recent: ['PRG-0000', 'FRM-059'], stars: ['PRG-0001'] },
     }),
     home = () =>
@@ -264,7 +264,10 @@ test('Home is there first, with its true numbers, and every other screen is an o
         [
           document.querySelector('.welcome'),
           ...['due', 'opened', 'review', 'campus'].map((k) => document.querySelector(`[data-key="hc-${k}"]`)),
-        ].map((e) => e.innerText),
+        ].map((e) => {
+          for (const i of (e = e.cloneNode(true)).querySelectorAll('.mono')) i.remove() // a logo, or the letters until it is here
+          return e.textContent.replace(/\s+/g, ' ')
+        }),
       )
   await until(p, () => document.querySelector('#main a.item b'))
   const early = await home()
@@ -279,7 +282,7 @@ test('Home is there first, with its true numbers, and every other screen is an o
   A.equal(await p.locator('[data-key="hc-stars"] a.item').count(), 1, 'one that is here shows')
   await p.click('#nav a[href="#programs"]')
   await until(p, () => document.querySelector('#main').getAttribute('aria-busy') === 'true')
-  A.equal(await p.locator('#main td').count(), 0)
+  A.equal(await p.locator('#main td a, #main .howmany').count(), 0)
   await p.locator('#nav [data-do=find]').click() // its script is not here yet
   lists.open()
   await p.waitForSelector('#dialog[open] #findbox')
@@ -303,6 +306,74 @@ test('Home is there first, with its true numbers, and every other screen is an o
   await c.close()
 })
 
+test('a list opens from its own columns as it is with everything, and what needs more waits for all of it', async () => {
+  const drawn = (p) =>
+    p.evaluate(() => {
+      const e = document.querySelector('#main').cloneNode(true)
+      for (const i of e.querySelectorAll('.mono')) i.remove() // a logo, or the letters until it is here
+      return e.textContent.replace(/\s+/g, ' ')
+    })
+  for (const hash of ['programs', 'firms', 'universities', 'events']) {
+    const rest = gate(),
+      { p, asked, errors, c } = await open({ hash: '#' + hash, answer: (at) => (/(records|more|history)-/.test(at) ? rest.held : null) }),
+      stands = () => until(p, () => document.readyState !== 'loading' && App.D.early && document.querySelector('#main .howmany .count') && !document.querySelector('#main').inert)
+    await stands()
+    const early = await drawn(p)
+    A.match(early, /Partners|College|session/, hash)
+    A.equal(await p.evaluate(() => App.D.loaded), false)
+    /* The words of a search can stand in a column that is not here. So nothing is found or counted, and typing goes on. */
+    await p.click('#q')
+    await p.keyboard.type('example')
+    A.equal(await p.locator('#main .howmany .count, #main .empty, #main td').count(), 0, hash + ' says nothing it does not know')
+    A.equal(await p.inputValue('#q'), 'example')
+    await p.fill('#q', '')
+    await stands()
+    A.equal(await drawn(p), early)
+    /* Another kind of screen, and no word of the first one in it. */
+    await p.evaluate(() => (location.hash = 'updates'))
+    await until(p, () => document.querySelector('#main').inert)
+    A.equal(await p.evaluate(() => App.D.records.length), 0)
+    await p.evaluate(() => history.back())
+    await stands()
+    /* What reads every column, such as a copy for a sheet, is done once and when all is here. */
+    await p.evaluate(() => {
+      const copyall = App.acts.copyall
+      App.acts.copyall = () => ((window.copied = (window.copied || 0) + 1), copyall())
+    })
+    await p.click('#export')
+    await p.click('[data-do=copyall]')
+    await until(p, () => document.querySelector('#main').inert && !document.querySelector('#main .howmany'))
+    A.equal(await p.evaluate(() => window.copied), undefined)
+    rest.open()
+    await whole(p)
+    A.equal(await p.evaluate(() => window.copied), 1)
+    A.equal(await drawn(p), early, hash + ' is the same with everything')
+    A.deepEqual(errors, [])
+    /* The next time every record is here at once, and nothing is asked for again. */
+    await until(p, () => localStorage.getItem('crm-copy'))
+    const again = await open({ context: c, hash: '#' + hash })
+    await whole(again.p)
+    A.equal(await drawn(again.p), early)
+    A.deepEqual(Object.keys(again.asked).filter((x) => /data\/(?!logos)/.test(x)), [])
+    A.ok(asked[Object.keys(asked).find((x) => x.includes(`/${hash}-`))], 'the first time its own file came')
+    await c.close()
+  }
+})
+
+test('a list kept with a filter on a column that is not in its file waits as an outline', async () => {
+  const rest = gate(),
+    lists = { program: { laid: 5, q: '', where: { Notes: ['any'] }, whole: true, sort: 'Deadline', dir: 1, look: 'table', by: '', cols: ['Firm', 'Program name'], most: 200, chosen: [] } },
+    { p, errors, c } = await open({ hash: '#programs', mine: { lists }, answer: (at) => (/records-/.test(at) ? rest.held : null) })
+  await until(p, () => document.readyState !== 'loading' && Data.WAIT.what)
+  A.equal(await p.evaluate(() => Data.WAIT.what), 'Notes')
+  A.equal(await p.locator('#main .howmany, #main .empty, #main td a').count(), 0)
+  rest.open()
+  await whole(p)
+  A.match(await main(p), /Alder 0 Partners/)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('a link to a record or a list opens it', async () => {
   for (const [hash, says] of [
     ['#FRM-001', /Birch 1 Partners/],
@@ -320,13 +391,13 @@ test('a link to a record or a list opens it', async () => {
 })
 
 test('each file may be refused once, and one that never comes is said, with a way to try again', async () => {
-  for (const part of [/records-/, /history-/, /more-/]) {
+  for (const part of [/home-/, /records-/, /history-/, /list-/, /more-/]) {
     const { p, c } = await open({ answer: (at, n) => part.test(at) && n === 1 && 'refuse' })
     await whole(p)
     await c.close()
   }
   let down = true
-  const { p, c } = await open({ answer: (at) => down && /records-/.test(at) && 'refuse' })
+  const { p, c } = await open({ answer: (at) => down && /(records|firms)-/.test(at) && 'refuse' })
   await p.waitForSelector('#toastDo')
   A.ok(await p.locator('#main a.item').count(), 'Home stays')
   await p.click('#nav a[href="#firms"]')
@@ -355,7 +426,7 @@ test('a page whose copy was renewed says so, and loads the new one', async () =>
   let dir = fast
   const { p, c } = await open({
     dir: () => dir,
-    answer: (at) => (dir === fast && /records-/.test(at) ? 'gone' : null),
+    answer: (at) => (dir === fast && /(records|firms)-/.test(at) ? 'gone' : null),
     hash: '#firms',
   })
   await p.waitForSelector('#main [data-do=reload]')
@@ -390,6 +461,7 @@ test('the logos on the screen come first, and the others after everything else',
   await until(p, () => document.querySelector('#main img.mono'))
   await until(p, () => Object.keys(App.D.logos).length === 50)
   const at = (r) => seen.findIndex((x) => r.test(x))
-  A.ok(at(/logos-/) < 0 || at(/logos-/) > at(/history-/))
+  A.ok(at(/logos-/) > at(/home-/) && at(/logos-/) < at(/records-/), 'those of Home come with it')
+  A.ok(seen.findLastIndex((x) => /logos-/.test(x)) > at(/history-/))
   await c.close()
 })

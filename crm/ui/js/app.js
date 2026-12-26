@@ -19,7 +19,7 @@ const App = (() => {
     gaps: null, // what is missing, worked out by the server (engine/gaps.py)
     names: {},
     loaded: false,
-    early: false, // only what Home shows is here (team/data.js), and so only Home is drawn
+    early: '', // the screen whose own part of the records is here (team/data.js), and so the only one that is drawn
     late: false, // the records are here, and where each value came from and what changed is still on its way
     readOnly: !!Data.NO, // the team copy says so itself, so that no button to add shows while it loads and then goes away
     trouble: '',
@@ -116,6 +116,8 @@ const App = (() => {
       }, 400)
     }
   }
+  /* Also of a record of which some is still on its way: what it lacks, it goes on waiting for. */
+  const copyOf = (x, more) => Object.assign(Object.create(Object.getPrototypeOf(x)), x, more)
   function take(data) {
     const before = D.loaded && new Set(D.activity.map((a) => a.id))
     D.next = null
@@ -136,14 +138,14 @@ const App = (() => {
       me: data.me || null,
       names: data.names || {},
       readOnly: !!data.readOnly,
-      loaded: !data.early,
-      early: !!data.early,
+      loaded: data.early === undefined,
+      early: data.early || '',
       late: !!data.late,
       trouble: '',
     })
     // The day after its deadline a program counts as closed everywhere, even before the updater has said so.
     D.records = D.records.map((r) =>
-      R.over(r, K.today()) ? { ...r, over: true, values: { ...r.values, Status: 'Closed' } } : r,
+      !r.away && R.over(r, K.today()) ? copyOf(r, { over: true, values: copyOf(r.values, { Status: 'Closed' }) }) : r,
     )
     if (D.me) {
       S.me = D.me.by
@@ -157,7 +159,7 @@ const App = (() => {
         S.saved = data.mine.views
       } else if (S.stars.length || Object.keys(S.saved).length) keepMine()
     }
-    D.byId = new Map(D.records.map((r) => [r.id, r]))
+    D.byId = new Map(D.records.filter((r) => !r.away).map((r) => [r.id, r]))
     pictures()
     return before ? D.activity.filter((a) => !before.has(a.id)) : []
   }
@@ -191,6 +193,7 @@ const App = (() => {
         fresh = take(await Data.load()).filter((a) => a.by === 'watcher')
       if (first) await Promise.race([logosHere, new Promise((r) => setTimeout(r, 600))])
       render()
+      for (const f of waited.splice(0)) f()
       if (fresh.length) tellDrops(fresh)
     } catch (e) {
       if (!D.loaded) D.trouble = e.message
@@ -747,14 +750,34 @@ const App = (() => {
     if (D.loaded && complete() && !S.pop && !S.cell && !S.dialog && !S.peek && !S.chat && !document.querySelector('#main > .page > .empty')) Shape.keep(shapeName(), $('#main'))
   }
   addEventListener('pagehide', keepShape)
-  /* A screen is drawn when what it shows is here: Home with what came first, a list with the records, and a screen that says where
-     values came from or what changed (`history`) with the history. Until then it is an outline, never half of what is saved. */
-  const complete = () => (D.loaded ? !D.late || !screens[S.at.name].history : D.early && S.at.name === 'home')
+  /* A screen is drawn when what it shows is here: Home and a list with their own part of the records, any other with all of them, and
+     one that says where values came from or what changed (`history`) with the history. Until then it is an outline, never half of what
+     is saved. */
+  const at = () => `${S.at.name}/${S.at.arg}`,
+    complete = () => (D.loaded ? !screens[S.at.name].soon && (!D.late || !screens[S.at.name].history) : D.early === at())
+  /* A list with only its columns can be read, narrowed and opened. Whatever else is pressed on it is done once every record is here. */
+  const LOOKS = 'open star pop shut shutall bank moreof kin view starred season split by group sort turnsort unfilter unbunch clear filterfield'.split(' '),
+    waited = []
+  let short = '' // a list that turned out to need more than its columns
+  function wait() {
+    short = at()
+    render()
+  }
   const broken = () =>
     html`<div class="page">${empty('The CRM did not load', D.trouble, html`<button class="btn main" data-do="reload">Try again</button>`)}</div>`
 
   let last = ''
   function render() {
+    try {
+      drawAll()
+    } catch (e) {
+      if (!Data.WAIT || e !== Data.WAIT) throw e
+      wait()
+    }
+  }
+  function drawAll() {
+    /* Its part is taken when it is needed, and no other screen is drawn from it. */
+    if (!D.loaded && Data.early && (short === at() || !complete())) Data.early(short === at() ? null : S.at)
     /* Nothing in an outline can be pressed yet. */
     const ready = complete()
     $('#main').inert = !ready && !D.trouble
@@ -976,6 +999,11 @@ const App = (() => {
     if (!e || e.getAttribute('aria-disabled') === 'true') return
     const inner = ev.target.closest('a,button,input,select,label,textarea')
     if (inner && inner !== e && e.contains(inner)) return
+    if (D.early && S.at.name === 'list' && e.closest('#main') && !LOOKS.includes(e.dataset.do)) {
+      ev.preventDefault()
+      waited.push(() => acts[e.dataset.do]?.(e, ev))
+      return wait()
+    }
     if (acts[e.dataset.do]?.(e, ev) !== true && (e.tagName === 'A' || e.type === 'submit')) ev.preventDefault()
   })
   document.addEventListener('input', (ev) => {
@@ -1108,7 +1136,6 @@ const App = (() => {
     history.replaceState({ entry }, '')
     S.at = read(location.hash)
     screens[S.at.name].enter?.(S.at.arg, {})
-    if (Data.early) take(Data.early())
     render()
     return refresh()
   }
@@ -1169,6 +1196,7 @@ const App = (() => {
     place,
     count,
     bones,
+    broken,
     tabs,
     star,
     limit,

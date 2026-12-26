@@ -196,7 +196,7 @@
   const { kinOf } = App,
     allOf = (type) => (kinOf(type).length > 1 ? T[type].tab : T[type].base ? T[type].menu : `All ${R.many(T[type])}`),
     family = (type, own) =>
-      kinOf(type).length < 2 ? own : kinOf(type).map((k) => ({ ...(k === type ? own : { name: T[k].tab, on: false, n: D.loaded ? Query.run(D.records, { type: k }).length : undefined }), do: 'kin', data: T[k].many })),
+      kinOf(type).length < 2 ? own : kinOf(type).map((k) => ({ ...(k === type ? own : { name: T[k].tab, on: false, n: D.loaded || D.early ? Query.run(D.records, { type: k }).length : undefined }), do: 'kin', data: T[k].many })),
     /* The heading, its icon and the button beside it stay as they are from tab to tab. */
     top = (type) => T[kinOf(type)[0]],
     adds = (type) => html`${icon('plus')}<span class="word">Add ${kinOf(type).length < 2 ? an(T[type]) : html`<span class="sr">${an(T[type])}</span>`}</span>`
@@ -801,15 +801,19 @@
   /* The page is headed by what is in it: full-time jobs are never under the name Internships. */
   const pageName = (type, L) => (type === 'program' && ({ 'Full-time': 'Full-time jobs', 'Discovery program': 'Discovery programs' }[partOf(type, L.where)] || (L.stars || !partOf(type, L.where) ? 'All programs' : ''))) || top(type).menu
   function draw(type) {
-    if (!D.loaded) return first(type)
+    if (!D.loaded && !D.early) return first(type)
     const t = T[type],
-      L = list(type),
+      asked = list(type),
+      waits = !D.loaded && !!asked.q.trim(), // the words of a search can stand in a column that is not here yet
+      L = waits ? { ...asked, q: '' } : asked,
       rows = found(type, L),
       total = Query.run(D.records, { type }).length,
       many = Query.leads(rows, D.records).length,
       groups = L.look === 'table' ? laid(type, L, rows) : []
     App.order = (groups.length ? groups.flatMap((g) => g.rows) : rows).map((r) => r.id)
-    const body = !total
+    const body = waits
+        ? D.trouble ? App.broken() : App.bones(12)
+        : !total
         ? starter(type, t)
         : !rows.length && !groups.length
           ? (L.look === 'table' ? (x) => table(type, L, [], x) : (x) => x)(
@@ -851,10 +855,10 @@
       mark: App.tile(kinOf(type)[0]),
       title: pageName(type, L),
       after: total
-        ? html`<span class="howmany" title="${places ? `At ${plural(places, up.one, R.many(up))}` : ''}">${App.count(many, total)}</span>${seasons(type, L)}`
+        ? html`<span class="howmany" title="${places && !waits ? `At ${plural(places, up.one, R.many(up))}` : ''}">${waits ? Shape.bar(24) : App.count(many, total)}</span>${seasons(type, L)}`
         : '',
       acts: total
-        ? html`<label class="searchbox">${icon('search')}<span class="sr">Find in ${R.many(t)}</span><input id="q" type="search" data-in="q" value="${L.q}" placeholder="Find in ${R.many(t)}" autocomplete="off"></label>
+        ? html`<label class="searchbox">${icon('search')}<span class="sr">Find in ${R.many(t)}</span><input id="q" type="search" data-in="q" value="${asked.q}" placeholder="Find in ${R.many(t)}" autocomplete="off"></label>
           ${menu('look', html`${icon(sign)}<span class="word">${layout}</span>${icon('down')}`, () => html`<div class="checks">${looksOf(type).map(([k, name, i]) => html`<button class="line ${L.look === k ? 'on' : ''}" data-do="look" data-to="${k}">${icon(i)}${name}</button>`)}</div>`, { label: `Shown as ${layout}` })}
           ${menu('export', icon('more', 'dots'), () => html`<div class="checks">${D.readOnly ? '' : html`<button class="line" data-do="importrows">${icon('import')}Import rows</button>`}<button class="line" data-do="copyall">${icon('copy')}Copy ${plural(each(type, L).length, 'row')} for a sheet</button><button class="line" data-do="download">${icon('export')}Download ${plural(each(type, L).length, 'row')} as CSV</button></div>`, { cls: 'square', label: 'Import and export' })}
           ${add}`

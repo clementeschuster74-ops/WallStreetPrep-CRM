@@ -3,8 +3,11 @@
 COPY is the finished copy: the pages of crm/ui/ with js/ask/, data/records.json, data/activity.json, data/rest.json and the
 logos beside them. OUT is the same copy in files that come in the order a person needs them (data.js here says which):
 
-  index.html        the frame, the styles, the scripts Home needs, what Home shows, and then its logos
+  index.html        the frame, the styles and the scripts Home needs
+  js/list-*.js      the scripts of the lists
   js/more-*.js      the other scripts
+  data/home-*       what Home shows
+  data/programs-*   the columns that this list shows, and so for each list
   data/records-*    every record, as one list for each field
   data/history-*    what changed and where each value came from, without what the records say already
   data/logos-*      the logos, a few together
@@ -19,6 +22,7 @@ import json
 import re
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -27,12 +31,41 @@ from intake import fold
 
 # What Home and the frame are made of. Every other script of js/load.js comes after them.
 FIRST = ('kit', 'motion', 'rules', 'query', 'data', 'shape', 'app', 'screens/timeline', 'screens/home')
+LIST = ('groups', 'screens/list', 'screens/tracker', 'screens/compare')
 # What Home reads of a record. Of any other field of an event it only has to know that it is filled in.
 READS = {
     'program': ('Firm', 'Program name', 'Cycle', 'Program type', 'Status', 'Deadline', 'Opened on', 'Region'),
     'event': ('Event', 'Firm', 'School', 'Date', 'Time', 'Status', 'Who may attend', 'Colleges'),
     'firm': ('Firm', 'Firm type', 'HQ'),
     'school': ('School', 'City'),
+}
+# What each list reads of the records before anybody touches it. A list that reads anything else waits until every record is here (WAIT in
+# data.js), so a field missing here costs time and never makes a list wrong; tests/check-team.cjs says which list waits.
+FIRM = ('Firm', 'Firm type', 'HQ', 'Visa sponsorship stated')
+PROGRAM = ('Firm', 'Program name', 'Cycle', 'Program type', 'Status', 'Region', 'Deadline', 'Opened on', 'Expected window', 'Opened last year', 'Division', 'Track', 'Location', 'Visa sponsorship')
+EVENT = ('Event', 'Firm', 'School', 'Date', 'Ends', 'Time', 'Type', 'Status', 'Who may attend', 'Colleges')
+SEARCH = {
+    'firm': FIRM,
+    'search': ('Headhunter', 'HQ', 'Focus', 'Sign-up page', 'When it reaches out'),
+    'headhunter': ('Search firm', 'Club or channel', 'Date', 'Format', 'Period', 'School', 'Who it was for'),
+    'client': ('Headhunter', 'Client', 'As of', 'How we know', 'Level'),
+    'timing': ('Headhunter', 'What happened', 'When', 'For', 'Kind', 'Year'),
+}
+INSIGHT = ('Firm', 'School', 'Topic', 'What we learned', 'Where it came from', 'Confidence', 'Who may see')
+LISTS = {
+    'program': {'firm': FIRM, 'search': ('Headhunter', 'HQ'), 'program': PROGRAM},
+    'firm': {'firm': (*FIRM, 'Early careers page'), 'program': PROGRAM},
+    'school': {'school': ('School', 'City', 'State', 'Country', 'Standing', 'Placement rank', 'Career office page'), 'club': ('School', 'Club'), 'event': EVENT},
+    'club': {'school': ('School',), 'club': ('School', 'Club', 'Type', 'Kind', 'Status', 'Website', 'How it selects', 'Takes new members')},
+    'event': {'firm': FIRM, 'school': ('School',), 'event': EVENT},
+    'search': SEARCH,
+    'headhunter': dict(SEARCH, school=('School',)),
+    'client': SEARCH,
+    'timing': SEARCH,
+    'calendar': {'school': ('School',), 'calendar': ('Item', 'School', 'Academic year', 'Applies to', 'Starts', 'Ends')},
+    'interview': {'firm': FIRM, 'interview': ('Firm', 'Format', 'Program type', 'Region', 'Step', 'Step number', 'What it tests'), 'insight': INSIGHT},
+    'insight': {'firm': FIRM, 'school': ('School',), 'insight': INSIGHT, 'interview': ('Firm', 'Step')},
+    'hiring': {'firm': FIRM, 'school': ('School',), 'club': ('School', 'Club'), 'hiring': ('Firm', 'School', 'Club', 'Role', 'Hires', 'Years', 'What it shows')},
 }
 ROWS = 8  # lines of a card on Home whose logos come with the page. It shows five, and tomorrow the first may be gone
 PACK = 40_000  # bytes of logos in one file
@@ -136,6 +169,33 @@ def for_home(all_, activity, rest, types, logo_of):
     return dict(records=records([cut(r) for r in all_ if r['id'] in ids], types), activity=[{k: a[k] for k in ('id', 'at', 'record')} for a in lines], checkedAt=rest.get('checkedAt', ''), campusAt=rest.get('campusAt', ''), names=rest.get('names', {})), logos
 
 
+def for_list(all_, rest, types, reads):
+    """The records of one list with the columns it shows, and the names of what they lack: reading one of those waits. A field that no
+    record has is blank there, as it will be."""
+    day = lambda r: (fold(r['values'].get('Firm')), r['values'].get('Date'))
+    twice = {k for k, n in Counter(day(r) for r in all_ if r['type'] == 'event').items() if n > 1}
+
+    def cut(r):
+        out = dict(id=r['id'], type=r['type'], values={k: v for k, v in r['values'].items() if k in reads[r['type']]})
+        if r.get('postings'):  # a list says whether they were read
+            out['postings'] = [{k: p[k] for k in ('read', 'closed') if k in p} for p in r['postings']]
+        if r['type'] == 'event' and day(r) in twice:  # of several that are one, the fullest stands for all
+            out['filled'] = sum(map(bool, r['values'].values()))
+        return out
+
+    wait = {}
+    for r in all_:
+        if r['type'] not in reads:
+            wait[r['type']] = dict(away=True, own=['id', 'values', 'whole'], values=[], posting=[])
+            continue
+        w = wait.setdefault(r['type'], dict(own={'whole': 0}, values={}, posting={}))
+        w['own'].update(dict.fromkeys(k for k in r if k not in ('id', 'type', 'values', 'postings')))
+        w['values'].update(dict.fromkeys(k for k in r['values'] if k not in reads[r['type']]))
+        w['posting'].update(dict.fromkeys(k for p in r.get('postings') or [] for k in p if k not in ('read', 'closed')))
+    wait = {t: {k: v if v is True else list(v) for k, v in w.items()} for t, w in wait.items()}
+    return dict(records=records([cut(r) for r in all_ if r['type'] in reads], types), wait=wait, checkedAt=rest.get('checkedAt', ''), campusAt=rest.get('campusAt', ''), names=rest.get('names', {}))
+
+
 def in_order(all_, types, schema, logo_of):
     """The logos as lists show them: firms with programs first, by kind of firm, then the other firms, the schools, and the rest by name."""
     groups = [t for g in schema.get('firmGroups', {}).values() for t in g]
@@ -193,7 +253,8 @@ def pack(copy, out):
         packs[-1].append(n)
         size += len(pictures[n][1]) * 3 // 4
     folded = lambda l: '[' + ',\n'.join(small(pictures[n]) for n in l) + ']'
-    all_rest = dict(records(all_, types), rest=rest, logos=[[put('data/logos.json', folded(l)), [whose[n] for n in l]] for l in packs])
+    all_rest = dict(records(all_, types), rest=dict(rest, latest=home['activity']))
+    has = {r['type'] for r in all_}
 
     # The scripts, in the order of js/load.js.
     order = re.findall(r"'([\w/-]+)'", re.search(r'SCRIPTS = \[(.*?)\]', read('js/load.js'), re.S)[1])
@@ -205,31 +266,32 @@ def pack(copy, out):
         if asker.count("'data/ask.json'") != 1:
             sys.exit('js/ask/asker.js does not load data/ask.json once')
         code['ask/asker'] = asker.replace("'data/ask.json'", f"'{path}'")
-    later = [n for n in order if n not in FIRST]
+    lists, later = [n for n in order if n in LIST], [n for n in order if n not in FIRST and n not in LIST]
     joined = lambda l: '\n'.join(f'/* {n} */\n{code[n]}' for n in l)
     screens = lambda l, more='': {m[1] for n in l for m in re.finditer(r"\bscreen\(\s*'(\w+)'(.*?)(?=\bscreen\(|\Z)", code[n], re.S) if more in m[2]}
     files = dict(
         records=put('data/records.json', small(all_rest)),
         history=put('data/history.json', small(history(activity, all_, types))),
-        scripts=put('js/more.js', joined(later)),
-        screens=sorted(screens(later)),
-        told=sorted(screens(later, 'history: true')),
+        first=dict(home=put('data/home.json', small(home)), **{types[t]['many']: put(f"data/{types[t]['many']}.json", small(for_list(all_, rest, types, reads))) for t, reads in LISTS.items() if t in has}),
+        logos=[[put('data/logos.json', folded(l)), [whose[n] for n in l]] for l in (first, *packs)],
+        scripts=dict(list=put('js/list.js', joined(lists)), more=put('js/more.js', joined(later))),
+        screens=dict(list=sorted(screens(lists)), more=sorted(screens(later))),
+        told=sorted(screens([*lists, *later], 'history: true')),
     )
-    home['logos'] = [whose[n] for n in first]
 
     page = read('index.html')
     styles = re.findall(r'\s*<link rel="stylesheet" href="([^"]+)" />', page)
     page = re.sub(r'\s*<link rel="stylesheet" href="[^"]+" />', '', page)
-    css = '\n'.join(read(n) for n in styles).replace('url(../', 'url(')
+    css = re.sub(r'/\*.*?\*/', '', '\n'.join(read(n) for n in styles), flags=re.S).replace('url(../', 'url(')
     script = '<script src="js/load.js"></script>'
     if not styles or page.count(script) != 1 or '</style' in css:
         sys.exit('index.html is not the page this was made for')
-    page = page.replace('</head>', f'<style>\n{css}</style>\n  </head>').replace(script, f'''<script type="application/json" id="first">{inside(dict(files=files, first=home))}</script>
-    <script>
+    head = (HERE / 'head.js').read_text(encoding='utf-8').replace('/* files */', inside(files))
+    page = page.replace('<link rel="icon"', f'<script>\n{head}</script>\n    <link rel="icon"', 1)
+    page = page.replace('</head>', f'<style>\n{css}</style>\n  </head>').replace(script, f'''<script>
 const SCHEMA = {inside(schema)}
 {joined(n for n in order if n in FIRST)}
-{(HERE / 'first.js').read_text(encoding='utf-8')}</script>
-    <script type="application/json" id="logos">{inside([pictures[n] for n in first])}</script>''')
+{(HERE / 'first.js').read_text(encoding='utf-8')}</script>''')
     (out / 'index.html').write_text(page, encoding='utf-8')
     return files
 

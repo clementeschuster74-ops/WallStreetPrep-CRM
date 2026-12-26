@@ -1,12 +1,13 @@
-/* The records of the read-only team copy, which open in steps, so that a slow phone shows Home before the rest has come:
+/* The records of the read-only team copy, which open in steps, so that a slow phone shows what was asked for before the rest has come:
 
-     1  Home, from the few records it shows, and then their logos. All of it is in index.html
-     2  every record, and with them every list
+     1  Home from the few records it shows, or a list from the columns it shows. head.js asks for those of the address
+     2  every record
      3  where each value came from and what changed, and with them a record's page, Updates and the evidence log
      4  the other logos: those on the screen first, the rest when nothing else is left to do
 
-   Until a step is here its screens are outlines (`complete` in js/app.js), so nothing ever looks as if it were all there is. pack.py
-   makes the files. Each has its content in its name, and the page names them, so an answer is never older than its page.
+   Until a step is here its screens are outlines (`complete` in js/app.js), so nothing ever looks as if it were all there is. A list
+   that has only its columns throws WAIT as soon as anything reads what is not here, and is an outline from then on. pack.py makes the
+   files. Each has its content in its name, and the page names them, so an answer is never older than its page.
    Nothing is ever saved. Stars, saved views and conversations stay in each person's own browser, and only a question to Ask goes
    anywhere: to their own Claude. The calls are those of js/data.js. */
 const Data = (() => {
@@ -15,8 +16,10 @@ const Data = (() => {
       throw new Error(NO)
     },
     can = { read: false, file: false, schema: false, ask: true, check: false },
-    { files, first } = JSON.parse(document.getElementById('first').textContent),
+    WAIT = new Error('Still on its way'),
+    { files, sent } = Copy,
     later = (ms) => new Promise((r) => setTimeout(r, ms))
+  let whole = Copy.kept // every record is here, or in this browser: no list needs a part of its own, and logos take nobody's place
   /* This browser keeps the files for the next time. A name goes with its content, so what is kept is never old, and what the page no
      longer names is taken out. Without room for it, or where it is not allowed, the files are fetched again. */
   const store = new Promise((done) => {
@@ -41,19 +44,25 @@ const Data = (() => {
     } catch {}
   }
   const tidy = async (names) => {
-    for (const k of (await kept('readonly', (s) => s.getAllKeys())) || [])
-      if (!names.has(k)) kept('readwrite', (s) => s.delete(k))
+    const all = (await kept('readonly', (s) => s.getAllKeys())) || []
+    for (const k of all) if (!names.has(k)) kept('readwrite', (s) => s.delete(k))
+    try {
+      localStorage.setItem('crm-copy', all.includes(files.records) ? files.records : '') // for head.js, next time
+    } catch {}
   }
   /* Three tries. A file that is gone will not come back: the copy was renewed while this page was open, so only a new page helps. */
   async function json(path) {
+    const early = sent[path], // by head.js
+      look = !early && (path === files.records ? Copy.kept : Copy.before) // looking takes a while, in which a list would be drawn first
+    delete sent[path]
     try {
-      const had = await kept('readonly', (s) => s.get(path))
+      const had = look && (await kept('readonly', (s) => s.get(path)))
       if (had) return JSON.parse(await had.text())
     } catch {}
     for (let left = 2; ; left--) {
       let r
       try {
-        r = await fetch(path)
+        r = await ((left === 2 && early) || fetch(path))
         if (r.ok) {
           const file = await r.blob(),
             all = JSON.parse(await file.text())
@@ -177,7 +186,7 @@ const Data = (() => {
   function more() {
     line = [...asked, ...line.filter((p) => !asked.has(p) && !p.state)]
     asked = new Set()
-    while (busy < 4 && line.length) bring(line.shift(), true)
+    while (busy < 4 && whole && line.length) bring(line.shift(), true)
     if (!busy && idle && !navigator.connection?.saveData) {
       const p = packs.find((p) => !p.state && !p.tries)
       if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p, false)))
@@ -220,13 +229,65 @@ const Data = (() => {
   }
 
   /* ---- The steps ---- */
+  files.logos.forEach(know)
+  /* Reading any of `names` of what stands on this waits for every record. */
+  const throws = (names, on = {}) => {
+    for (const k of names)
+      Object.defineProperty(on, k, {
+        configurable: true,
+        enumerable: true,
+        get() {
+          WAIT.what = k
+          throw WAIT
+        },
+        set(value) {
+          Object.defineProperty(this, k, { value, configurable: true, enumerable: true, writable: true })
+        },
+      })
+    return on
+  }
+  /* The records of a list, with only its columns. One record of each kind that is not here stands for all of those. */
+  function some({ records, wait }) {
+    const l = unfold(records)
+    for (const [type, { away, own, values, posting }] of Object.entries(wait)) {
+      const on = [own, values, posting].map((names) => throws(names))
+      if (away) l.push(Object.assign(Object.create(on[0]), { type, away }))
+      else
+        for (const r of l)
+          if (r.type === type) {
+            Object.setPrototypeOf(r, on[0])
+            Object.setPrototypeOf(r.values, on[1])
+            for (const p of r.postings || []) Object.setPrototypeOf(p, on[2])
+          }
+    }
+    return l
+  }
+  const parts = {},
+    /* What Home or a list opens with, asked for once. A list for which every record is kept here already does without. */
+    part = ({ name, arg }) => {
+      const type = name === 'list' && arg,
+        path = files.first[type ? Rules.T[type].many : name],
+        key = `${name}/${arg}`
+      if (!path || (type && whole)) return
+      if (!parts[key]) {
+        const p = (parts[key] = { files: Promise.all([json(path), type && scripts('list')]) })
+        p.files.then(
+          ([all]) => {
+            p.data = { ...all, records: type ? some(all) : unfold(all.records), logos, queue: [], readOnly: true, early: key, late: !!type }
+            const { D, S } = App
+            if (!D.loaded && S.at.name === name && S.at.arg === arg) setTimeout(App.render) // the next files are asked for before that
+          },
+          () => delete parts[key],
+        )
+      }
+      return parts[key]
+    }
   let records = null,
     history = null,
     activity = null
   const getRecords = () =>
     (records ||= json(files.records).then(
       (all) => {
-        all.logos.forEach(know)
         for (const s of all.rest.sources || []) s.name ||= Kit.site(s.url)
         return { ...all.rest, records: (raw = unfold(all)) }
       },
@@ -236,7 +297,7 @@ const Data = (() => {
       },
     ))
   const getHistory = () =>
-    (history ||= Promise.all([json(files.history), getRecords()]).then(
+    (history ||= Promise.all([json(files.history), getRecords(), scripts('more')]).then(
       ([all]) => {
         activity = unroll(all)
         settle()
@@ -248,7 +309,7 @@ const Data = (() => {
         if (waits()) App.render()
       },
     ))
-  const waits = () => App.screens[App.S.at.name].history || App.S.peek
+  const waits = () => App.screens[App.S.at.name].history || App.screens[App.S.at.name].soon || App.S.peek
   /* The history goes to the records that are drawn. A screen that shows none of it is left alone. */
   function settle() {
     const { D } = App
@@ -258,34 +319,39 @@ const Data = (() => {
     if (waits()) App.render()
     idle = true
     more()
-    tidy(new Set([files.records, files.history, ...packs.map((p) => p.path)]))
+    tidy(new Set([files.records, files.history, files.first.home, ...packs.map((p) => p.path)]))
   }
-  /* Home's own logos stand after it in the page, so they come after it is drawn and before anything else is asked for. */
-  const opened = new Promise((done) => document.addEventListener('DOMContentLoaded', done, { once: true })).then(() => {
-    know(['', first.logos])
-    try {
-      bring(packs[0], App.S.at.name === 'home', JSON.parse(document.getElementById('logos').textContent))
-    } catch {
-      packs[0].state = 'gone' // the page broke off here
-    }
-  })
   let scripts
   return {
     preview: false,
     can,
     files,
-    early: () => ({ ...first, records: unfold(first.records), logos, queue: [], readOnly: true, early: true }),
+    WAIT,
+    /* Gives App what the screen it is at can be drawn from before every record is here, and nothing of another one. */
+    early(at) {
+      const { D, take } = App,
+        { trouble, checkedAt, campusAt, names } = D,
+        data = at && part(at)?.data
+      if (!data && !D.early) return
+      take(data || { logos, checkedAt, campusAt, names, readOnly: true, early: '' })
+      D.trouble = trouble
+      if (data?.late) throws(['activity', 'gaps', 'openings', 'sources', 'drops', 'aside'], D)
+    },
     /* The other scripts: see first.js. */
-    others: (get) => (scripts = () => (scripts.here ||= get())),
+    others: (get) => (scripts = get),
     async load() {
       const { name } = App.S.at
-      if (name === 'home') await opened
-      const now = [getRecords(), scripts()]
+      /* What the opened screen shows comes before everything else, and Home's logos with it. */
+      await part(App.S.at)?.files.catch(() => {})
+      if (name === 'home') await bring(packs[0], true)
       if (files.told.includes(name)) getHistory()
-      const [all] = await Promise.all(now)
-      getHistory()
+      const [all] = await Promise.all([getRecords(), scripts('list')])
+      whole = true
+      /* The logos that were asked for meanwhile, then the other scripts, then the history. */
+      more()
+      Copy.kept ? getHistory() : scripts('more').then(getHistory, getHistory)
       setTimeout(settle) // when it was here before the records were taken
-      return { ...all, logos, activity: first.activity, queue: [], readOnly: true, late: true }
+      return { ...all, logos, activity: all.latest, queue: [], readOnly: true, late: true }
     },
     add: no,
     decide: no,
