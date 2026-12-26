@@ -438,7 +438,7 @@ def initials(by):
 
 def receive(items, records, queue, now):
     """Adds to `queue` and says what happened to each item. A bad item is refused with its reason; the rest go in."""
-    today, saved, twins = now[:10], {r['id']: r for r in records}, Saved(records)
+    today, saved, twins = now[:10], {r['id']: r for r in records}, functools.cache(lambda: Saved(records))  # only what is new is looked for among them all
     ids, said = {}, []
     # A firm comes before the program that needs it, whatever order they were sent in.
     for x in sorted(items, key=lambda x: bool(x.get('needs'))):
@@ -479,7 +479,7 @@ def receive(items, records, queue, now):
                 problem = problem or wrong and f'{f["name"]}: {wrong}'
                 if value:
                     row[f['name']] = value
-            same = None if problem else twins.find(x['type'], row)
+            same = None if problem else twins().find(x['type'], row)
             if same:
                 note('saved already', f'{name_of(same)} is {same["id"]}.')
                 ids[x['id']] = ''
