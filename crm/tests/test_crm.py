@@ -222,6 +222,13 @@ class Watching(Base):
             watch.keep(self.store)
         self.assertEqual((waits, said.getvalue().count('\n'), 'No space left' in said.getvalue()), ([60, 60, 10, 60, 10], 2, True))
 
+    def test_a_save_that_fails_leaves_the_file_as_it_was_and_no_other(self):
+        save(self.data, PUBLIC, {'version': 1})
+        for value, broken in (({'version': 'half an emoji \ud83d'}, contextlib.nullcontext()), ({'version': 2}, mock.patch.object(store.os, 'fsync', side_effect=OSError(28, 'No space left on device')))):
+            with broken, self.assertRaises((OSError, UnicodeEncodeError)):
+                save(self.data, PUBLIC, value)
+            self.assertEqual(([f.name for f in self.data.iterdir()], load(self.data, PUBLIC)), ([PUBLIC], {'version': 1}))
+
     def test_a_board_that_breaks_its_reader_is_one_problem(self):
         got = watch.run([A, B], lambda s, *_: 1 / 0 if s['id'] == 'a' else ([row(1)], ''), self.data, T.format(1, 0), 0)
         self.assertEqual(got['refused'], {'a': 'could not be read (ZeroDivisionError)'})
