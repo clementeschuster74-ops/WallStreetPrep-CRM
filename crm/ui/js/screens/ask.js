@@ -10,6 +10,7 @@
     loaded: false,
     trouble: '',
     text: '',
+    half: '', // the words in the panel's box, which stay while the panel is away
     about: '',
     now: null, // the question being answered: {thread, reply, panel, fresh, since}
     side: false, // the menu of past chats, open under its button
@@ -61,18 +62,28 @@
     if (A.now?.panel) return A.now.thread
     return (C.thread && A.threads.find((t) => t.id === C.thread)) || null
   }
+  /* One question at a time: another one waits in the box, under what is typed there already. */
+  function wait(q, panel) {
+    const at = panel ? S.chat : A
+    at.text = [at.text.trim(), q].filter(Boolean).join('\n')
+    render()
+    App.toast('An answer is still being written. Your question waits in the box.')
+    setTimeout(() => box(panel)?.focus(), 30)
+  }
   /* From anywhere: opens the conversation being held, or a new one, and asks there. */
   App.ask = async (q) => {
     A.about = ''
     if (A.on && !A.loaded) await load()
     const into = current()
     App.go(into ? 'ask-' + into.id : 'ask')
+    if (A.now) return wait(q)
     setTimeout(() => send(q, { into }), 0)
   }
   /* The same beside the page when there is room, so what is open stays in view. */
   App.askNow = (q) => {
     if (!App.wide()) return App.ask(q)
     if (!S.chat) App.askAbout(App.rec(S.peek || (S.at.name === 'record' ? S.at.arg : '')))
+    if (A.now) return wait(q, true)
     send(q, { panel: true })
   }
   /* Beside what is on the screen when there is room, and on its own page when there is not. It knows which record is open. */
@@ -85,7 +96,16 @@
     }
     if (!A.loaded) load()
     S.pop = ''
-    S.chat = { about: r?.id || '', text: '', thread: A.on }
+    S.chat = {
+      about: r?.id || '',
+      thread: A.on,
+      get text() {
+        return A.half
+      },
+      set text(t) {
+        A.half = t
+      },
+    }
     render()
     settle()
     box(true)?.focus()
@@ -245,7 +265,7 @@
     }
     delete reply.live
     reply.at = t.at = new Date().toISOString()
-    if (!A.threads.includes(t)) A.threads.unshift(t)
+    if (!A.threads.includes(t) && !t.dropped) A.threads.unshift(t)
     const typing = document.activeElement?.matches('input, textarea')
     A.now = stopper = null
     render()
@@ -876,6 +896,18 @@
     if (panel && beside()) S.chat.thread = beside().id
     render()
   }
+  /* Conversations that were deleted here and can still come back. The server hears of it when that is over: once the message with Undo
+     has gone, or the page is closed before. From then on Ctrl Z does not offer it either. */
+  const leaving = new Map()
+  function forget(t) {
+    const { undo, timer } = leaving.get(t)
+    clearTimeout(timer)
+    if (S.undo === undo) S.undo = null
+    if (A.now?.thread === t) stopper?.abort()
+    leaving.delete(t)
+    Data.ask.drop(t.id).catch((x) => App.toast(x.message))
+  }
+  addEventListener('pagehide', () => [...leaving.keys()].forEach(forget))
   const listed = (r) =>
     [
       R.titleOf(r),
@@ -922,6 +954,7 @@
     },
     chatoff: () => {
       hold('')
+      A.half = ''
       S.chat = null
       render()
       document.querySelector('[data-do=askabout], #main h1')?.focus({ preventScroll: true })
@@ -1007,14 +1040,17 @@
       render()
       if (document.activeElement === document.body) document.getElementById('askpast')?.focus()
       slide(was)
-      const gone = setTimeout(() => Data.ask.drop(t.id).catch((x) => App.toast(x.message)), 9000)
       App.toast('Conversation deleted.', 'Undo', () => {
-        clearTimeout(gone)
+        clearTimeout(leaving.get(t).timer)
+        leaving.delete(t)
+        t.dropped = false
         const was = rows()
         A.threads.push(t)
         render()
         slide(was)
       })
+      t.dropped = true
+      leaving.set(t, { undo: S.undo, timer: setTimeout(() => forget(t), 10500) }) // the message with Undo is there for 10 seconds
     },
     takeoffer: (e) => {
       const m = said(e),

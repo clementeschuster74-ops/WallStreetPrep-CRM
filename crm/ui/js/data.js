@@ -10,7 +10,7 @@ const Data =
         this.status = status
       }
     }
-    async function call(path, { body, headers, signal, method } = {}) {
+    async function call(path, { body, headers, signal, method, keepalive } = {}) {
       let r
       // Reading is tried three times. A change is sent once: the server may have made it before the line dropped.
       for (let left = method || body !== undefined ? 0 : 2; !r; left--)
@@ -23,6 +23,7 @@ const Data =
             },
             body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
             signal,
+            keepalive,
             cache: 'no-store',
           })
         } catch (e) {
@@ -161,7 +162,7 @@ const Data =
         },
         rename: (id, title) =>
           optional('rename', () => json('/api/ask/thread/' + encodeURIComponent(id), { body: { title } }), null),
-        drop: (id) => json('/api/ask/thread/' + encodeURIComponent(id), { method: 'DELETE' }),
+        drop: (id) => json('/api/ask/thread/' + encodeURIComponent(id), { method: 'DELETE', keepalive: true }), // also while the page is being closed
       },
     }
   })()
