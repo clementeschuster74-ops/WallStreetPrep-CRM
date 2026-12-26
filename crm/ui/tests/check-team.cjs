@@ -664,6 +664,7 @@ test('while something did not load, Search and a tap that waits say so, and the 
     const { p, errors, c } = await open({ answer: (at) => down && part.test(at) && 'refuse' })
     await p.waitForSelector('#toastDo')
     await p.click('#toastNo')
+    await until(p, () => !document.querySelector('#toast').textContent) // the clock stands still here: the next message would go with this one
     await p.click('#nav [data-do=find]')
     await p.keyboard.type('birch')
     A.match(await p.locator('#findlist').innerText(), /Check your connection[^]*Try again/)
