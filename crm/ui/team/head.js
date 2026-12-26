@@ -4,7 +4,8 @@ const Copy = ((files) => {
   const sent = {},
     at = location.hash.slice(1) || 'home',
     path = files.first[at] || files.records,
-    stop = new AbortController()
+    stop = new AbortController(),
+    soon = (script) => document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: files.scripts[script] }))
   let before = '' // the file of the records that this browser has kept (`json` in data.js)
   try {
     before = JSON.parse(localStorage.getItem('crm-copy'))
@@ -14,8 +15,6 @@ const Copy = ((files) => {
     sent[path] = { stop, answer: fetch(path, { signal: stop.signal }) }
     sent[path].answer.catch(() => {})
   }
-  if (kept || at !== 'home')
-    for (const k of kept ? ['list', 'more'] : ['list'])
-      document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: files.scripts[k] }))
-  return { files, at, sent, before, kept }
+  if (at !== 'home') soon('list')
+  return { files, at, sent, before, kept, soon }
 })(/* files */)

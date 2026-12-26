@@ -416,7 +416,7 @@ const Data = (() => {
         await part(App.S.at)?.files?.catch(() => {})
         if (name === 'home') bring(packs[0])
         if (!quick()) await packs[0].file?.catch(() => {})
-      }
+      } else Copy.soon('more') // every record is here, so the history follows at once and needs them
       if (files.told.includes(name)) getHistory()
       const [all] = await Promise.all([getRecords(), scripts('list')])
       whole = true
