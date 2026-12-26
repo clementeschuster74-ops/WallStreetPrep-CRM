@@ -417,7 +417,7 @@ const App = (() => {
      row that Back returns to. */
   let newer = false
   const nothingToLose = () =>
-    !S.busy && !mineTimer && !S.nextEdit && !S.after && !$('#toastDo') && !S.ask?.now && !S.ask?.text.trim() &&
+    !S.busy && !mineTimer && !S.nextEdit && !S.after && !$('#toastDo') && !S.ask?.now && !S.ask?.text.trim() && !S.ask?.half.trim() &&
     !(S.add && !S.add.done && (S.add.text || S.add.draft || S.add.rows)) &&
     !Object.values(S.lists).some((l) => l.q || l.chosen?.length) &&
     ![...document.querySelectorAll('textarea, input:not([type=checkbox], [type=radio])')].some((e) => e.value.trim())
