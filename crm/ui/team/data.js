@@ -16,6 +16,7 @@ const Data = (() => {
     no = async () => {
       throw new Error(NO)
     },
+    AGAIN = 'Check your connection and try again.',
     can = { read: false, file: false, schema: false, ask: true, check: false },
     WAIT = new Error('Still on its way'),
     { files, sent } = Copy,
@@ -60,8 +61,11 @@ const Data = (() => {
   }
   async function gone(path) {
     try {
-      const r = await fetch(path, { signal: AbortSignal.timeout(5000) })
-      return r.status === 404 || (r.ok && (await r.body.getReader().read()).value?.[0] === 60) // "<", with which none of the files begins
+      const r = await fetch(path, { signal: AbortSignal.timeout(5000) }),
+        from = r.body?.getReader(),
+        begin = from && (await from.read()).value?.[0]
+      from?.cancel() // its first letter is enough
+      return r.status === 404 || (r.ok && begin === 60) // "<", with which none of the files begins
     } catch {}
     return false
   }
@@ -107,7 +111,7 @@ const Data = (() => {
         }
       } catch {}
       if (await gone(path)) throw renewed()
-      if (!left) throw new Error('The records did not load. Check your connection and try again.')
+      if (!left) throw new Error('The records did not load. ' + AGAIN)
       await later(500)
     }
   }
@@ -135,7 +139,9 @@ const Data = (() => {
       link = ''
     return all.at.map((x, i) => {
       at = x || at
-      const r = raw[(n += all.record[i])],
+      n += all.record[i]
+      if (all.more[i]?.record) return { id: 'h' + i, ...all.more[i] } // unlike the others, so all of it stands there
+      const r = raw[n],
         field = all.field[i],
         value = all.value[i] === 0 ? (field ? r.values[field] : Rules.titleOf(r)) : all.value[i]
       link = all.source[i] === 1 ? link : all.source[i] === 0 ? r.values[Rules.T[r.type].link] : all.source[i]
@@ -276,6 +282,13 @@ const Data = (() => {
     }
   }
 
+  /* Those that were given up while the network was away are asked for again. */
+  addEventListener('online', () => {
+    for (const p of packs) if (p.path && p.state !== 'here' && p.state !== 'coming') Object.assign(p, { state: '', tries: 0 })
+    if (App.D.loaded) App.render()
+    more()
+  })
+
   /* ---- The steps ---- */
   files.logos.forEach(know)
   if (Copy.at === 'home' && !Copy.kept) (packs[0].file = json(packs[0].path, (l) => l.slice())).catch(() => {}) // they come while it is drawn
@@ -353,7 +366,7 @@ const Data = (() => {
       },
     ))
   const getHistory = () =>
-    (history ||= Promise.all([json(files.history, (all) => all.at && all), getRecords(), scripts('more')]).then(
+    (history ||= Promise.all([json(files.history, (all) => (all.at.length, all)), getRecords(), scripts('more')]).then(
       ([all]) => {
         activity = unroll(all)
         settle()
@@ -385,6 +398,7 @@ const Data = (() => {
     WAIT,
     /* Whether the logo of a record can still come. */
     coming: (id) => ['', 'coming'].includes(packOf.get(id)?.state),
+    get,
     gone,
     renewed,
     /* For Ask, whose file is loaded by its own script (pack.py puts this around it). */
@@ -423,6 +437,8 @@ const Data = (() => {
       if (files.told.includes(name)) getHistory()
       const [all] = await Promise.all([getRecords(), scripts('list')])
       whole = true
+      const told = document.getElementById('toast')
+      if (told.querySelector('span')?.textContent.endsWith(AGAIN)) told.querySelector('#toastNo')?.click() // it worked since
       getHistory()
       setTimeout(settle) // when it was here before the records were taken
       return { ...all, logos, activity: all.latest, queue: [], readOnly: true, late: true }
@@ -441,5 +457,6 @@ const Data = (() => {
       return Asker.ask
     },
     NO,
+    AGAIN,
   }
 })()

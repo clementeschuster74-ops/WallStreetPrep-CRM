@@ -30,9 +30,9 @@ SITES, LOOKED = Path(__file__).with_name('campus.json'), Path(__file__).with_nam
 AGAIN = 60
 
 
-def gaps(records, today, boards=(), calendars=None, pages=None, looked=None):
+def gaps(records, today, boards=(), calendars=None, pages=None, looked=None, read=None):
     """{'firms': [...], 'schools': [...], 'checks': [...], 'looked': {firm: what a search for its programs found}}. boards: names of the firms whose job board is read. calendars: schools whose calendar is.
-    pages: what pages.py found behind the programs that no job board lists."""
+    pages: what pages.py found behind the programs that no job board lists. read: {job board: when it was last read}; without it each counts as read."""
     pages = pages or {}
     looked = json.loads(LOOKED.read_text(encoding='utf-8')) if looked is None and LOOKED.exists() else looked or []
     since = (dt.date.fromisoformat(today) - dt.timedelta(AGAIN)).isoformat()
@@ -48,11 +48,11 @@ def gaps(records, today, boards=(), calendars=None, pages=None, looked=None):
     old = (dt.date.fromisoformat(today) - dt.timedelta(WEEK)).isoformat()
 
     def confirmed(p):
-        """On the firm's own page: its job board is read every day, or someone opened the page in the last week."""
+        """On the firm's own page: its job board was read in the last week, or someone opened the page in it."""
         page = pages.get(p['id'], {})
         if page.get('state') in ('gone', 'changed'):
             return False
-        return bool(p.get('postings')) or page.get('at', '')[:10] >= old or bool(OWN_PAGE.match(p['values'].get('Verification', ''))) and (p['values'].get('Status') == 'Closed' or p['values'].get('Checked on', '') >= old)
+        return any(read is None or any(read.get(i, '')[:10] >= old for i in x.get('src', ())) for x in p.get('postings', ())) or page.get('at', '')[:10] >= old or bool(OWN_PAGE.match(p['values'].get('Verification', ''))) and (p['values'].get('Status') == 'Closed' or p['values'].get('Checked on', '') >= old)
 
     def standing(r, rows):
         """rows: (what it needs, whether it has it, the records that lack it)."""
@@ -128,7 +128,8 @@ def twice(clubs):
 def now_of(store, page=None):
     """The list for what is saved at this moment."""
     page = page or store.view()
-    return gaps(page['records'], store.clock()[:10], boards_of(page), pages=load(store.private, PAGES)['read'])
+    return gaps(page['records'], store.clock()[:10], boards_of(page), pages=load(store.private, PAGES)['read'],
+                read={s['id']: s['read'] for s in page.get('sources', ())})
 
 
 def boards_of(page):

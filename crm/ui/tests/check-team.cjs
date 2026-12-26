@@ -198,6 +198,7 @@ async function open({ dir = () => fast, answer = () => {}, hash = '', context, i
       said = await answer(at, n)
     if (said === 'refuse') return route.abort('connectionreset')
     const file = path.join(dir(), at)
+    if (said === 'other') return route.fulfill({ json: { error: 'Too many requests' } })
     if (said === 'page') return route.fulfill({ body: '<!doctype html>', contentType: 'text/html' })
     if (said === 'gone' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' })
     route.fulfill({ body: fs.readFileSync(file), contentType: KIND[path.extname(file)] || 'application/octet-stream' })
@@ -530,32 +531,36 @@ test('a change that is unlike the others comes out as it went in, and a value th
       { id: 'o1', at: NOW, by: 'you', record: 'FRM-950', label: 'A firm that is gone', field: 'HQ', old: 'Oslo', value: '', source: 'https://gone.example' },
       { id: 'o2', at: '', by: 'you', record: 'FRM-003', label: '', field: 'HQ', old: '', value: 0, source: '' },
       { id: 'o3', at: NOW, by: 'you', record: 'FRM-003', label: 'An older name', field: 'HQ', old: 'a', value: null, source: '' },
+      { id: 'o4', at: NOW, by: 'you', record: 'FRM-003', label: 'One without a value', field: 'HQ', old: 'a', source: '' },
     ],
     dir = copy('odd', (d) => d.activity.splice(1, 0, ...odd)),
     { p, errors, c } = await open({ dir: () => dir })
   await whole(p)
-  const got = await p.evaluate(() => App.D.activity.slice(0, 5))
+  const got = await p.evaluate(() => App.D.activity.slice(0, 6))
   A.deepEqual(
     got.map(({ id, quote, ...a }) => a),
     [activity[0], ...odd, activity[1]].map(({ id, quote, ...a }) => a),
   )
   A.deepEqual(errors, [])
   await c.close()
+  A.throws(() => copy('nameless', (d) => delete d.activity[1].record), /names no record/)
+  copy('null', (d) => d.records.forEach((r) => r.type === 'program' && (r.values.Deadline = null)))
   A.throws(() => copy('zero', (d) => (d.records[2].values.HQ = 0)), /FRM-002, HQ: the copy cannot hold 0/)
 })
 
 test('a tap that has to wait goes on only for someone who is still there', async () => {
-  for (const moves of [false, true]) {
+  for (const then of ['waits', 'moves', 'puts it away']) {
     const lists = gate(),
       { p, errors, c } = await open({ answer: (at) => (/list-/.test(at) ? lists.held : null) })
     await until(p, () => document.querySelector('#main a.item b'))
     await p.click('[data-key="hc-due"] footer a')
     await p.waitForSelector('#toast :text("still on its way")')
-    if (moves) await p.click('#nav a[href="#firms"]')
+    if (then === 'moves') await p.click('#nav a[href="#firms"]')
+    if (then === 'puts it away') await p.click('#toastNo')
     lists.open()
     await whole(p)
-    await p.waitForSelector('#main:not([aria-busy]) .grid')
-    A.equal(await p.evaluate(() => location.hash), moves ? '#firms' : '#programs')
+    if (then !== 'puts it away') await p.waitForSelector('#main:not([aria-busy]) .grid')
+    A.equal(await p.evaluate(() => location.hash), { waits: '#programs', moves: '#firms', 'puts it away': '' }[then])
     await until(p, () => !document.querySelector('#toast').textContent)
     A.deepEqual(errors, [])
     await c.close()
@@ -571,14 +576,19 @@ test('while something did not load, Search and a tap that waits say so, and the 
     await p.click('#nav [data-do=find]')
     await p.keyboard.type('birch')
     A.match(await p.locator('#findlist').innerText(), /Check your connection[^]*Try again/)
+    A.doesNotMatch(await p.locator('#findlist').innerText(), /Ask the assistant/, 'a name nobody could look up yet is no question')
     await p.keyboard.press('Escape')
     if (part.test('list-')) {
       await p.click('[data-key="hc-due"] footer a')
       await p.waitForSelector('#toast :text("Check your connection")')
+    } else {
+      await p.evaluate(() => App.acts.reload())
+      await p.waitForSelector('#toastDo')
     }
     down = false
     await p.evaluate(() => dispatchEvent(new Event('online')))
     await whole(p)
+    await until(p, () => !/Check your connection/.test(document.querySelector('#toast').textContent), null)
     A.deepEqual(errors, [])
     await c.close()
   }
@@ -635,6 +645,40 @@ test('when the last scripts do not come the list stays, and what needs them says
   await p.click('#toastDo')
   await whole(p)
   A.deepEqual(errors, [])
+  await c.close()
+})
+
+test('the logos that were given up come when the network is back', async () => {
+  let down = true
+  const { p, errors, c } = await open({ hash: '#firms', answer: (at) => down && /logos-/.test(at) && 'refuse' })
+  await whole(p)
+  for (let i = 0; i < 4; i++) {
+    await p.evaluate(() => App.render())
+    await p.waitForTimeout(700) // each pack gives up after its tries
+  }
+  const had = await p.evaluate(() => document.querySelectorAll('#main .grid img').length) // those of Home, which are in the page
+  down = false
+  await p.evaluate(() => dispatchEvent(new Event('online')))
+  await until(p, (had) => document.querySelectorAll('#main .grid img').length > had, had)
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
+test('scripts that stall are asked for again, and a page that is not the history is not kept as it', async () => {
+  const never = new Promise(() => {}),
+    first = await open({
+      hash: '#firms',
+      answer: (at, n) => (/more-/.test(at) && n === 1 ? never : null),
+      init: () => {
+        const wait = setTimeout
+        window.setTimeout = (f, ms, ...a) => wait(f, ms === 45e3 ? 500 : ms, ...a)
+      },
+    })
+  await whole(first.p)
+  A.deepEqual(first.errors, [])
+  await first.c.close()
+  const { p, c } = await open({ answer: (at, n) => /history-/.test(at) && n === 1 && 'other' })
+  await whole(p)
   await c.close()
 })
 
@@ -750,7 +794,14 @@ test('the packer never touches the copy it reads, and leaves the last one alone 
   fs.cpSync(from, bad, { recursive: true })
   fs.rmSync(path.join(bad, 'js/kit.js'))
   A.throws(() => pack(bad, fast))
-  A.throws(() => pack(from, bad), /holds something else/)
+  const project = path.join(tmp, 'project') // it has data/ too
+  fs.mkdirSync(path.join(project, 'data'), { recursive: true })
+  fs.writeFileSync(path.join(project, 'data/crm.json'), '{}')
+  const site = path.join(tmp, 'site')
+  fs.cpSync(fast, site, { recursive: true })
+  fs.mkdirSync(path.join(site, '.git'))
+  for (const out of [bad, project, site]) A.throws(() => pack(from, out), /holds something else/)
+  A.ok(fs.existsSync(path.join(project, 'data/crm.json')))
   A.deepEqual([all(from), all(fast)], was)
   A.ok(!fs.readdirSync(tmp).some((f) => f.startsWith('.')), 'nothing half made is left')
 })

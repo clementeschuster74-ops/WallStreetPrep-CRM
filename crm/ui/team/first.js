@@ -29,29 +29,46 @@
     const n = ++asked,
       at = S.at,
       same = () => n === asked && S.at === at && !S.dialog,
-      say = () => came[what] || !same() || App.toast(D.trouble || SOON, ...(D.trouble ? ['Try again', () => acts.reload()] : []))
+      say = () => {
+        if (came[what] || !same()) return
+        App.toast(D.trouble || SOON, ...(D.trouble ? ['Try again', () => acts.reload()] : []))
+        document.getElementById('toastNo').addEventListener('click', () => n === asked && asked++) // put away, and with it the press
+      }
     D.trouble ? say() : setTimeout(say, 300)
     if (what !== 'records') scripts(what).catch(() => {}) // Data.load says so
     here[what].then(() => {
-      const told = document.getElementById('toast')
-      if (n === asked && told.textContent.startsWith(SOON)) told.querySelector('#toastNo').click()
-      if (same()) run()
+      const told = document.getElementById('toast'),
+        on = same()
+      if (n === asked && told.textContent.startsWith(SOON)) told.querySelector('#toastNo')?.click()
+      if (on) run()
     })
   }
   for (const [k, what] of Object.entries({ savedview: 'list', add: 'more' })) acts[k] = (...a) => App.waits(what, () => acts[k](...a))
   for (const [k, what] of Object.entries({ openList: 'list', openView: 'list', askNow: 'more' })) App[k] = (...a) => App.waits(what, () => App[k](...a))
   addEventListener('online', () => D.trouble && acts.reload === reload && reload())
+  /* One that is not here after 45 seconds may still come, and meanwhile the file is fetched beside it: a second tag would only wait for
+     the first one's answer. Whichever is here first starts the page. */
   const add = (what, left = 2) =>
     new Promise((done, failed) => {
+      let over = false
       const e = document.createElement('script'),
         no = async () => {
-          e.remove()
+          if (over) return
+          over = true
+          clearTimeout(quiet)
           if (left) return setTimeout(() => add(what, left - 1).then(done, failed), 500)
-          failed((await Data.gone(files.scripts[what])) ? Data.renewed() : new Error('The CRM did not finish opening. Check your connection and try again.'))
+          failed((await Data.gone(files.scripts[what])) ? Data.renewed() : new Error('The CRM did not finish opening. ' + Data.AGAIN))
         }
       e.src = files.scripts[what]
-      e.onload = () => (came[what] ? done() : no()) // what came may be a page of the host and not the script
+      e.onload = () => (came[what] ? (clearTimeout(quiet), done()) : no()) // what came may be a page of the host and not the script
       e.onerror = no
+      const quiet = setTimeout(async () => {
+        const file = await Data.get(files.scripts[what]).catch(() => {}),
+          text = await file?.text()
+        if (came[what]) return
+        if (text) document.body.append(Object.assign(document.createElement('script'), { textContent: text }))
+        came[what] ? done() : no()
+      }, 45e3)
       document.body.append(e)
     })
   const coming = {},

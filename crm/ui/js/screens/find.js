@@ -93,7 +93,7 @@
         : [],
       all = App.offers.flatMap((o) => o(q)).filter((x) => !q || fits(x))
     const l = [...recs, ...Object.keys(GROUPS).flatMap((g) => all.filter((x) => x[0] === g))]
-    if (q && Data.can.ask) l.push(['ask', `Ask the assistant: ${q}`, 'ask', () => App.askNow(q)])
+    if (q && Data.can.ask && D.loaded) l.push(['ask', `Ask the assistant: ${q}`, 'ask', () => App.askNow(q)])
     return l
   }
   const run = (i) => {
@@ -125,6 +125,8 @@
     findbox: (e) => {
       F.q = e.value
       F.at = 0
+      App.dialog() // the page under the window shows nothing of it, so only the window is drawn
+      return false
     },
   })
   on({ find: () => App.show('find'), findrun: (e) => run(+e.dataset.i), hotkeys: () => App.show('hotkeys') })
