@@ -10,6 +10,8 @@
     "Alaska and Hawaii": ["Alaska", "Hawaii"],
     "Canada": ["Canada"]
   },
+  "sides": {"US and Canada": ["US", "Canada"], "Europe": ["UK", "Europe"], "Elsewhere": ["Other"], "Not known": [""]},
+  "short": {"US and Canada": "US & Canada", "United States": "US", "United Kingdom": "UK"},
   "firmGroups": {
     "Bulge bracket": ["Bulge bracket"],
     "Elite boutique": ["Elite boutique"],
@@ -25,7 +27,8 @@
   "lists": {
     "Status": ["Opened", "Expected", "Estimated", "Closed", "Not known"],
     "Cycle": ["Summer 2028", "Summer 2027", "Summer 2026", "Spring 2027", "Summer 2029", "Full-time 2028", "Full-time 2027", "Early insight"],
-    "Region": ["US", "UK", "Other"],
+    "Region": ["US", "Canada", "UK", "Europe", "Other"],
+    "Recruiting region": ["US and Canada", "Europe", "Elsewhere", "Not known"],
     "Program type": ["Summer analyst", "Sophomore program", "Diversity program", "Spring week or insight", "Full-time analyst", "Off-cycle"],
     "Year of study": ["First year", "Second year", "Penultimate year", "Final year", "Any"],
     "Eligibility focus": ["Open to all", "Diversity program", "First-generation", "Women", "Veterans", "Other"],
@@ -203,8 +206,9 @@
       ],
       "icon": "case",
       "columns": ["Firm", "Program name", "Deadline", "Status", "Location", "Visa sponsorship"],
-      "worked": [{"name": "Firm group", "through": "Firm", "show": "group"}, {"name": "Firm type", "through": "Firm", "show": "field"}, {"name": "Kind", "show": "kind"}],
+      "worked": [{"name": "Firm group", "through": "Firm", "show": "group"}, {"name": "Firm type", "through": "Firm", "show": "field"}, {"name": "Kind", "show": "kind"}, {"name": "Recruiting region", "show": "side"}],
       "base": {"Kind": ["Internship"]},
+      "split": {"by": "Recruiting region", "now": "US and Canada", "season": {"Europe": "Summer 2027"}},
       "seasons": "Cycle",
       "now": "Summer 2028",
       "by": "Deadline",
@@ -285,6 +289,7 @@
       "about": "Where students apply from: the career office, the term system and the recruiting platform.",
       "example": {"School": "Lakeshore University", "Country": "United States", "Recruiting platform": "Handshake"},
       "book": 1,
+      "split": {"by": "Country", "room": 2},
       "sheet": "Schools",
       "id": "School ID",
       "prefix": "SCH-",
@@ -361,6 +366,7 @@
         {"name": "Notes", "kind": "long"}
       ],
       "worked": [
+        {"name": "Country", "through": "School", "show": "field"},
         {"name": "Standing", "through": "School", "show": "field"},
         {"name": "Part of the country", "through": "School", "show": "field"},
         {"name": "Kind of school", "through": "School", "show": "field"},
@@ -368,7 +374,7 @@
         {"name": "Undergraduate business degree", "through": "School", "show": "field"},
         {"name": "State", "through": "School", "show": "field"}
       ],
-      "bunch": {"name": "Type of school", "filters": ["Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
+      "bunch": {"name": "Type of school", "filters": ["Country", "Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
       "icon": "club",
       "columns": ["School", "Type", "Takes new members", "How it selects"],
       "filters": ["School", "Type", "Takes new members", "How it selects", "Class years it recruits", "Status"],
@@ -390,6 +396,7 @@
       "about": "What happens on campus: info sessions, career fairs and the days clubs stop taking applications.",
       "example": {"Event": "Fall career fair", "School": "Lakeshore University", "Type": "Career fair", "Date": "Sep 18, 2026"},
       "worked": [
+        {"name": "Country", "through": "School", "show": "field"},
         {"name": "Standing", "through": "School", "show": "field"},
         {"name": "Part of the country", "through": "School", "show": "field"},
         {"name": "Kind of school", "through": "School", "show": "field"},
@@ -397,7 +404,7 @@
         {"name": "Undergraduate business degree", "through": "School", "show": "field"},
         {"name": "State", "through": "School", "show": "field"}
       ],
-      "bunch": {"name": "Type of school", "filters": ["Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
+      "bunch": {"name": "Type of school", "filters": ["Country", "Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
       "icon": "event",
       "book": 0,
       "sheet": "Campus dates",
@@ -493,6 +500,7 @@
       "about": "Where search firms meet students: campus visits, panels, webinars and conferences, and the page that shows it. Firms only, never a person.",
       "example": {"Search firm": "Alder Search", "School": "Lakeshore University", "Format": "Panel"},
       "worked": [
+        {"name": "Country", "through": "School", "show": "field"},
         {"name": "Standing", "through": "School", "show": "field"},
         {"name": "Part of the country", "through": "School", "show": "field"},
         {"name": "Kind of school", "through": "School", "show": "field"},
@@ -500,7 +508,7 @@
         {"name": "Undergraduate business degree", "through": "School", "show": "field"},
         {"name": "State", "through": "School", "show": "field"}
       ],
-      "bunch": {"name": "Type of school", "filters": ["Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
+      "bunch": {"name": "Type of school", "filters": ["Country", "Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
       "icon": "scout",
       "book": 3,
       "sheet": "Headhunter evidence",
@@ -619,6 +627,7 @@
       "about": "When terms, exams and breaks start and end at each university.",
       "example": {"Item": "Fall term starts", "School": "Lakeshore University", "Starts": "Aug 24, 2026"},
       "worked": [
+        {"name": "Country", "through": "School", "show": "field"},
         {"name": "Standing", "through": "School", "show": "field"},
         {"name": "Part of the country", "through": "School", "show": "field"},
         {"name": "Kind of school", "through": "School", "show": "field"},
@@ -626,7 +635,7 @@
         {"name": "Undergraduate business degree", "through": "School", "show": "field"},
         {"name": "State", "through": "School", "show": "field"}
       ],
-      "bunch": {"name": "Type of school", "filters": ["Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
+      "bunch": {"name": "Type of school", "filters": ["Country", "Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
       "icon": "calendar",
       "book": 1,
       "sheet": "School calendar",
@@ -664,6 +673,8 @@
       "example": {"Step": "Superday", "Firm": "Northgate Securities", "Format": "In person"},
       "icon": "steps",
       "book": 0,
+      "worked": [{"name": "Recruiting region", "show": "side"}],
+      "split": {"by": "Recruiting region"},
       "sheet": "Interview process",
       "id": "Step ID",
       "prefix": "STP-",
@@ -736,6 +747,7 @@
       "about": "Which firms hire from which universities and clubs, and the page that shows it.",
       "example": {"What it shows": "Hires made", "School": "Lakeshore University", "Firm": "Northgate Securities"},
       "worked": [
+        {"name": "Country", "through": "School", "show": "field"},
         {"name": "Standing", "through": "School", "show": "field"},
         {"name": "Part of the country", "through": "School", "show": "field"},
         {"name": "Kind of school", "through": "School", "show": "field"},
@@ -743,7 +755,7 @@
         {"name": "Undergraduate business degree", "through": "School", "show": "field"},
         {"name": "State", "through": "School", "show": "field"}
       ],
-      "bunch": {"name": "Type of school", "filters": ["Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
+      "bunch": {"name": "Type of school", "filters": ["Country", "Standing", "Part of the country", "Kind of school", "Public or private", "Undergraduate business degree"]},
       "icon": "hiring",
       "book": 1,
       "sheet": "School x Firm",

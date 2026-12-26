@@ -4,7 +4,7 @@
     { html, icon, plural, store } = Kit,
     PAGE = 200
   const LAID = 2, // goes up when lists start out another way, so that one kept in the browser starts over once
-    laidOf = (type) => LAID + ['school', 'program'].includes(type) // schools start by rank now, programs with their dates
+    laidOf = (type) => LAID + ({ school: 1, program: 2 }[type] || 0) // schools start by rank now, programs with their dates and their region
   const fresh = (type) => ({
     laid: laidOf(type),
     q: '',
@@ -22,11 +22,16 @@
     chosen: [],
   })
   /* What a list shows with no filter: for programs, the internships. Its other kinds are tabs of their own beside them. */
-  const base = (type) => ({ ...T[type].base, ...(T[type].now && { [T[type].seasons]: [T[type].now] }) }), // and the season students apply for now
+  /* `split` in schema.json names the field that a kind is parted by, over everything else: whose recruiting it is, or the country of a school.
+     The switch before the filters chooses one. `now` is the one a list starts with, and `season` the season that another one is at. */
+  const splitOf = (type) => T[type].split,
+    sideOf = (type, w) => w?.[splitOf(type)?.by]?.[0] || '',
+    seasonAt = (type, side) => splitOf(type)?.season?.[side] || T[type].now
+  const base = (type, side = splitOf(type)?.now || '') => ({ ...T[type].base, ...(T[type].now && { [T[type].seasons]: [seasonAt(type, side)] }), ...(side && { [splitOf(type).by]: [side] }) }), // and the season students apply for now
     PART = 'Kind',
     partOf = (type, w) => T[type].base && w?.[PART]?.length === 1 && w[PART][0]
   /* Seasons side by side need more than one. */
-  const start = (type, look) => (look === 'compare' ? rest(type, base(type)) : base(type))
+  const start = (type, look, side) => (look === 'compare' ? rest(type, base(type, side)) : base(type, side))
   const list = (type) => {
       if (S.lists[type]?.laid !== laidOf(type)) S.lists[type] = fresh(type)
       const L = S.lists[type]
@@ -78,7 +83,7 @@
     const t = T[type],
       out = new Map()
     if (!t.each || L.stars || L.look !== 'table' || !ABOUT.slice(0, 2).includes(L.by)) return out
-    if (Object.entries(L.where).some(([k, w]) => w.length && ![PART, t.seasons, ...ABOUT].includes(k))) return out
+    if (Object.entries(L.where).some(([k, w]) => w.length && ![PART, t.seasons, ...ABOUT].includes(k) && !(k === t.split?.by && w[0] === t.split.now))) return out // most firms here recruit in the US: for Europe it would be a long list of nothing
     const f = R.fieldOf(type, t.each),
       about = Object.fromEntries(ABOUT.slice(0, 2).map((k) => [k, L.where[k] || []])),
       named = L.where[t.each] || [],
@@ -150,17 +155,21 @@
   /* The season is chosen beside the page's name, so a ready-made view is the same view in every season. */
   const season = (type, w, to) => {
       const k = T[type].seasons
-      return k && w?.[k]?.length && (!to || partOf(type, w) === partOf(type, to)) ? { [k]: w[k] } : {} // each kind has seasons of its own
+      return { ...(k && w?.[k]?.length && (!to || partOf(type, w) === partOf(type, to)) && { [k]: w[k] }), ...(sideOf(type, w) && { [splitOf(type).by]: w[splitOf(type).by] }) } // each kind has seasons of its own
     },
     rest = (type, w) => {
       const { [T[type].seasons]: _, ...more } = w || {}
+      return more
+    },
+    bare = (type, w) => {
+      const { [splitOf(type)?.by]: _, ...more } = rest(type, w)
       return more
     }
   const viewIs = (v, L, type) =>
     !L.stars &&
     (v.own
       ? sameWhere(v.where, L.where) && KEPT.every((k) => v[k] === undefined || String(v[k]) === String(L[k]))
-      : sameWhere(v.where, rest(type, L.where)))
+      : sameWhere(v.where, bare(type, L.where)))
   const viewOf = (type, L) => {
     const l = viewsOf(type)
     return (
@@ -209,13 +218,27 @@
     const k = T[type].seasons
     if (!k) return ''
     const all = ofPart(type, partOf(type, L.where) ? L : { where: T[type].base || {} }), // Starred holds every part: the seasons stay as they were beside it
-      n = (v) => all.filter((r) => r.values[k] === v).length,
-      l = R.schema.lists[R.fieldOf(type, k).list].filter(n).slice(0, 4),
+      side = splitOf(type) && L.where[splitOf(type).by],
+      here = side?.length ? all.filter((r) => side.includes(Query.held(r, splitOf(type).by, D.records))) : all,
+      n = (v) => here.filter((r) => r.values[k] === v).length,
+      l = R.schema.lists[R.fieldOf(type, k).list].filter((v) => all.some((r) => r.values[k] === v)).slice(0, 4), // the same ones for each region, so that they stay in place
       on = L.where[k] || [],
       one = new Set(l.map((v) => v.replace(/ ?\d{4}$/, ''))).size === 1, // all summers: the year says enough
-      side = type === 'program' && partOf(type, L.where) !== 'Discovery program' && l.length > 1
+      beside = type === 'program' && partOf(type, L.where) !== 'Discovery program' && l.length > 1
     if (l.length < 2) return ''
-    return html`<div class="seg" role="group" aria-label="${R.label(R.fieldOf(type, k))}"><button data-do="season" data-v="" aria-pressed="${!on.length && L.look !== 'compare'}">All</button>${l.map((v) => html`<button data-do="season" data-v="${v}" aria-pressed="${L.look !== 'compare' && on.length === 1 && on[0] === v}" aria-label="${v}" title="${v}: ${plural(n(v), T[type].one, R.many(T[type]))}">${one ? v.slice(-4) : v}</button>`)}${side ? html`<button data-do="look" data-to="compare" aria-pressed="${L.look === 'compare'}" title="When each season opened and closed, side by side">Compare</button>` : ''}</div>`
+    return html`<div class="seg" role="group" aria-label="${R.label(R.fieldOf(type, k))}"><button data-do="season" data-v="" aria-pressed="${!on.length && L.look !== 'compare'}">All</button>${l.map((v) => html`<button data-do="season" data-v="${v}" aria-pressed="${L.look !== 'compare' && on.length === 1 && on[0] === v}" aria-label="${v}" title="${v}: ${plural(n(v), T[type].one, R.many(T[type]))}">${one ? v.slice(-4) : v}</button>`)}${beside ? html`<button data-do="look" data-to="compare" aria-pressed="${L.look === 'compare'}" title="When each season opened and closed, side by side">Compare</button>` : ''}</div>`
+  }
+  /* The regions or countries, first in the row of filters and there at every width. */
+  function sides(type, L) {
+    const s = splitOf(type)
+    if (!s) return ''
+    const has = new Map()
+    for (const r of ofPart(type, L)) has.set(Query.held(r, s.by, D.records), (has.get(Query.held(r, s.by, D.records)) || 0) + 1)
+    const f = Query.column(type, s.by),
+      l = R.schema.lists[f.list].filter((v) => v === s.now || Query.run(D.records, { type }).some((r) => Query.held(r, s.by, D.records) === v)),
+      on = L.where[s.by] || []
+    if (l.length < 2) return ''
+    return html`<div class="seg sides" role="group" aria-label="${R.label(f)}"><button data-do="split" data-v="" aria-pressed="${!on.length}">All</button>${l.map((v) => html`<button data-do="split" data-v="${v}" aria-pressed="${on.length === 1 && on[0] === v}" aria-label="${v}" title="${v}: ${plural(has.get(v) || 0, T[type].one, R.many(T[type]))}">${R.schema.short[v] || v}</button>`)}</div>`
   }
   /* What one filter offers, each with how many it would show: the choices of a list in their own order, firms and universities by
      name, and anything else by how often it is there. What was chosen when it opened comes first and stays there. */
@@ -306,13 +329,13 @@
   /* Two rows. In the page's own bar: its name, how many, the season, search, the layout and Add. Under it: the views, the filters
      in use, and three buttons that are always in the same place: Filter, Group and Display. */
   const onNow = (type, L) =>
-    Object.keys(L.where).filter((k) => L.where[k].length && !(k === T[type].seasons && L.where[k].length === 1) && !(k === PART && partOf(type, L.where)))
+    Object.keys(L.where).filter((k) => L.where[k].length && !([T[type].seasons, splitOf(type)?.by].includes(k) && L.where[k].length === 1) && !(k === PART && partOf(type, L.where)))
   /* The filters people reach for, each a button of its own under the views. The others are under More. A button keeps its width:
      how many of its values are in use shows where its arrow was. */
   const quickOf = (type) =>
     fieldsOf(type)
-      .filter((f) => f.name !== T[type].seasons)
-      .slice(0, T[type].bunch ? 5 : 6)
+      .filter((f) => ![T[type].seasons, splitOf(type)?.by].includes(f.name))
+      .slice(0, 6 - (T[type].bunch ? 1 : splitOf(type)?.room || 0))
   function filterBar(type, L) {
     const quick = quickOf(type),
       on = onNow(type, L),
@@ -320,7 +343,7 @@
       picked = (bunch?.filters || []).flatMap((k) => L.where[k] || []),
       more = on.filter((k) => !quick.some((f) => f.name === k) && !bunch?.filters.includes(k)).length,
       some = (n, cls = '') => (n ? html`<b class="some ${cls}">${n}</b>` : icon('down', 'down ' + cls))
-    return html`<div class="filterbar" role="group" aria-label="Filters">${quick.map((f, i) => {
+    return html`<div class="filterbar" role="group" aria-label="Filters">${sides(type, L)}${quick.map((f, i) => {
       const n = L.where[f.name]?.length || 0,
         name = R.label(f)
       const one = menu('ff-' + R.fold(f.name).replace(/ /g, '-'), html`<span>${name.replace('Visa sponsorship', 'Sponsorship')}</span>${some(n)}`, () => filterBody(type, L, f), {
@@ -350,7 +373,7 @@
     if (f)
       return html`<button class="line back-line" data-do="filterfield" data-f="">${icon('left')}<b>${R.label(f)}</b></button>${filterBody(type, L, f)}`
     const quick = quickOf(type)
-    const all = [...fieldsOf(type).filter((f) => f.name !== T[type].seasons), ...on.map((k) => Query.column(type, k)).filter((f) => f && !T[type].bunch?.filters.includes(f.name))] // one that a view uses is here too, so it can be taken off
+    const all = [...fieldsOf(type).filter((f) => ![T[type].seasons, splitOf(type)?.by].includes(f.name)), ...on.map((k) => Query.column(type, k)).filter((f) => f && !T[type].bunch?.filters.includes(f.name))] // one that a view uses is here too, so it can be taken off
     return html`<div class="checks">${T[type].bunch ? html`<button class="line quick" data-do="filterfield" data-f="bunch">${icon('school')}${T[type].bunch.name}${((n) => (n ? html`<span class="count">${n}</span>` : ''))(T[type].bunch.filters.flatMap((k) => L.where[k] || []).length)}${icon('right')}</button>` : ''}${all
       .filter((f, i) => all.findIndex((x) => x.name === f.name) === i)
       .map(
@@ -568,7 +591,7 @@
       html`<tr data-key="tr-${r.id}" class="${S.peek === r.id ? 'here' : ''} ${chosen.has(r.id) ? 'chosen' : ''} ${under === true ? 'child' : under ? 'sole' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${chosen.has(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
         (f) =>
           f.name === t.title
-            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${jobs(type, L) ? '' : App.jobTag([r])}</a>${App.lock(r)}</td>`
+            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${jobs(type, L) ? '' : App.jobTag([r])}${sideOf(type, L.where) ? '' : App.sideTag([r])}</a>${App.lock(r)}</td>`
             : under === true && f.name === t.each
             ? html`<td class="blankcell"></td>`
             : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : f.name === 'Visa sponsorship' ? Query.held(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.cell.in !== 'record' && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${(under && dated(f, r)) || cell(type, f, r)}${f.fixed || (under && f.name.startsWith('Opened')) || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" data-tip="${r.values[f.name] ? 'Change' : 'Add'}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
@@ -585,7 +608,7 @@
         down = (x) => html`<button class="firmrow" data-do="bank" data-id="${u.id}" data-on="${open}" aria-expanded="${open}">${x}</button>`,
         who = html`${f ? App.mark(f) : App.mono(name)}${App.fit(name)}`,
         main = App.mainOf(u.rows),
-        n = html`${App.fit(R.titleOf(main))}${jobs(type, L) ? '' : App.jobTag(u.rows)}<span class="count">${u.rows.length}<span class="sr"> programs</span></span>${icon('down', open ? 'up' : '')}`
+        n = html`${App.fit(R.titleOf(main))}${jobs(type, L) ? '' : App.jobTag(u.rows)}${sideOf(type, L.where) ? '' : App.sideTag(u.rows)}<span class="count">${u.rows.length}<span class="sr"> programs</span></span>${icon('down', open ? 'up' : '')}`
       return [
         html`<tr data-key="tb-${u.id}" class="firmline ${!open && u.rows.some((r) => r.id === S.peek) ? 'here' : ''} ${on ? 'chosen' : ''}"><td class="tick">${pick(html`data-in="choosebank" data-ids="${JSON.stringify(u.rows.map((r) => r.id))}"`, u.rows, `Choose the ${many} at ${name}`)}${f ? App.star(f) : ''}</td>${cols.map((c) =>
           c.name === t.each
@@ -640,7 +663,7 @@
         .map((n) => Query.column(type, n))
         .filter(Boolean),
       W = columns(type, cols, stars ? [44] : [])
-    return html`<div class="boxed-grid"><table class="grid">${W.cols}<thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === (bare || t.title) ? 'title' : isNumber(f) ? 'num' : ''}"><span>${App.fieldIcon(f)}<span class="lbl" title="${R.label(f)}">${R.label(f)}</span></span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody data-g="${g.key ?? ''}">${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}">${App.foldHead(['grid', type, g.key].join('|'), html`<b class="pill h${g.tint ?? 6}">${g.label}</b><small>${plural(g.rows.length, t.one, R.many(t))}</small>`)}</td></tr>` : ''}${(g.label && App.isShut(['grid', type, g.key].join('|')) ? [] : g.rows).map((r) => html`<tr data-key="gr-${r.id}" class="${S.peek === r.id ? 'here' : ''}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === (bare || t.title) && bare ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${r.values[bare] ? html`${App.markOf(f.to, r.values[bare])}${App.fit(r.values[bare])}` : App.fit(r.values['Club or channel'] || 'No university')}</a></td>` : f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}${App.fit(R.titleOf(r))}${App.jobTag([r])}</a>${App.lock(r)}</td>` : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
+    return html`<div class="boxed-grid"><table class="grid">${W.cols}<thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === (bare || t.title) ? 'title' : isNumber(f) ? 'num' : ''}"><span>${App.fieldIcon(f)}<span class="lbl" title="${R.label(f)}">${R.label(f)}</span></span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody data-g="${g.key ?? ''}">${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}">${App.foldHead(['grid', type, g.key].join('|'), html`<b class="pill h${g.tint ?? 6}">${g.label}</b><small>${plural(g.rows.length, t.one, R.many(t))}</small>`)}</td></tr>` : ''}${(g.label && App.isShut(['grid', type, g.key].join('|')) ? [] : g.rows).map((r) => html`<tr data-key="gr-${r.id}" class="${S.peek === r.id ? 'here' : ''}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === (bare || t.title) && bare ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${r.values[bare] ? html`${App.markOf(f.to, r.values[bare])}${App.fit(r.values[bare])}` : App.fit(r.values['Club or channel'] || 'No university')}</a></td>` : f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}${App.fit(R.titleOf(r))}${App.jobTag([r])}${App.sideTag([r])}</a>${App.lock(r)}</td>` : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
   }
   function board(type, L, rows) {
     const t = T[type],
@@ -974,6 +997,17 @@
         ...(state().look === 'compare' && { look: 'table' }),
         where: { ...rest(S.at.arg, state().where), ...(e.dataset.v && { [T[S.at.arg].seasons]: [e.dataset.v] }) },
       }),
+    /* The season moves along when it is the one the other region is at: Europe hires for next summer while New York hires for the one after. */
+    split: (e) => {
+      const type = S.at.arg,
+        { by } = splitOf(type),
+        k = T[type].seasons,
+        was = sideOf(type, state().where),
+        { [by]: _, ...w } = state().where
+      if (e.dataset.v) w[by] = [e.dataset.v]
+      if (k && partOf(type, w) === T[type].base[PART][0] && w[k]?.length === 1 && w[k][0] === seasonAt(type, was)) w[k] = [seasonAt(type, e.dataset.v)]
+      alter({ where: w })
+    },
     bank: (e) => {
       OPENED[e.dataset.id] = e.dataset.on !== 'true'
       render()
@@ -1007,7 +1041,9 @@
     clear: () => {
       S.pop = ''
       const part = partOf(S.at.arg, state().where)
-      const now = part === T[S.at.arg].base?.[PART][0] ? start(S.at.arg, state().look) : part ? { [PART]: [part] } : {}
+      const { by } = splitOf(S.at.arg) || {},
+        side = sideOf(S.at.arg, state().where),
+        now = part === T[S.at.arg].base?.[PART][0] ? start(S.at.arg, state().look, side) : { ...(part && { [PART]: [part] }), ...(side && { [by]: [side] }) } // the region stays: it is not one of the filters
       alter({ where: now, whole: false, q: '', stars: false, view: '' })
       if (document.activeElement === document.body) document.getElementById('f-more')?.focus({ preventScroll: true })
     },

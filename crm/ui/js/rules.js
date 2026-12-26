@@ -388,6 +388,8 @@ const Rules = ((schema) => {
   /* Where a choice stands in its list, as text to sort by. One the list doesn't have comes last. */
   const rank = (list, v) => String(list.includes(v) ? list.indexOf(v) : 999).padStart(3, '0')
   const partOf = (v) => (v.Country === 'Canada' ? 'Canada' : Object.keys(schema.parts).find((p) => schema.parts[p].includes(v.State)) || '') // East Coast, Midwest, by its state
+  /* Whose recruiting it is: the US and Canada, or Europe, which run on other seasons. A region nobody saved is not guessed. */
+  const sideOf = (v) => Object.keys(schema.sides).find((s) => schema.sides[s].includes(v.Region || '')) || 'Not known'
   const groupOf = (kind) => Object.keys(schema.firmGroups).find((g) => schema.firmGroups[g].includes(kind)) || (kind ? 'Other' : '')
 
   /* ---- Links ----
@@ -451,6 +453,7 @@ const Rules = ((schema) => {
       if (w.show === 'kind') return out(`A program for ${r.values.Cycle || 'no season'} is counted here.`, [rests(r, 'Cycle'), rests(r, 'Program type')])
       if (w.show === 'group')
         return out(`Firms of the type “${(to || r).values['Firm type'] || ''}” are in this group.`, [rests(to || r, 'Firm type')])
+      if (w.show === 'side') return out('By the region saved for it.', [rests(r, 'Region')])
       if (w.show === 'part') return out('By the state it is in.', [rests(r, 'State'), rests(r, 'Country')])
       if (w.show === 'field') return out(`The same as on the record of ${titleOf(to || r)}.`, to ? [rests(to, name)] : [])
       const its = kin(r, w.from, records).filter((x) => Object.entries(w.where || {}).every(([k, v]) => v.includes(x.values[k] || '')))
@@ -483,9 +486,9 @@ const Rules = ((schema) => {
   }
   /* One firm across the seasons: when its summer program opened and closed, and how much earlier or later that is than the season
      before, counted on the calendar. The earliest opening of a season speaks for it. */
-  function seasons(firm, records, cycles) {
+  function seasons(firm, records, cycles, side = 'US and Canada') {
     const l = kin(firm, 'program', records).filter(
-      (x) => x.values.Region === 'US' && ['', 'Summer analyst', 'Full-time analyst'].includes(x.values['Program type'] || ''),
+      (x) => sideOf(x.values) === side && ['', 'Summer analyst', 'Full-time analyst'].includes(x.values['Program type'] || ''),
     )
     const out = cycles.map((c) => {
       /* What opens after the spring before a summer is a late extra, not the season's own opening. */
@@ -526,6 +529,10 @@ const Rules = ((schema) => {
       const g = groupOf((w.through ? refRecord(fieldOf(r.type, w.through), r.values[w.through], records) : r)?.values['Firm type'])
       return say(g, g, g && pad(schema.lists['Firm group'].indexOf(g)))
     } // the few groups students think in, bulge brackets and elite boutiques first
+    if (w.show === 'side') {
+      const s = sideOf(r.values)
+      return say(s, s, pad(schema.lists[name].indexOf(s)))
+    }
     if (w.show === 'part') {
       const p = partOf(r.values)
       return say(p, p, p && pad(schema.lists[name].indexOf(p)))
@@ -1575,6 +1582,7 @@ const Rules = ((schema) => {
     sponsors,
     programKind,
     kindsOf,
+    sideOf,
     seasons,
     linkKind,
     openPostings,

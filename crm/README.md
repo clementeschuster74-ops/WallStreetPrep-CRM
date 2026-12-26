@@ -97,6 +97,9 @@ The kind of school, public or private, and whether undergraduates can earn a bus
 Education's records for 2021 to 2023. The part of the country goes by the state (`parts` in `schema.json`). Clubs, events,
 calendars, headhunter visits and hiring can be narrowed by all of these under Type of school (`bunch` in `schema.json`).
 
+Recruiting in the US and Canada and recruiting in Europe, the UK included, are kept apart (`sides` in `schema.json`), because they
+run on other seasons. It goes by the region saved for a program. A blank one is shown as not known.
+
 `engine/pages.py` opens the page behind each open or expected program that no job board lists, once a day, and looks for the
 saved quote, letter for letter. A program whose page is gone, or lost its words, is listed under Records to fix. An open
 program whose link to apply is gone on two days in a row is saved as closed, signed `WEB`, with an undo. When the
