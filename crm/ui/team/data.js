@@ -241,8 +241,8 @@ const Data = (() => {
     }
   }
   const bytes = (b64) => (Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
-  async function bring(p) {
-    if (p.state) return
+  const bring = (p) => (p.state ? p.placed : (p.placed = fetched(p)))
+  async function fetched(p) {
     p.state = 'coming'
     busy++
     try {
@@ -411,12 +411,14 @@ const Data = (() => {
     others: (get) => (scripts = get),
     async load() {
       const { name } = App.S.at
-      /* What the opened screen shows comes before everything else, and Home's logos with it, unless this browser has it all. */
-      if (!Copy.kept) {
-        await part(App.S.at)?.files?.catch(() => {})
-        if (name === 'home') bring(packs[0])
-        if (!quick()) await packs[0].file?.catch(() => {})
-      } else Copy.soon('more') // every record is here, so the history follows at once and needs them
+      /* What the opened screen shows comes before everything else, and Home's logos with it. Where they are not on their way for long
+         they also stand there before the records are read, which would hold them up. */
+      if (Copy.kept) Copy.soon('more') // every record is here, so the history follows at once and needs them
+      else await part(App.S.at)?.files?.catch(() => {})
+      if (name === 'home') {
+        const placed = bring(packs[0])
+        await Promise.race([Copy.kept || quick() ? placed : packs[0].file?.catch(() => {}), later(2000)])
+      }
       if (files.told.includes(name)) getHistory()
       const [all] = await Promise.all([getRecords(), scripts('list')])
       whole = true
