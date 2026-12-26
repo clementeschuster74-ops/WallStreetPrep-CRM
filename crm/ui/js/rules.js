@@ -84,7 +84,9 @@ const Rules = ((schema) => {
       return { problem: 'Social pages, group chats and forums do not count as a source. Use the official page.' }
     for (const k of [...u.searchParams.keys()])
       if (/^(utm_|gh_src|source$|src$|ref$|fbclid|gclid|mc_)/i.test(k)) u.searchParams.delete(k)
-    return { value: u.href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') }
+    // The server takes no link with these letters in it, and a browser leaves them as they are. Written this way it is the same link.
+    const href = u.href.replace(/[|^`{}\\]/g, encodeURIComponent)
+    return { value: href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') }
   }
   /* What makes two links the same page: the job's number in the path, or the path with what comes after the ?.
      A year in the path (/jobs/2028-summer-analyst-sales) is part of the posting's name, not its number. */
@@ -259,19 +261,23 @@ const Rules = ((schema) => {
     if (all?.n !== records.length) names.set(records, (all = { n: records.length, of: Object.create(null) }))
     let x = all.of[type]
     if (x) return x
-    x = all.of[type] = { id: new Map(), title: new Map(), short: null }
+    x = { id: new Map(), title: new Map(), short: null, asked: new Map() }
     records.forEach((r, i) => {
       if (r.type !== type) return
       const t = fold(titleOf(r))
       if (!x.id.has(r.id)) x.id.set(r.id, i)
       if (!x.title.has(t)) x.title.set(t, i)
     })
-    return x
+    return (all.of[type] = x) // only once it is whole: a list of the team copy may stop in the middle
   }
   function refRecord(f, value, records) {
     if (!value) return undefined
-    const x = byName(records, f.to),
-      a = x.id.get(value),
+    const x = byName(records, f.to)
+    if (!x.asked.has(value)) x.asked.set(value, lookUp(f, value, records, x)) // many records name the same few
+    return x.asked.get(value)
+  }
+  function lookUp(f, value, records, x) {
+    const a = x.id.get(value),
       b = x.title.get(fold(value)),
       i = a === undefined ? b : b === undefined ? a : Math.min(a, b)
     if (i !== undefined) return records[i]
@@ -353,24 +359,53 @@ const Rules = ((schema) => {
       .sort()
       .join(' ')
   }
+  /* What twin looks things up in, made once for each set of records, as names are above. A pasted sheet asks for every row,
+     and reading every record each time froze the page. The first in the set wins, as with find(). */
+  const twins = new WeakMap()
+  const first = (m, k, r) => m.has(k) || m.set(k, r)
+  const under = (t, values) => (t.parent ? fold(values[t.parent]) : '')
+  const sameKey = (t, values) => JSON.stringify(t.same.map((n) => fold(values[n])))
+  function twinsOf(records, type) {
+    let all = twins.get(records)
+    if (all?.n !== records.length) twins.set(records, (all = { n: records.length, of: Object.create(null) }))
+    let x = all.of[type]
+    if (x) return x
+    const t = T[type]
+    x = all.of[type] = { link: new Map(), site: new Map(), at: new Map() }
+    for (const r of records) {
+      if (r.type !== type) continue
+      if (r.values[t.link]) first(x.link, linkKey(r.values[t.link]), r)
+      first(x.site, r.values['Website domain'], r)
+      const up = under(t, r.values)
+      if (!x.at.has(up)) x.at.set(up, { own: [], same: new Map(), club: null })
+      const g = x.at.get(up)
+      g.own.push(r)
+      first(g.same, sameKey(t, r.values), r)
+    }
+    return x
+  }
   /* A record that is already saved, or one that is close enough to ask about. */
   function twin(type, values, records) {
     const t = T[type],
-      own = records.filter((r) => r.type === type && (!t.parent || fold(r.values[t.parent]) === fold(values[t.parent])))
+      x = twinsOf(records, type),
+      g = x.at.get(under(t, values)),
+      own = g?.own || []
     const key = values[t.link] && linkKey(values[t.link])
-    const link = key && records.find((r) => r.type === type && r.values[t.link] && linkKey(r.values[t.link]) === key)
+    const link = key && x.link.get(key)
     if (link && (type === 'program' || type === 'material'))
       return { record: link, sure: true, why: 'It has the same link.' }
-    const same = own.find((r) => t.same.every((n) => fold(r.values[n]) === fold(values[n])))
+    const same = g?.same.get(sameKey(t, values))
     if (same) return { record: same, sure: true, why: 'It has the same name.' }
     if (type === 'firm' || type === 'school') {
-      const d =
-        values['Website domain'] &&
-        records.find((r) => r.type === type && r.values['Website domain'] === values['Website domain'])
+      const d = values['Website domain'] && x.site.get(values['Website domain'])
       if (d) return { record: d, sure: true, why: 'It has the same website.' }
     }
-    const key2 = type === 'club' && clubKey(values),
-      again = key2 && own.find((r) => clubKey(r.values) === key2)
+    const key2 = type === 'club' && clubKey(values)
+    if (key2 && g && !g.club) {
+      g.club = new Map()
+      for (const r of own) first(g.club, clubKey(r.values), r)
+    }
+    const again = key2 && g?.club.get(key2)
     if (again) return { record: again, sure: false, why: 'It may be the same club under another name.' }
     const near = own
       .filter((r) => t.same.every((n) => n === t.title || fold(r.values[n]) === fold(values[n])))
@@ -390,22 +425,22 @@ const Rules = ((schema) => {
     const all = pointing.get(records),
       f = T[from].fields.find((f) => f.kind === 'ref' && f.to === r.type)?.name
     if (!all[from]) {
-      all[from] = new Map()
+      const of = new Map()
       for (const x of records)
         if (x.type === from) {
           const k = x.values[f]
-          all[from].has(k) ? all[from].get(k).push(x) : all[from].set(k, [x])
+          of.has(k) ? of.get(k).push(x) : of.set(k, [x])
         }
+      all[from] = of // only once it is whole
     }
     return all[from].get(titleOf(r)) || []
   }
-  const brief = (iso) =>
-    new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      timeZone: 'UTC',
-    })
+  /* The shape is made once: that takes far longer than using it. */
+  const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
+    brief = (iso) => {
+      const d = new Date(iso + 'T00:00:00Z')
+      return isNaN(d) ? 'Invalid Date' : DAY.format(d)
+    }
   /* What a program is, by its season: insight days and spring weeks are for finding out, the summers are internships. */
   const programKind = (v) =>
     /^(early insight|spring)/i.test(v.Cycle || '') && v['Program type'] !== 'Off-cycle'
@@ -542,8 +577,8 @@ const Rules = ((schema) => {
       (x) => sideOf(x.values) === side && (!only || only(x)) && ['', 'Summer analyst', 'Full-time analyst'].includes(x.values['Program type'] || ''),
     )
     const out = cycles.map((c) => {
-      /* What opens after the spring before a summer is a late extra, not the season's own opening. */
-      const last = /^Summer/.test(c) ? `${/\d{4}/.exec(c) - 1}-06-01` : '9999',
+      /* In the US, what opens after the spring before a summer is a late extra, not the season's own opening. In Europe the season opens then. */
+      const last = side === 'US and Canada' && /^Summer/.test(c) ? `${/\d{4}/.exec(c) - 1}-06-01` : '9999',
         its = l.filter((x) => x.values.Cycle === c && (x.values['Opened on'] || x.values.Deadline || '') < last),
         bank = its.filter((x) => banking(x.values) && x.values['Opened on']),
         main = bank.length ? bank : its, // of a bank's many programs, investment banking is the one compared
@@ -684,7 +719,8 @@ const Rules = ((schema) => {
         // Firms still open programs for one season while the next is open. That is no guide to when a season opens.
         !(v.Status === 'Opened' && v['Opened on'] && days(v['Opened on'], x.values['Opened on']) < 180),
     )
-    const named = same.filter((x) => noYear(x.values['Program name']) === noYear(v['Program name'])),
+    const own = same.length && noYear(v['Program name']),
+      named = same.filter((x) => noYear(x.values['Program name']) === own),
       one = named.length ? named : same.filter((x) => v.Track && x.values.Track === v.Track)
     return one.length === 1 ? { day: one[0].values['Opened on'], from: one[0] } : { day: '' }
   }
@@ -716,25 +752,25 @@ const Rules = ((schema) => {
     }
   }
 
+  /* What a search reads of a record. Every letter looks through every record, so it is kept until one of those words is another. */
+  const SOUGHT = ['Firm', 'School', 'Cycle', 'Topic', 'HQ', 'Kind'],
+    kept = new WeakMap()
+  function sought(r) {
+    const now = [titleOf(r), ...SOUGHT.map((n) => r.values[n])],
+      had = kept.get(r)
+    if (had && now.every((v, i) => v === had.of[i])) return had
+    const x = { of: now, title: fold(now[0]), all: ' ' + fold(now.join(' ')) }
+    kept.set(r, x)
+    return x
+  }
   function search(text, records, most = 6) {
     const f = fold(text),
       words = f.split(' ').filter(Boolean)
     if (!words.length) return []
     return records
       .map((r) => {
-        const title = fold(titleOf(r)),
-          all = fold(
-            [
-              titleOf(r),
-              r.values.Firm,
-              r.values.School,
-              r.values.Cycle,
-              r.values.Topic,
-              r.values.HQ,
-              r.values.Kind,
-            ].join(' '),
-          )
-        if (!words.every((w) => (' ' + all).includes(' ' + w))) return null
+        const { title, all } = sought(r)
+        if (!words.every((w) => all.includes(' ' + w))) return null
         return [
           title === f ? 0 : title.startsWith(f) ? 1 : 2,
           { firm: 0, school: 1, club: 2, program: 3 }[r.type] ?? 4,
@@ -1251,6 +1287,7 @@ const Rules = ((schema) => {
       .sort((a, b) => b[0] - a[0])[0]
     return best[0] >= least + 1 ? best[1] : ''
   }
+  const ROWS = 2000 // rows of a sheet read at once. The page says so when there are more
   function readRows(text, records, today) {
     const lines = text.split(/\r?\n/).filter((x) => x.trim()),
       by = lines[0].includes('\t') ? '\t' : ','
@@ -1266,11 +1303,11 @@ const Rules = ((schema) => {
         return f.name
       })
     const source = heads.findIndex((h) => fold(h) === 'source')
-    const rows = lines.slice(1, 201).map((l) => {
+    const rows = lines.slice(1, ROWS + 1).map((l) => {
       const c = cells(l, by),
         given = {}
       map.forEach((n, i) => {
-        if (n && c[i]) given[n] = c[i]
+        if (n && c[i]) given[n] = c[i].replace(/^'(?=[=+\-@])/, '') // put there by a download, so that no sheet takes it for a formula
       })
       return { given, source: source < 0 ? '' : c[source] || '' }
     })
@@ -1279,10 +1316,12 @@ const Rules = ((schema) => {
       type,
       map: [...used],
       left: heads.filter((h, i) => !map[i] && i !== source && h),
-      more: Math.max(0, lines.length - 201),
+      more: Math.max(0, lines.length - 1 - ROWS),
+      sheet: true, // the rest needs the line of headings again
       rows: rows.map((r) => judgeRow(type, r, records, today)),
     }
   }
+  const flat = (v) => (v || '').replace(/\s+/g, ' ').trim()
   /* One row is new, or changes something that is saved, or says nothing new, or needs a fix first. */
   function judgeRow(type, row, records, today) {
     const t = T[type],
@@ -1314,7 +1353,8 @@ const Rules = ((schema) => {
             n !== t.title &&
             !(row.guessed || []).includes(n) &&
             (needsSource(type) || !record.values[n]) &&
-            !equal(type, n, values[n], record.values[n]),
+            !equal(type, n, values[n], record.values[n]) &&
+            flat(values[n]) !== flat(record.values[n]), // a sheet has each value on one line, and saying it that way changes nothing
         )
       : []
     const state = Object.keys(problems).length ? 'fix' : !record ? 'new' : changes.length ? 'change' : 'same'
@@ -1333,6 +1373,8 @@ const Rules = ((schema) => {
   /* ---- Additions: made from a form, carried as text, decided by a person ---- */
   let n = 0
   const newId = () => Date.now().toString(36) + (n++).toString(36) + Math.random().toString(36).slice(2, 6)
+  /* The words around a fact can hold an address or a name, which the server refuses. The fact is then saved without them. */
+  const quoted = (q) => (q && !person(q) ? q : '')
   /* What a form adds up to. One item for each changed cell, or one for a whole new record. */
   function items(form, records, by, at) {
     const base = { by, at, source: form.source || '', note: form.note || '' },
@@ -1363,7 +1405,7 @@ const Rules = ((schema) => {
             field: name,
             old: r.values[name] || '',
             value,
-            quote: form.quotes?.[name] || '',
+            quote: quoted(form.quotes?.[name]),
           })
     } else
       out.push({

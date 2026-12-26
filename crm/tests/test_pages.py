@@ -79,6 +79,31 @@ class Pages(unittest.TestCase):
         self.look(503, link=404, day=11, same=False)
         self.assertEqual(status(), 'Closed')
 
+    def test_a_new_link_is_given_two_days_of_its_own(self):
+        r = lambda: next(r['values'] for r in self.store.view()['records'] if r['id'] == self.id)
+        self.look(503, link=404)
+        self.store.add([dict(id='c1', kind='change', type='program', record=self.id, label='x', field='Application link', old=LINK, value='https://pell.example/jobs/59999', source='', by='AB', at=self.at)], approve=True)
+        self.look(503, link=404, day=3)
+        self.assertEqual((r()['Application link'], r()['Status']), ('https://pell.example/jobs/59999', 'Opened'))
+        self.look(503, link=404, day=4, same=False)
+        self.assertEqual(r()['Status'], 'Closed')
+
+    def test_a_new_link_where_the_last_look_did_not_say_which_link_it_read(self):
+        def forget():
+            read = load(self.store.private, PAGES)
+            read['read'][self.id].pop('link')
+            save(self.store.private, PAGES, read)
+        status = lambda: next(r['values']['Status'] for r in self.store.view()['records'] if r['id'] == self.id)
+        self.look(503, link=404)
+        forget()
+        self.at = '2027-01-02T12:00:00+00:00'
+        self.store.add([dict(id='c2', kind='change', type='program', record=self.id, label='x', field='Application link', old=LINK, value='https://pell.example/jobs/59999', source='', by='AB', at=self.at)], approve=True)
+        self.look(503, link=404, day=3)
+        self.assertEqual(status(), 'Opened')
+        forget()
+        self.look(503, link=404, day=4, same=False)  # nothing changed since: it is the same link
+        self.assertEqual(status(), 'Closed')
+
     def test_a_board_that_lists_a_closed_program_opens_it(self):
         self.look(503, link=404)
         self.look(503, link=404, day=3, same=False)

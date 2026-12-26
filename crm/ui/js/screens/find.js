@@ -1,7 +1,7 @@
 /* Search: every record and every action by name, from the keyboard. A screen adds its own actions with App.offers, each one
    [group, name, icon, what it runs, its key, other words people use for it]. The keys people can press are listed here too. */
 {
-  const { D, S, R, T, on, onInput, render } = App,
+  const { D, S, R, T, on, onInput } = App,
     { html, icon } = Kit
   let F = { q: '', at: 0 }
   const CTRL = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ ' : 'Ctrl ',
@@ -74,6 +74,10 @@
     ['help', 'Keyboard shortcuts', 'keys', () => App.show('hotkeys'), '?', 'help keys'],
     ...(D.me ? [['help', 'Sign out', 'leave', () => App.acts.signout()]] : []),
   ])
+  /* The records for what is typed, kept while the arrow keys go through them. */
+  let had = {}
+  const found = (q) =>
+    (had = had.q === q && had.of === D.records && had.n === D.records.length ? had : { q, of: D.records, n: D.records.length, l: R.search(q, D.records, 8) }).l
   function results() {
     const q = F.q.trim(),
       f = R.fold(q).split(' ').filter(Boolean),
@@ -81,8 +85,8 @@
         const t = ' ' + R.fold(n + ' ' + (also || ''))
         return f.every((w) => t.includes(' ' + w))
       }
-    const recs = q
-        ? R.search(q, D.records, 8).map((r) => [
+    const recs = q && D.loaded
+        ? found(q).map((r) => [
             'records',
             R.titleOf(r),
             r,
@@ -93,7 +97,7 @@
         : [],
       all = App.offers.flatMap((o) => o(q)).filter((x) => !q || fits(x))
     const l = [...recs, ...Object.keys(GROUPS).flatMap((g) => all.filter((x) => x[0] === g))]
-    if (q && Data.can.ask) l.push(['ask', `Ask the assistant: ${q}`, 'ask', () => App.askNow(q)])
+    if (q && Data.can.ask && D.loaded) l.push(['ask', `Ask the assistant: ${q}`, 'ask', () => App.askNow(q)])
     return l
   }
   const run = (i) => {
@@ -101,7 +105,7 @@
     if (!x) return
     S.dialog = ''
     F = { q: '', at: 0 }
-    render()
+    App.dialog()
     x[3]()
   }
   App.dialogs.find = {
@@ -113,7 +117,7 @@
     draw: () => {
       const l = results()
       F.at = Math.min(F.at, l.length - 1)
-      return html`<div class="sheet finder"><label class="searchbox">${icon('search')}<span class="sr">Search everything</span><input id="findbox" type="text" data-in="findbox" value="${F.q}" placeholder="Search records, or type what you want to do" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="findlist" aria-activedescendant="find-${F.at}"><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></label><ul id="findlist" role="listbox" aria-label="Results">${l.map(([g, name, i, , key, small], n) => html`${GROUPS[g] && g !== l[n - 1]?.[0] ? html`<li class="group" role="presentation" data-key="fg-${g}">${GROUPS[g]}</li>` : ''}<li id="find-${n}" data-key="f-${n}" role="option" aria-selected="${n === F.at}" data-do="findrun" data-i="${n}">${g === 'records' ? App.mark(i) : icon(i)}<span class="grow"><b>${name}</b>${g === 'records' ? html`<small>${small}</small>` : ''}</span>${key ? html`<kbd>${key}</kbd>` : ''}</li>`)}${l.length ? '' : html`<li class="group">Nothing by that name.</li>`}</ul></div>`
+      return html`<div class="sheet finder"><label class="searchbox">${icon('search')}<span class="sr">Search everything</span><input id="findbox" type="text" data-in="findbox" value="${F.q}" placeholder="Search records, or type what you want to do" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="findlist" aria-activedescendant="find-${F.at}"><button class="iconbtn" data-do="close" aria-label="Close">${icon('close')}</button></label><ul id="findlist" role="listbox" aria-label="Results">${l.map(([g, name, i, , key, small], n) => html`${GROUPS[g] && g !== l[n - 1]?.[0] ? html`<li class="group" role="presentation" data-key="fg-${g}">${GROUPS[g]}</li>` : ''}<li id="find-${n}" data-key="f-${n}" role="option" aria-selected="${n === F.at}" data-do="findrun" data-i="${n}">${g === 'records' ? App.mark(i) : icon(i)}<span class="grow"><b>${name}</b>${g === 'records' ? html`<small>${small}</small>` : ''}</span>${key ? html`<kbd>${key}</kbd>` : ''}</li>`)}${F.q.trim() && !D.loaded ? html`<li class="group">${D.trouble ? html`${D.trouble} <button class="btn" data-do="reload">Try again</button>` : 'The records are still on their way.'}</li>` : l.length ? '' : html`<li class="group">Nothing by that name.</li>`}</ul></div>`
     },
   }
   App.dialogs.hotkeys = {
@@ -125,6 +129,8 @@
     findbox: (e) => {
       F.q = e.value
       F.at = 0
+      App.dialog() // the page under the window shows nothing of it, so only the window is drawn
+      return false
     },
   })
   on({ find: () => App.show('find'), findrun: (e) => run(+e.dataset.i), hotkeys: () => App.show('hotkeys') })
@@ -143,7 +149,7 @@
         line = () => document.getElementById('find-' + F.at),
         was = Motion.ground(line())
       F.at = (F.at + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
-      render()
+      App.dialog()
       line()?.scrollIntoView({ block: 'nearest' })
       // One step slides. A held key, or the jump from one end to the other, is at once.
       if (!e.repeat && Math.abs(F.at - from) === 1) Motion.slide(line(), was)

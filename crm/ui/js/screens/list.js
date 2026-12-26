@@ -46,6 +46,15 @@
     )
   /* Under each school's name, an event shows at every school that lists it. */
   const query = (type, L) => ({ apart: L.look === 'table' && L.by, type, where: L.where, sort: L.sort, dir: L.dir, q: L.q, stars: L.stars && S.stars })
+  /* Full-time, or of Europe, where the list can hold others beside it. `told`: the words before it name the kinds already. */
+  App.tags = (L, rows, told) => html`${told || partOf('program', L.where) === 'Full-time' ? '' : App.jobTag(rows)}${sideOf('program', L.where) ? '' : App.sideTag(rows)}`
+  /* The announced opening days that belong in a list. One that names no saved program stands for the firm's summer analyst program in the
+     US this season, as every one written down does, so a list of full-time jobs, of Europe or of another firm leaves it out. */
+  App.announced = (L) =>
+    D.openings.filter((o) => {
+      const r = App.rec(o.record) || { id: '', type: 'program', values: { Firm: o.firm, Cycle: T.program.now, Region: 'US', 'Program type': 'Summer analyst', Status: 'Expected' } }
+      return Query.matches(r, L.where, D.records) && (!L.q.trim() || Query.says(r, L.q)) && (!L.stars || S.stars.includes(r.id))
+    })
   /* For a sheet, every school's own record of an event. */
   const each = (type, L) => Query.run(D.records, { ...query(type, L), apart: true })
   /* A table keeps a row where it is after a change to it, until the list is sorted, filtered or opened again: see App.was. */
@@ -93,11 +102,12 @@
       about = Object.fromEntries(ABOUT.slice(0, 2).map((k) => [k, L.where[k] || []])),
       named = L.where[t.each] || [],
       split = (r) => Query.parts(r.type, L.by, Query.held(r, L.by, D.records), D.records), // a firm can have a program in one of its groups and none in the other
-      has = new Set(Query.run(D.records, { type, where: L.where }).flatMap((r) => split(r).map((k) => R.refRecord(f, r.values[t.each], D.records)?.id + '|' + k))),
+      has = new Set(Query.pick(D.records, { type, where: L.where }).flatMap((r) => split(r).map((k) => R.refRecord(f, r.values[t.each], D.records)?.id + '|' + k))),
       words = R.fold(L.q).split(' ').filter(Boolean)
     for (const r of Query.run(D.records, { type: f.to, where: about, sort: t.each })) {
-      const name = ' ' + R.fold(R.titleOf(r))
-      if ((named.length && !named.includes(R.titleOf(r))) || !words.every((w) => name.includes(' ' + w))) continue
+      if (named.length && !named.includes(R.titleOf(r))) continue
+      const name = words.length && ' ' + R.fold(R.titleOf(r))
+      if (!words.every((w) => name.includes(' ' + w))) continue
       for (const k of split(r).filter((k) => within(L)(k) && !has.has(r.id + '|' + k))) out.has(k) ? out.get(k).push(r) : out.set(k, [r])
     }
     return out
@@ -117,7 +127,7 @@
         shown = here && !shut ? all.slice(0, room) : []
       room -= shown.length
       cut ||= !shut && shown.length < all.length
-      return { ...g, id, shut, here, shown, n: all.length, rows: all.flatMap((u) => u.rows) }
+      return { ...g, id, shut, here, shown, all, n: all.length, rows: all.flatMap((u) => u.rows) }
     })
   }
   const sameWhere = (a, b) => {
@@ -191,40 +201,42 @@
     App.go(T[type].many)
   }
   const counted = (type, v, L) =>
-    Query.run(D.records, { type, where: v.own ? v.where : { ...season(type, L.where, v.where), ...v.where } }).length
+    Query.count(D.records, { type, where: v.own ? v.where : { ...season(type, L.where, v.where), ...v.where } })
   /* Kinds that belong together, such as the headhunters, their events and their clients, are tabs of one page. The menu has the first. */
-  const kinOf = (type) => Object.values(T).find((t) => t.family?.includes(type))?.family || [type],
+  const { kinOf } = App,
     allOf = (type) => (kinOf(type).length > 1 ? T[type].tab : T[type].base ? T[type].menu : `All ${R.many(T[type])}`),
     family = (type, own) =>
-      kinOf(type).length < 2 ? own : kinOf(type).map((k) => ({ ...(k === type ? own : { name: T[k].tab, on: false, n: D.loaded ? Query.run(D.records, { type: k }).length : undefined }), do: 'kin', data: T[k].many })),
+      kinOf(type).length < 2 ? own : kinOf(type).map((k) => ({ ...(k === type ? own : { name: T[k].tab, on: false, n: D.loaded || D.early ? Query.count(D.records, { type: k }) : undefined }), do: 'kin', data: T[k].many })),
     /* The heading, its icon and the button beside it stay as they are from tab to tab. */
     top = (type) => T[kinOf(type)[0]],
     adds = (type) => html`${icon('plus')}<span class="word">Add ${kinOf(type).length < 2 ? an(T[type]) : html`<span class="sr">${an(T[type])}</span>`}</span>`
-  App.kinOf = kinOf
   on({ kin: (e) => (e.dataset.name === T[state().type]?.many ? App.acts.view({ dataset: { name: 'All' } }) : App.go(e.dataset.name)) })
+  /* The number on the tab Starred. A star puts it right without drawing the list: see drawStar in app.js. */
+  App.starred = (type) => Query.count(D.records, { type, stars: S.stars })
   /* Ready-made and saved views, as tabs with their counts. What a saved one can do sits behind its own button. */
-  function views(type, L) {
+  function views(type, L, total) {
     const l = viewsOf(type),
       now = viewOf(type, L),
       moved = now?.own && !viewIs(now, L, type),
       t = T[type],
-      starred = Query.run(D.records, { type, stars: S.stars }).length
+      starred = App.starred(type)
     const tab = (name, on, n, act) => ({ name: name === 'All' ? allOf(type) : l.find((v) => v.name === name)?.short || name, on, n, do: act, data: name })
     const own = now?.own && !L.stars
-    return html`${App.tabs('Views', [...l.flatMap((v) => (v.name === 'All' && !v.own ? family(type, tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view')) : tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view'))), tab('Starred', L.stars, starred, 'starred')], Query.run(D.records, { type }).length)}
-      ${menu('saveview', icon('plus'), () => html`<form class="mini" data-form="saveview"><label for="viewname">Name this view</label><input id="viewname" type="text" maxlength="30" autocomplete="off" required><p class="hint">Keeps the filters, grouping, order and columns, and puts it in the menu.</p><button class="btn main">Save</button></form>`, { cls: 'quiet square', label: 'Save this as a view' })}
+    return html`${App.tabs('Views', [...l.flatMap((v) => (v.name === 'All' && !v.own ? family(type, tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view')) : tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view'))), tab('Starred', L.stars, starred, 'starred')], total)}
+      ${menu('saveview', icon('plus'), () => html`<form class="mini" data-form="saveview"><label for="viewname">Name this view</label><input id="viewname" data-keep type="text" maxlength="30" autocomplete="off" required><p class="hint">Keeps the filters, grouping, order and columns, and puts it in the menu.</p><button class="btn main">Save</button></form>`, { cls: 'quiet square', label: 'Save this as a view' })}
       ${own ? menu('viewmore', html`${moved ? html`<span>Changed</span>` : ''}${icon('more')}`, () => html`<div class="checks">${moved ? html`<button class="line" data-do="updateview" data-name="${now.name}">${icon('check')}Save the changes to ${now.name}</button>` : ''}<button class="line" data-do="pinview" data-name="${now.name}">${icon('memory')}${now.pin === false ? 'Keep it in the menu' : 'Take it out of the menu'}</button><button class="line" data-do="unview" data-name="${now.name}">${icon('trash')}Delete ${now.name}</button></div>`, { cls: 'quiet', label: `More about the view ${now.name}` }) : ''}`
   }
   /* Every record of the kind whose tab is open. */
   const ofPart = (type, L) =>
-    Query.run(D.records, { type, where: partOf(type, L.where) ? { [PART]: L.where[PART] } : {} })
+    Query.pick(D.records, { type, where: partOf(type, L.where) ? { [PART]: L.where[PART] } : {} })
   /* Seasons beside the page's name, each with how many it has. */
   function seasons(type, L) {
     const k = T[type].seasons
     if (!k) return ''
     const all = ofPart(type, partOf(type, L.where) ? L : { where: T[type].base || {} }), // Starred holds every part: the seasons stay as they were beside it
       side = splitOf(type) && L.where[splitOf(type).by],
-      here = side?.length ? all.filter((r) => side.includes(Query.held(r, splitOf(type).by, D.records))) : all,
+      read = Query.reads(type, splitOf(type)?.by, D.records),
+      here = side?.length ? all.filter((r) => side.includes(read(r))) : all,
       n = (v) => here.filter((r) => r.values[k] === v).length,
       l = R.schema.lists[R.fieldOf(type, k).list].filter((v) => all.some((r) => r.values[k] === v)).slice(0, 4), // the same ones for each region, so that they stay in place
       on = L.where[k] || [],
@@ -237,10 +249,12 @@
   function sides(type, L) {
     const s = splitOf(type)
     if (!s) return ''
-    const has = new Map()
-    for (const r of ofPart(type, L)) has.set(Query.held(r, s.by, D.records), (has.get(Query.held(r, s.by, D.records)) || 0) + 1)
+    const side = Query.reads(type, s.by, D.records),
+      has = new Map()
+    for (const r of ofPart(type, L)) has.set(side(r), (has.get(side(r)) || 0) + 1)
     const f = Query.column(type, s.by),
-      l = R.schema.lists[f.list].filter((v) => v === s.now || Query.run(D.records, { type }).some((r) => Query.held(r, s.by, D.records) === v)),
+      any = new Set(Query.pick(D.records, { type }).map(side)),
+      l = R.schema.lists[f.list].filter((v) => v === s.now || any.has(v)),
       on = L.where[s.by] || []
     if (l.length < 2) return ''
     return html`<div class="seg sides" role="group" aria-label="${R.label(f)}"><button data-do="split" data-v="" aria-pressed="${!on.length}">All</button>${l.map((v) => html`<button data-do="split" data-v="${v}" aria-pressed="${on.length === 1 && on[0] === v}" aria-label="${v}" title="${v}: ${plural(has.get(v) || 0, T[type].one, R.many(T[type]))}">${R.schema.short[v] || v}</button>`)}</div>`
@@ -404,17 +418,21 @@
             html`<label class="${L.cols.includes(f.name) ? 'on' : ''}"><input type="checkbox" data-in="col" value="${f.name}" ${L.cols.includes(f.name) ? html`checked` : ''}>${R.label(f)}</label>`,
         )}</div>`
   }
-  function tools(type, L, groups) {
+  /* What was being looked for in a menu is forgotten with it. */
+  const popped = () => {
     if (S.pop !== 'f-more') S.ff = ''
     if (!/^f+-/.test(S.pop || '')) S.finding = null
+  }
+  App.popped.push(popped)
+  function tools(type, L, groups, total) {
+    popped()
     for (const k in L.where) L.where[k] = [...new Set(Query.meant(type, k, L.where[k], D.records))] // written as the menus write it
     const by = Query.column(type, L.by || '')
-    return html`<div class="viewbar">${views(type, L)}
+    return html`<div class="viewbar">${views(type, L, total)}
       <div class="tools">
       ${L.look === 'table' ? menu('by', html`${icon('group')}<span class="word">${by ? html`Group by <b>${R.label(by)}</b>` : 'Group'}</span>`, () => groupMenu(type, L, groups), { cls: 'quiet', label: `Group by ${by ? R.label(by) : 'nothing'}` }) : ''}
       ${L.look === 'table' ? menu('display', html`${icon('options')}<span class="word">Display</span>`, () => displayMenu(type, L), { cls: 'quiet', label: 'Display: sort and columns' }) : ''}
-      ${['table', 'tracker'].includes(L.look) ? App.foldAll() : ''}
-      </div></div>${filterBar(type, L)}`
+      ${['table', 'tracker'].includes(L.look) ? App.foldAll() : ''}</div></div>${filterBar(type, L)}`
   }
   const allCols = (type) => {
     const t = T[type]
@@ -526,7 +544,8 @@
   }
   const STANDS = ['Opened', 'Expected', 'Estimated', 'Not known', 'Closed']
   function ofAll(type, f, rows, main, sort) {
-    const say = (r) => Query.held(r, f.name, D.records) || '',
+    const all = new Map(rows.map((r) => [r, Query.held(r, f.name, D.records)])),
+      say = (r) => all.get(r),
       has = rows.filter(say)
     if (f.kind === 'date') {
       /* The next one to close. Any other day is that of the program named beside it, unless the list is sorted by it. */
@@ -552,10 +571,9 @@
       : html`<span class="${s.by === 'silence' ? 'silent' : 'fit'}" title="${s.by === 'silence' ? 'The posting says nothing about visas' : s.value}">${s.value}</span>`
   }
   /* One cell: a firm or school as its mark and name, a choice as a colored tag, a number to the right, a dash for nothing. */
-  const shown = (f, r) => Query.text(r, f.name, D.records).split(', closes ')[0] // the closing day has a column of its own
-  function cell(type, f, r) {
+  const shown = (text) => text.split(', closes ')[0] // the closing day has a column of its own
+  function cell(type, f, r, v = Query.text(r, f.name, D.records)) {
     if (type === 'program' && f.name === 'Visa sponsorship') return App.visa(r)
-    const v = f.worked ? Query.text(r, f.name, D.records) : r.values[f.name]
     if (!v && f.name === 'Deadline' && App.mayClose(r)) return App.mayCloseNote(r)
     /* What is known of a day that nobody gives: a month, or a term. */
     if (!v && f.name === 'Date' && r.values.Period && r.values.Period !== 'Undated') return fit(/^\d{4}-\d\d$/.test(r.values.Period) ? Kit.show(r.values.Period + '-01', { month: 'short', year: 'numeric' }) : r.values.Period)
@@ -576,19 +594,25 @@
         : v
     }
     if (isNumber(f)) return v === '0' ? html`<span class="none">0</span>` : html`<b>${v}</b>`
-    return f.worked ? fit(shown(f, r)) : f.kind === 'text' ? App.several(v) : f.kind === 'list' && f.name !== 'Status' ? fit(v) : value(type, f, v, r)
+    return f.worked ? fit(shown(v)) : f.kind === 'text' ? App.several(v) : f.kind === 'list' && f.name !== 'Status' ? fit(v) : value(type, f, v, r)
   }
   /* The heading of a group says it already, so its rows do not say it again. A date's heading is only its week or month. */
   const headed = (f, L) => f.name === L.by && ['ref', 'list'].includes(f.kind)
+  /* The table that stands on the page, for a press that changes one part of it: see drawCell, drawTicks and drawFold. */
+  let grid = null
   function table(type, L, groups, nothing) {
     const t = T[type],
       cols = [...(L.cols.includes(t.title) ? [] : [t.title]), ...L.cols]
         .map((n) => Query.column(type, n))
         .filter((f) => f && !headed(f, L)),
-      chosen = new Set(L.chosen),
+      stands = eachOf(type, L), // programs under their firm
       span = cols.length + 1,
       left = groups.reduce((n, g) => n + (g.shut ? 0 : g.n - g.shown.length), 0),
       W = columns(type, cols, [D.readOnly ? 44 : 76]) // the star, and a box to choose the row
+    let chosen = new Set(L.chosen)
+    /* What holds a box, by the key of its row, group or list. */
+    const ticks = new Map(),
+      tick = (key, draw) => (ticks.set(key, draw), draw())
     /* A box that picks many rows at once: checked when all of them are, a dash when some are. */
     const pick = (attrs, rows, words) => {
       if (D.readOnly) return ''
@@ -597,18 +621,25 @@
     }
     const every = groups.flatMap((g) => g.rows),
       pickGroup = (key, name, rows) => (rows.length ? pick(html`data-in="choosegroup" data-key="${key}"`, rows, `Choose ${rows.length === 1 ? 'the one' : `all ${rows.length.toLocaleString('en-US')}`} in ${name}`) : D.readOnly ? '' : html`<span class="pickbox"></span>`)
+    const inside = (r, f, at, text) =>
+      html`${S.cell?.id === r.id && S.cell.f === f.name && S.cell.at === at && S.cell.in !== 'record' && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${(stands && dated(f, r)) || cell(type, f, r, text)}${f.fixed || (stands && f.name.startsWith('Opened')) || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" data-at="${at}" data-tip="${r.values[f.name] ? 'Change' : 'Add'}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}`
+    const field = (r, f, at) => {
+      const text = Query.text(r, f.name, D.records) // asked once: some are worked out from many records
+      return html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${(f.name === 'Visa sponsorship' ? Query.held(r, f.name, D.records) : text) ? (f.kind === 'date' || shown(text).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${inside(r, f, at, text)}</td>`
+    }
+    /* `here` is the first word of the class of a row and `chosen` the last, for what sets only that. */
     const line = (r, under, at) =>
-      html`<tr data-key="tr-${r.id}" class="${S.peek === r.id ? 'here' : ''} ${chosen.has(r.id) ? 'chosen' : ''} ${under === true ? 'child' : under ? 'sole' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${chosen.has(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
+      html`<tr data-key="tr-${r.id}" data-of="${r.id}" class="${S.peek === r.id ? 'here' : ''} ${under === true ? 'child' : under ? 'sole' : ''} ${chosen.has(r.id) ? 'chosen' : ''}"><td class="tick">${tick('tr-' + r.id, () => html`${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${chosen.has(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}`)}</td>${cols.map(
         (f) =>
           f.name === t.title
-            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${jobs(type, L) ? '' : App.jobTag([r])}${sideOf(type, L.where) ? '' : App.sideTag([r])}</a>${App.lock(r)}</td>`
+            ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${App.tags(L, [r])}</a>${App.lock(r)}</td>`
             : under === true && f.name === t.each
             ? html`<td class="blankcell"></td>`
-            : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${(f.worked ? Query.text(r, f.name, D.records) : f.name === 'Visa sponsorship' ? Query.held(r, f.name, D.records) : r.values[f.name]) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${S.cell?.id === r.id && S.cell.f === f.name && S.cell.at === at && S.cell.in !== 'record' && S.edit ? html`<div class="pop cellpop" popover="manual" data-key="cellpop">${App.editor(r, f)}</div>` : ''}${(under && dated(f, r)) || cell(type, f, r)}${f.fixed || (under && f.name.startsWith('Opened')) || D.readOnly || (r.over && f.name === 'Status') ? '' : html`<button class="incell" data-do="cell" data-id="${r.id}" data-f="${f.name}" data-at="${at}" data-tip="${r.values[f.name] ? 'Change' : 'Add'}" aria-label="${r.values[f.name] ? 'Change' : 'Add'} ${R.label(f)} of ${R.titleOf(r)}">${icon(r.values[f.name] ? 'edit' : 'plus')}</button>`}</td>`,
+            : field(r, f, at),
       )}</tr>`
     /* A firm with several programs: what is true of them, and the way down to each. A firm with one shows that one. */
     const unit = (u, at) => {
-      if (u.rows.length < 2) return line(u.rows[0], eachOf(type, L) && 'sole', at)
+      if (u.rows.length < 2) return line(u.rows[0], stands && 'sole', at)
       const f = R.refRecord(R.fieldOf(type, t.each), u.firm, D.records),
         name = f ? R.titleOf(f) : u.firm,
         open = opened(L, u),
@@ -618,9 +649,9 @@
         down = (x) => html`<button class="firmrow" data-do="bank" data-id="${u.id}" data-on="${open}" aria-expanded="${open}">${x}</button>`,
         who = html`${f ? App.mark(f) : App.mono(name)}${App.fit(name)}`,
         main = App.mainOf(u.rows),
-        n = html`${App.fit(R.titleOf(main))}${jobs(type, L) ? '' : App.jobTag(u.rows)}${sideOf(type, L.where) ? '' : App.sideTag(u.rows)}<span class="count">${u.rows.length}<span class="sr"> programs</span></span>${icon('down', open ? 'up' : '')}`
+        n = html`${App.fit(R.titleOf(main))}${App.tags(L, u.rows)}<span class="count">${u.rows.length}<span class="sr"> programs</span></span>${icon('down', open ? 'up' : '')}`
       return [
-        html`<tr data-key="tb-${u.id}" class="firmline ${!open && u.rows.some((r) => r.id === S.peek) ? 'here' : ''} ${on ? 'chosen' : ''}"><td class="tick">${pick(html`data-in="choosebank" data-ids="${JSON.stringify(u.rows.map((r) => r.id))}"`, u.rows, `Choose the ${many} at ${name}`)}${f ? App.star(f) : ''}</td>${cols.map((c) =>
+        html`<tr data-key="tb-${u.id}" data-of="${open ? '' : u.rows.map((r) => r.id).join(' ')}" class="${!open && u.rows.some((r) => r.id === S.peek) ? 'here' : ''} firmline ${on ? 'chosen' : ''}"><td class="tick">${tick('tb-' + u.id, () => html`${pick(html`data-in="choosebank" data-ids="${JSON.stringify(u.rows.map((r) => r.id))}"`, u.rows, `Choose the ${many} at ${name}`)}${f ? App.star(f) : ''}`)}</td>${cols.map((c) =>
           c.name === t.each
             ? html`<td data-l="${R.label(c)}" class="term">${down(who)}${f ? html`<a class="incell" href="#${f.id}" data-do="open" data-id="${f.id}" data-tip="Open" aria-label="Open ${name}">${icon('open')}</a>` : ''}</td>`
             : c.name === t.title
@@ -645,26 +676,73 @@
                 sought = D.gaps?.looked?.[f.values.Firm],
                 its = Query.parts(f.type, L.by, Query.held(f, L.by, D.records), D.records).length > 1 ? Query.run(D.records, { type, where: { ...L.where, 'Firm group': [], 'Firm type': [], [t.each]: [R.titleOf(f)] } }) : [], // what it has in its other groups
                 had = its.length ? `${its.length === 1 ? 'one' : its.length}, for ${[...new Set(its.flatMap((r) => Query.parts(type, L.by, Query.held(r, L.by, D.records), D.records)))].join(' and ').toLowerCase()}` : R.worksOut('firm', 'Recruiting for') ? Query.text(f, 'Recruiting for', D.records) : ''
-              return html`<tr class="restline ${S.peek === f.id ? 'here' : ''}" data-key="none-${f.id}"><td class="tick">${App.star(f)}</td><td class="title" colspan="${span - 1}"><div class="restrow"><a href="#${f.id}" data-do="open" data-id="${f.id}">${App.mark(f)}${App.fit(R.titleOf(f))}</a><small>${had ? `Has ${had}` : sought ? html`<span title="Looked up ${Kit.day(sought.day)}">${sought.why}</span>` : ''}</small>${page ? html`<a class="link" href="${page}" target="_blank" rel="noopener noreferrer">Careers page${icon('out')}</a>` : ''}</div></td></tr>`
+              return html`<tr class="${S.peek === f.id ? 'here' : ''} restline" data-key="none-${f.id}" data-of="${f.id}"><td class="tick">${App.star(f)}</td><td class="title" colspan="${span - 1}"><div class="restrow"><a href="#${f.id}" data-do="open" data-id="${f.id}">${App.mark(f)}${App.fit(R.titleOf(f))}</a><small>${had ? `Has ${had}` : sought ? html`<span title="Looked up ${Kit.day(sought.day)}">${sought.why}</span>` : ''}</small>${page ? html`<a class="link" href="${page}" target="_blank" rel="noopener noreferrer">Careers page${icon('out')}</a>` : ''}</div></td></tr>`
             })
           : []),
       ]
     }
-    return html`<div class="tablewrap" tabindex="0" role="region" aria-label="${t.menu}"><table class="grid">${W.cols}<thead><tr><th class="tick">${pick(html`data-in="chooseall"`, every, `Choose every ${t.one} in the list`)}</th>${cols.map((f) => head(type, L, f))}</tr></thead>
+    const part = (g) => {
+      const of = g.ref && R.refRecord(Query.column(type, L.by), g.key, D.records),
+        name =
+          g.label &&
+          App.foldHead(
+            g.id,
+            html`${g.ref ? html`${of ? App.mark(of) : ''}<b>${of ? R.titleOf(of) : g.label}</b>` : html`<b class="pill h${g.tint}">${g.label}</b>`}<small>${howMany(type, L, g.key, g.rows, g.n, g.rest.length)}</small>`,
+          ) // "Collapse all" folds the groups further down too
+      if (!g.here) return ''
+      return html`${g.label ? html`<tr class="grouphead"><td colspan="${span}">${tick('g-' + g.key, () => html`${pickGroup(g.key, of ? R.titleOf(of) : g.label, g.rows)}${name}`)}</td></tr>` : ''}${g.shown.map((u) => unit(u, String(g.key)))}${g.rest.length && !g.shut && g.shown.length === g.n ? others(g) : ''}`
+    }
+    grid = { type, L, groups, inside, part, ticks, chose: () => (chosen = new Set(L.chosen)) }
+    return html`<div class="tablewrap" tabindex="0" role="region" aria-label="${t.menu}"><table class="grid">${W.cols}<thead><tr><th class="tick">${tick('list-' + type, () => pick(html`data-in="chooseall"`, every, `Choose every ${t.one} in the list`))}</th>${cols.map((f) => head(type, L, f))}</tr></thead>
       ${groups.map((g) => {
-        const of = g.ref && R.refRecord(Query.column(type, L.by), g.key, D.records),
-          name =
-            g.label &&
-            App.foldHead(
-              g.id,
-              html`${g.ref ? html`${of ? App.mark(of) : ''}<b>${of ? R.titleOf(of) : g.label}</b>` : html`<b class="pill h${g.tint}">${g.label}</b>`}<small>${howMany(type, L, g.key, g.rows, g.n, g.rest.length)}</small>`,
-            ) // "Collapse all" folds the groups further down too
-        if (!g.here) return ''
-        return html`<tbody data-key="g-${g.key}" data-g="${g.key}">${g.label ? html`<tr class="grouphead"><td colspan="${span}">${pickGroup(g.key, of ? R.titleOf(of) : g.label, g.rows)}${name}</td></tr>` : ''}${g.shown.map((u) => unit(u, String(g.key)))}${g.rest.length && !g.shut && g.shown.length === g.n ? others(g) : ''}</tbody>`
+        const its = part(g)
+        return g.here ? html`<tbody data-key="g-${g.key}" data-g="${g.key}">${its}</tbody>` : ''
       })}
       ${nothing ? html`<tbody><tr class="grouphead"><td colspan="${span}">${nothing}</td></tr></tbody>` : ''}
       ${left ? html`<tbody class="ends" data-key="more"><tr class="more"><td colspan="${span}"><button class="btn quiet" data-do="moreof">Show ${Math.min(PAGE, left)} more of ${left.toLocaleString('en-US')}</button></td></tr></tbody>` : ''}
       <tfoot>${D.readOnly ? '' : html`<tr><td colspan="${span}"><button class="btn quiet" data-do="addtype" data-type="${type}">${icon('plus')}Add ${an(t)}</button></td></tr>`}</tfoot></table></div>`
+  }
+  const all = (q) => [...document.querySelectorAll('#main ' + q)],
+    alone = () => grid && grid.type === S.at.arg && grid.L === S.lists[grid.type] && App.alone()
+  /* The editor of a cell shows nowhere but in its cell: that one is drawn, and the one where another was open. */
+  App.drawCell = () => {
+    const c = S.cell,
+      to = c ? all(`[data-do=cell][data-id="${CSS.escape(c.id)}"][data-f="${CSS.escape(c.f)}"][data-at="${CSS.escape(c.at)}"]`) : [],
+      cells = new Set([...all('.cellpop'), ...to].map((e) => e.parentElement))
+    if (!alone() || (c && !to.length) || document.querySelector('#peek .cellpop') || ![...cells].every((e) => e.lastElementChild.matches('[data-do=cell]'))) return render()
+    for (const e of cells) {
+      const { id, f, at } = e.lastElementChild.dataset
+      Kit.draw(e, grid.inside(App.rec(id), Query.column(grid.type, f), at))
+    }
+    App.settle()
+  }
+  /* What is chosen shows in the boxes, on their rows and in the bar under the table. */
+  function drawTicks() {
+    if (!alone()) return render()
+    grid.chose()
+    for (const e of all('.grid [data-in^=choose]')) {
+      const box = e.closest('td, th'),
+        row = box.closest('tr[data-of]')
+      Kit.draw(box, grid.ticks.get(box.closest('[data-key]').dataset.key)())
+      if (row) row.className = row.className.replace(/ (chosen)?$/, e.checked ? ' chosen' : ' ')
+    }
+    const body = document.querySelector('#main > .list > .body')
+    Kit.draw(body.parentElement, bulk(grid.type, grid.L), body.nextSibling)
+    App.settle()
+  }
+  /* A group that folds changes itself and the button for all of them, as long as every row of the others is drawn before and after. Where
+     the table shows only its first rows, the groups under it get more or fewer: true only when it was drawn here. */
+  function drawFold(id) {
+    const g = alone() && grid.groups.find((g) => g.id === id),
+      shut = App.isShut(id),
+      room = g && grid.L.most - grid.groups.reduce((n, x) => n + (x === g ? 0 : x.shown.length), 0)
+    if (!g || !grid.groups.every((x) => x.here && (x.shut || x.shown.length === x.n)) || (!shut && g.n >= room)) return false
+    Object.assign(g, { shut, shown: shut ? [] : g.all })
+    Kit.draw(all('tbody').find((e) => e.dataset.g === String(g.key)), grid.part(g))
+    const button = document.querySelector('#main .tools .foldall')
+    Kit.draw(button.parentElement, App.foldAll(), button)
+    App.settle()
+    return true
   }
   /* A plain table of some records, for a record's own page and the shortlist: the same cells, without the tools. */
   App.grid = (type, rows, by, { skip, stars } = {}) => {
@@ -674,7 +752,7 @@
         .map((n) => Query.column(type, n))
         .filter(Boolean),
       W = columns(type, cols, stars ? [44] : [])
-    return html`<div class="boxed-grid"><table class="grid">${W.cols}<thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === (bare || t.title) ? 'title' : isNumber(f) ? 'num' : ''}"><span>${App.fieldIcon(f)}<span class="lbl" title="${R.label(f)}">${R.label(f)}</span></span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody data-g="${g.key ?? ''}">${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}">${App.foldHead(['grid', type, g.key].join('|'), html`<b class="pill h${g.tint ?? 6}">${g.label}</b><small>${plural(g.rows.length, t.one, R.many(t))}</small>`)}</td></tr>` : ''}${(g.label && App.isShut(['grid', type, g.key].join('|')) ? [] : g.rows).map((r) => html`<tr data-key="gr-${r.id}" class="${S.peek === r.id ? 'here' : ''}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === (bare || t.title) && bare ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${r.values[bare] ? html`${App.markOf(f.to, r.values[bare])}${App.fit(r.values[bare])}` : App.fit(r.values['Club or channel'] || 'No university')}</a></td>` : f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}${App.fit(R.titleOf(r))}${App.jobTag([r])}${App.sideTag([r])}</a>${App.lock(r)}</td>` : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
+    return html`<div class="boxed-grid"><table class="grid">${W.cols}<thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === (bare || t.title) ? 'title' : isNumber(f) ? 'num' : ''}"><span>${App.fieldIcon(f)}<span class="lbl" title="${R.label(f)}">${R.label(f)}</span></span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody data-g="${g.key ?? ''}">${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}">${App.foldHead(['grid', type, g.key].join('|'), html`<b class="pill h${g.tint ?? 6}">${g.label}</b><small>${plural(g.rows.length, t.one, R.many(t))}</small>`)}</td></tr>` : ''}${(g.label && App.isShut(['grid', type, g.key].join('|')) ? [] : g.rows).map((r) => html`<tr data-key="gr-${r.id}" class="${S.peek === r.id ? 'here' : ''}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === (bare || t.title) && bare ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${r.values[bare] ? html`${App.markOf(f.to, r.values[bare])}${App.fit(r.values[bare])}` : App.fit(r.values['Club or channel'] || 'No university')}</a></td>` : f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}${App.fit(R.titleOf(r))}${App.jobTag([r])}${App.sideTag([r])}</a>${App.lock(r)}</td>` : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(Query.text(r, f.name, D.records)).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
   }
   function board(type, L, rows) {
     const t = T[type],
@@ -700,7 +778,7 @@
       if (r.values.Deadline && r.values.Status !== 'Closed') put(r.values.Deadline, r, 'closes')
       if (r.values['Opened on'] && r.values.Status !== 'Closed') put(r.values['Opened on'], r, 'opened')
     }
-    for (const o of D.openings) {
+    for (const o of App.announced(L)) {
       const r = App.rec(o.record)
       if (!r || rows.includes(r)) put(o.on, r || { id: '', values: {}, firm: o.firm }, 'opens')
     }
@@ -717,10 +795,10 @@
       return [...m.values()]
     }
     const several = (g, day) =>
-      html`<li class="${g.what}"><a href="#${T[type].many}" data-do="sameday" data-firm="${g[0].values.Firm}" data-f="${VERB[g.what][1]}" data-day="${day}" data-status="${[...new Set(g.map((r) => r.values.Status || ''))].join('|')}"><b>${g[0].values.Firm}</b>, <span>${g.length} ${VERB[g.what][0]}</span></a></li>`
+      html`<li class="${g.what}"><a href="#${T[type].many}" data-do="sameday" data-firm="${g[0].values.Firm}" data-f="${VERB[g.what][1]}" data-day="${day}" data-status="${[...new Set(g.map((r) => r.values.Status || ''))].join('|')}"><b>${g[0].values.Firm}</b>, <span>${g.length} ${VERB[g.what][0]}</span> ${App.tags(L, g)}</a></li>`
     const item = ([r, what]) =>
       r.id
-        ? html`<li class="${what}"><a href="#${r.id}" data-do="open" data-id="${r.id}"><b>${r.values.Firm}</b> <span>${what}</span><span class="sr">, ${R.titleOf(r)}</span></a></li>`
+        ? html`<li class="${what}"><a href="#${r.id}" data-do="open" data-id="${r.id}"><b>${r.values.Firm}</b> <span>${what}</span><span class="sr">, ${R.titleOf(r)}</span> ${App.tags(L, [r])}</a></li>`
         : html`<li class="${what}"><b>${r.firm}</b> ${what}</li>`
     return html`<div class="calhead"><h2>${Kit.show(first, { month: 'long', year: 'numeric' })}</h2><div class="acts"><button class="btn" data-do="month" data-to="">Today</button><button class="iconbtn" data-do="month" data-to="${Kit.plus(first, -1).slice(0, 7)}" aria-label="Month before">${icon('left')}</button><button class="iconbtn" data-do="month" data-to="${next}" aria-label="Month after">${icon('right')}</button></div><span class="hint">${none ? `${plural(none, 'open program')} ${none === 1 ? 'has' : 'have'} no deadline saved` : ''}</span></div>
       <div class="cal"><div class="dows" aria-hidden="true">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => html`<span>${d}</span>`)}</div><ol>${days.map((d) => html`<li class="${d.slice(0, 7) !== m ? 'out' : ''} ${d === Kit.today() ? 'now' : ''} ${on[d] ? '' : 'free'}"><time datetime="${d}"><span class="n">${+d.slice(8)}</span><span class="dow">${Kit.show(d, { weekday: 'short', month: 'short' })}</span></time>${on[d] ? html`<ul>${group(on[d]).map((g) => (g.length > 1 ? several(g, d) : item([g[0], g.what])))}</ul>` : ''}</li>`)}</ol></div>`
@@ -750,10 +828,11 @@
       v = S.bulk?.v || ''
     return html`<form class="bulk" data-form="bulk" aria-label="Change the chosen rows"><b>${n} chosen</b><label class="sr" for="bulkf">Field</label><select id="bulkf" data-in="bulkf">${fs.map((x) => html`<option value="${x.name}" ${x === f ? html`selected` : ''}>${R.label(x)}</option>`)}</select><label class="sr" for="bulkv">New value</label><select id="bulkv" data-in="bulkv"><option value="">Set to</option>${R.schema.lists[f.list].map((x) => html`<option value="${x}" ${x === v ? html`selected` : ''}>${x}</option>`)}</select><button class="btn main" aria-disabled="${!v}">Save</button><button type="button" class="btn" data-do="copyrows">${icon('copy')}Copy for a sheet</button><button type="button" class="btn quiet" data-do="unchoose">Cancel</button></form>`
   }
-  /* Rows as a sheet has them: the headings, then one line for each record. Import reads the same shape back. */
+  /* Rows as a sheet has them: the headings, then one line for each record. Import reads the same shape back. What would start a formula
+     there gets an apostrophe first, whether it is copied or downloaded: anyone may have written it. */
   const sheet = (type, ids) => {
     const fs = T[type].fields,
-      clean = (v) => String(v || '').replace(/\s+/g, ' ')
+      clean = (v) => String(v || '').replace(/\s+/g, ' ').trim().replace(/^(?=[=+\-@])/, "'")
     return [
       fs.map((f) => f.name),
       ...ids.map((id) =>
@@ -798,19 +877,23 @@
       <div class="viewbar">${App.tabs('Views', viewsOf(type).flatMap((v) => (v.name === 'All' ? family(type, { name: allOf(type), on: v.name === now?.name }) : { name: v.short || v.name, on: v.name === now?.name })))}</div>${filterBar(type, L)}
       <div class="body"><div class="tablewrap"><table class="grid">${W.cols}<thead><tr><th class="tick"></th>${cols.map((f) => head(type, L, f))}</tr></thead><tbody>${Array.from({ length: 16 }, (_, i) => html`<tr><td class="tick"></td>${cols.map((f) => line(f, i))}</tr>`)}</tbody></table></div></div></div>`
   }
-  const jobs = (type, L) => partOf(type, L.where) === 'Full-time'
   /* The page is headed by what is in it: full-time jobs are never under the name Internships. */
   const pageName = (type, L) => (type === 'program' && ({ 'Full-time': 'Full-time jobs', 'Discovery program': 'Discovery programs' }[partOf(type, L.where)] || (L.stars || !partOf(type, L.where) ? 'All programs' : ''))) || top(type).menu
   function draw(type) {
-    if (!D.loaded) return first(type)
+    grid = null
+    if (!D.loaded && !D.early) return first(type)
     const t = T[type],
-      L = list(type),
+      asked = list(type),
+      waits = !D.loaded && !!asked.q.trim(), // the words of a search can stand in a column that is not here yet
+      L = waits ? { ...asked, q: '' } : asked,
       rows = found(type, L),
-      total = Query.run(D.records, { type }).length,
+      total = Query.count(D.records, { type }),
       many = Query.leads(rows, D.records).length,
       groups = L.look === 'table' ? laid(type, L, rows) : []
     App.order = (groups.length ? groups.flatMap((g) => g.rows) : rows).map((r) => r.id)
-    const body = !total
+    const body = waits
+        ? D.trouble ? App.broken() : App.bones(12)
+        : !total
         ? starter(type, t)
         : !rows.length && !groups.length
           ? (L.look === 'table' ? (x) => table(type, L, [], x) : (x) => x)(
@@ -852,19 +935,20 @@
       mark: App.tile(kinOf(type)[0]),
       title: pageName(type, L),
       after: total
-        ? html`<span class="howmany" title="${places ? `At ${plural(places, up.one, R.many(up))}` : ''}">${App.count(many, total)}</span>${seasons(type, L)}`
+        ? html`<span class="howmany" title="${places && !waits ? `At ${plural(places, up.one, R.many(up))}` : ''}">${waits ? Shape.bar(24) : App.count(many, total)}</span>${seasons(type, L)}`
         : '',
       acts: total
-        ? html`<label class="searchbox">${icon('search')}<span class="sr">Find in ${R.many(t)}</span><input id="q" type="search" data-in="q" value="${L.q}" placeholder="Find in ${R.many(t)}" autocomplete="off"></label>
+        ? html`<label class="searchbox">${icon('search')}<span class="sr">Find in ${R.many(t)}</span><input id="q" type="search" data-in="q" value="${asked.q}" placeholder="Find in ${R.many(t)}" autocomplete="off"></label>
           ${menu('look', html`${icon(sign)}<span class="word">${layout}</span>${icon('down')}`, () => html`<div class="checks">${looksOf(type).map(([k, name, i]) => html`<button class="line ${L.look === k ? 'on' : ''}" data-do="look" data-to="${k}">${icon(i)}${name}</button>`)}</div>`, { label: `Shown as ${layout}` })}
           ${menu('export', icon('more', 'dots'), () => html`<div class="checks">${D.readOnly ? '' : html`<button class="line" data-do="importrows">${icon('import')}Import rows</button>`}<button class="line" data-do="copyall">${icon('copy')}Copy ${plural(each(type, L).length, 'row')} for a sheet</button><button class="line" data-do="download">${icon('export')}Download ${plural(each(type, L).length, 'row')} as CSV</button></div>`, { cls: 'square', label: 'Import and export' })}
           ${add}`
         : add,
     })}
-      ${total ? tools(type, L, groups) : ''}<div class="body">${body}</div>${bulk(type, L)}</div>`
+      ${total ? tools(type, L, groups, total) : ''}<div class="body">${body}</div>${bulk(type, L)}</div>`
   }
   screen('list', draw, {
     peeks: true,
+    fold: drawFold,
     enter: () => {
       S.practice = null
       S.bulk = null
@@ -873,15 +957,17 @@
     },
   })
 
-  const alter = (o, more) => {
-    const L = state()
-    Object.assign(L, o, { most: PAGE })
+  /* The list that is open, or the one of another kind, for an Undo pressed from there. */
+  const alter = (o, type = S.at.arg) => {
+    Object.assign(list(type), o, { most: PAGE })
     S.still.clear()
     S.practice = null
     keep()
     render()
-    toTop()
+    if (type === S.at.arg) toTop()
   }
+  /* The groups of the table: as they stand, where nothing else is open. */
+  const parted = (L) => (alone() ? grid.groups : laid(S.at.arg, L, found(S.at.arg, L)))
   /* Another set of rows, or another order, starts at its first row. */
   const toTop = () => document.querySelector('.tablewrap')?.scrollTo({ top: 0 })
   onInput({
@@ -896,7 +982,7 @@
     finding: (e) => {
       S.finding.text = e.value
       clearTimeout(typing)
-      typing = setTimeout(render, 120)
+      typing = setTimeout(App.drawMenus, 120)
       return false
     },
     /* Days from and to are one value of the filter. */
@@ -940,24 +1026,32 @@
     choose: (e) => {
       const L = state()
       L.chosen = e.checked ? [...L.chosen, e.value] : L.chosen.filter((x) => x !== e.value)
+      drawTicks()
+      return false
     },
     choosebank: (e) => {
       const L = state(),
         ids = JSON.parse(e.dataset.ids),
         rest = L.chosen.filter((x) => !ids.includes(x))
       L.chosen = e.checked ? [...rest, ...ids] : rest
+      drawTicks()
+      return false
     },
     /* Folded or not, and past "Show more": all that its heading counts. */
     choosegroup: (e) => {
       const L = state(),
-        ids = laid(S.at.arg, L, found(S.at.arg, L)).find((g) => String(g.key) === e.dataset.key).rows.map((r) => r.id),
+        ids = parted(L).find((g) => String(g.key) === e.dataset.key).rows.map((r) => r.id),
         its = new Set(ids),
         rest = L.chosen.filter((x) => !its.has(x))
       L.chosen = e.checked ? [...rest, ...ids] : rest
+      drawTicks()
+      return false
     },
     chooseall: (e) => {
       const L = state()
-      L.chosen = e.checked ? [...new Set(laid(S.at.arg, L, found(S.at.arg, L)).flatMap((g) => g.rows.map((r) => r.id)))] : []
+      L.chosen = e.checked ? [...new Set(parted(L).flatMap((g) => g.rows.map((r) => r.id)))] : []
+      drawTicks()
+      return false
     },
     bulkf: (e) => {
       S.bulk = { f: e.value, v: '' }
@@ -1070,7 +1164,7 @@
     },
     filterfield: (e) => {
       S.ff = e.dataset.f
-      render()
+      App.drawMenus()
       document.querySelector('#f-more-pop :is(input, .line)')?.focus({ preventScroll: true })
     },
     sayit: (e) => say(e.dataset.q),
@@ -1096,6 +1190,7 @@
       alter({ group: e.dataset.f })
     },
     month: (e) => alter({ month: e.dataset.to }),
+    /* A line of the calendar or the timeline that stands for several: the list, with those alone. */
     sameday: (e) =>
       alter({
         look: 'table',
@@ -1131,7 +1226,7 @@
     },
     unchoose: () => {
       state().chosen = []
-      render()
+      drawTicks()
     },
     reveal: () => {
       S.practice.open = true
@@ -1158,7 +1253,7 @@
     copyrows: () => copy(S.at.arg, state().chosen),
     copyall: () => {
       S.pop = ''
-      render()
+      App.drawMenus()
       copy(
         S.at.arg,
         each(S.at.arg, state()).map((r) => r.id),
@@ -1168,10 +1263,7 @@
       if (Data.preview) return App.toast('This preview page cannot save files. In the app, the file downloads.')
       const type = S.at.arg,
         ids = each(type, state()).map((r) => r.id),
-        cell = (v) => {
-          v = /^[=+\-@\t]/.test(v) ? "'" + v : v
-          return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
-        },
+        cell = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v),
         a = document.createElement('a')
       a.href = URL.createObjectURL(
         new Blob(
@@ -1188,7 +1280,7 @@
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 1e4)
       S.pop = ''
-      render()
+      App.drawMenus()
       App.toast(`${plural(ids.length, 'row')} downloaded`)
     },
     importrows: () => App.openImport(S.at.arg),
@@ -1197,14 +1289,12 @@
   async function say(q) {
     q = (q || '').trim()
     if (!q || S.words?.busy) return
-    const type = S.at.arg,
-      L = state(),
-      was = { where: L.where, sort: L.sort, stars: L.stars, q: L.q }
+    const type = S.at.arg
     let view,
       text = '',
       id = '',
       bad = ''
-    S.words = { text: q, busy: 'Reading your request' }
+    const mine = (S.words = { text: q, busy: 'Reading your request' })
     render()
     try {
       await Data.ask.send({ text: `Show me a filtered list of ${R.many(T[type])}: ${q}` }, (p) => {
@@ -1212,8 +1302,8 @@
         if (p.text) text += p.text
         if (p.view) view = p.view
         if (p.error) bad = p.error
-        if (p.step && S.words) {
-          S.words.busy = p.step
+        if (p.step && S.words === mine) {
+          mine.busy = p.step
           render()
         }
       })
@@ -1221,15 +1311,20 @@
       bad = e.message
     }
     if (id) Data.ask.drop(id).catch(() => {})
+    /* It took seconds, and they went on to another page: what is open there is not touched. */
+    if (S.words !== mine || S.at.name !== 'list' || S.at.arg !== type) {
+      if (view?.type === type) App.toast(`Your list of ${R.many(T[type])} is ready`, 'See it', () => App.openList(type, { where: view.where, sort: view.sort }))
+      return
+    }
     if (!view || view.type !== type) {
       S.words = { text: q, said: bad || text || 'That did not fit a list. Try naming a status, a place or a date.' }
       return render()
     }
     S.words = null
     S.pop = ''
-    Object.assign(L, { q: '' })
-    alter({ where: view.where, sort: view.sort || T[type].sort || '', ...(!view.sort && T[type].latest && { dir: -1 }), stars: false })
-    App.toast(text || 'Filters set.', 'Undo', () => alter(was))
+    const { where, sort, dir, stars, q: found } = state()
+    alter({ q: '', where: view.where, sort: view.sort || T[type].sort || '', ...(!view.sort && T[type].latest && { dir: -1 }), stars: false })
+    App.toast(text || 'Filters set.', 'Undo', () => alter({ where, sort, dir, stars, q: found }, type))
   }
   onInput({
     words: (e) => {
@@ -1256,8 +1351,9 @@
   document.addEventListener('click', (e) => {
     const inside = '.cellpop,[data-do=cell],[data-do=edit],[data-do=stage],#toast'
     if (S.cell && !e.composedPath().some((x) => x.matches?.(inside)) && !(S.edit && Form.judge(S.edit).changes?.length)) {
+      const { in: where } = S.cell
       S.cell = S.edit = null
-      render()
+      S.peek && where === 'record' ? App.drawPeek() : App.drawCell() // the box that was pressed keeps its tick
     }
   })
   App.onSubmit({
@@ -1296,8 +1392,9 @@
       if (!items.length) return App.toast('They already say that.')
       App.saveItems(items, {
         say: `${plural(items.length, 'row')} saved`,
-        done: () => {
-          L.chosen = []
+        done: (rs) => {
+          const no = new Set(rs.filter((r) => r.result === 'refused').map((r) => r.id))
+          L.chosen = items.filter((x) => no.has(x.id)).map((x) => x.record) // these stay chosen, to try again
           S.bulk = null
         },
       })
@@ -1344,7 +1441,7 @@
     click =
       (what, d = {}) =>
       () =>
-        App.acts[what]({ dataset: d })
+        App.later(what, () => App.acts[what]({ dataset: d }))
   App.offers.push(() => {
     if (S.at.name !== 'list') return []
     const type = S.at.arg,
@@ -1424,7 +1521,7 @@
     to?.focus()
     if (S.peek && to) {
       App.openPeek(to.dataset.id)
-      render()
+      App.drawPeek()
     }
     return true
   })

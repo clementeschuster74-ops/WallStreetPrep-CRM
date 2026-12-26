@@ -160,14 +160,15 @@ def snapshot(folder, seen, kept, read_sql=True):
         put(f'{t["many"]}.jsonl', [{'id': r['id'], **{k: v for k, v in r['values'].items() if v}, **({'deadline_not_read_yet': True} if unread(r) else {})} for r in records if r['type'] == key], f'(type {key}). Fields: {", ".join(f["name"] for f in t["fields"])}')
     keep = lambda rows, *names: [{k: r[k] for k in names if r.get(k)} for r in rows]
     who = lambda x: dict(x, by=x['by'] if x['by'] in ('watcher', 'AI') else 'a person')  # never who
+    why = lambda q: 'Someone saved another value while this one was typed.' if q.get('crossed') else re.sub(r'^Added by [^.]*\. ?', '', q.get('why', ''))
     put('changes.jsonl', keep((who(x) for x in seen['activity'] if not x['undone']), 'at', 'by', 'record', 'label', 'field', 'old', 'value', 'drop', 'why', 'source'), 'saved changes, newest first. No field means the record was added. by "watcher" means the updater saved it from a job board; drop marks what happened to a program')
-    put('waiting.jsonl', keep(seen['queue'], 'kind', 'type', 'record', 'label', 'column', 'old', 'new', 'row', 'why', 'url'), 'finds a person still has to approve on Updates. Not saved yet, so never answer with them as facts')
+    put('waiting.jsonl', keep((dict(q, why=why(q)) for q in seen['queue']), 'kind', 'type', 'record', 'label', 'column', 'old', 'new', 'row', 'why', 'url'), 'finds a person still has to approve on Updates. Not saved yet, so never answer with them as facts')
     put('boards.jsonl', keep(seen.get('sources', []), 'firm', 'url', 'read', 'problem', 'listed', 'unread'), 'job boards the updater reads, and why some could not be read; unread counts postings whose own page could not be opened yet')
     put('openings.jsonl', seen.get('openings', []), 'announced opening days of programs that are not open yet')
     if read_sql:
         (folder / 'records.db').unlink(missing_ok=True)
         database.make(folder / 'records.db', database.tables(seen, dt.date.today())).close()
-        lines.append(database.about())
+        lines.append(database.about(schema['types']))
     put('conversations.jsonl', [{'title': t['title'], 'at': t['at'], 'said': [f'{m["who"]}: {m["text"]}' for m in t['messages'] if m.get('text') and not m.get('plain')]} for t in kept['threads']], 'earlier conversations, newest first. Look here when the person refers to something said before')
     (folder / 'schema.json').write_text(json.dumps({'types': {k: [{n: f[n] for n in ('name', 'kind', 'list', 'many', 'to', 'need') if n in f} for f in t['fields']] for k, t in schema['types'].items()}, 'lists': schema['lists']}, ensure_ascii=False, indent=1), encoding='utf-8')
     return '\n'.join(lines)
@@ -403,7 +404,11 @@ def complete(store, seen, sql, view):
             return None
         if not ids:  # numbers: what the assistant says of them came from the part it can see, and may not be so for all
             with contextlib.closing(database.make(':memory:', database.tables(seen, today))) as part:
-                if database.answer(part, sql, {r['id']: r for r in seen['records']}) != ([], words):
+                try:
+                    alike = database.answer(part, sql, {r['id']: r for r in seen['records']}) == ([], words)
+                except ValueError:  # it names something the assistant has no table or column for
+                    alike = False
+                if not alike:
                     return ids, words, 'These numbers count every record, also those from the original workbooks, which the assistant can’t see. Its own words are left out, because they were about fewer.', same, False
     hidden = len(set(ids) - {r['id'] for r in seen['records']})
     note = f'{hidden:,} of these {"comes" if hidden == 1 else "come"} from the original workbooks, which the assistant can’t see. {"It is" if hidden == 1 else "They are"} in the list, but not in its words.' if hidden else ''

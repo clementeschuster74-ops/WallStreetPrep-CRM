@@ -38,7 +38,7 @@
                     .filter((x) => x !== `${T[type].menu}, ${R.label(f)}`)
                     .join(' and ')}.</p>`
                 : ''
-            }${Data.can.schema ? html`<form class="mini inline" data-form="term" data-l="${f.list}"><label class="sr" for="termnew">New choice</label><input id="termnew" type="text" maxlength="60" autocomplete="off" placeholder="New choice"><button class="btn">Add</button></form>` : ''}</div>`
+            }${Data.can.schema ? html`<form class="mini inline" data-form="term" data-l="${f.list}"><label class="sr" for="termnew">New choice</label><input id="termnew" data-keep type="text" maxlength="60" autocomplete="off" placeholder="New choice"><button class="btn">Add</button></form>` : ''}</div>`
           : ''
       }</li>`
   }

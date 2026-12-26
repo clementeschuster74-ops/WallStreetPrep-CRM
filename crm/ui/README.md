@@ -20,6 +20,7 @@ records. `python3 crm/ui/build.py` makes it; it is not in git.
 | `css/ask.css`                        | The assistant's page, its menu of past chats and its panel, made from those values                                                                                                                       |
 | `js/composer.js`, `css/composer.css` | The bar to write a question in, on the assistant's page and in its panel, and how an answer moves while it is on its way. Adapted from DeepSeek Harness (MIT): the notice at the top of both files stays |
 | `js/motion.js`, `css/motion.css`     | How things arrive, leave and change, one part for each area of the app                                                                                                                                   |
+| `team/`                              | The read-only team copy, made to open in steps: see below                                                                                                                                                |
 | `preview/`                           | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                                                                                                    |
 | `tests/`                             | See below                                                                                                                                                                                                |
 
@@ -195,7 +196,8 @@ are a tab beside it. Full-time jobs are a tab of their own too, never rows among
 - **A field**: a line in `schema.json`. It appears in forms, lists, filters, record pages, sheet imports and Fill in
   blanks (`ask`: the question to put). People can also do it on the Fields page; what they add stays on their computer.
 - **A kind of record**: a type in `schema.json`. It gets its own list, page, form, filters and search.
-- **A screen**: a file in `js/screens/` that calls `App.screen(name, draw)`, and its name in `js/load.js`.
+- **A screen**: a file in `js/screens/` that calls `App.screen(name, draw)`, and its name in `js/load.js`. One that says where
+  a value is from, or what changed, has `history: true`, so that the team copy draws it when the history is there.
 - **A part of an Ask answer**: one line in `PARTS` in `js/screens/ask.js`.
 
 Always build markup with `` html`...` ``. It escapes every value, so nothing in a record can become part of the page.
@@ -203,13 +205,15 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 
 ## What the server is asked
 
-`GET /api/data`, and POST `/api/add {items, approve}`, `/api/decide {id, answer, url?}`, `/api/undo {id}`, `/api/read {url}`,
+`GET /api/data`, and POST `/api/add {items, approve}`, `/api/decide {id, answer, url?}`, `/api/undo {id}` or `{ids}`, `/api/read {url}`,
 `/api/file` as in `crm/README.md`. A part whose call answers 404 is hidden, or says so:
 
 - `/api/check {}` gives `{data}` as it is now.
 - `campusAt` in the data: when the universities' calendars were last read. The foot of the menu says it.
 - `logos: {"FRM-001": "/logos/..."}` in the data: a record's picture, by ID. A record without one shows that of its firm or university, then its first letters. Pictures are square, with their own background, and are drawn 20px wide in a list: trim the empty edge, and leave out one that can't be read at that size.
-- `/api/mine {stars, views}` keeps a person's shortlist and saved views. Without it they stay in the browser.
+- `/api/mine {change: {stars: {ID: true or false}, views: {kind: {name: view or null}}}}` keeps what a person changed in their shortlist and saved
+  views, and leaves the rest, which another of their computers may have added. They come back whole, as `mine: {stars, views}` in the data. Without
+  it they stay in the browser.
 - `me: {by, role}` in the data, only when shared. `App.may('save')` and `App.may('rule')` say what that person may do.
 - `/api/people`: `GET` gives `{people: [{id, email, by, name, role, been}], me}`. `POST` takes `{email, role}`, `{id, role?}` or `{id, gone: true}`.
 - `/api/schema` takes one of `{type, field: {name, kind, ...}}`, `{list, term}`, `{list, terms: [...]}` or `{type, make: {...}}`, and gives `{schema}`.
@@ -240,12 +244,41 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: [{link, place, opened, due, closed, read}]`; `read` is the day the posting itself was read, which is what lets Home say that a firm gave no deadline. Without `from`,
 `data.js` works it out from the activity list.
 
+## The read-only team copy
+
+`python3 crm/ui/team/pack.py COPY OUT` takes the finished copy (the pages, and `data/` with the records in files) and writes one
+that opens in steps, with the same screens:
+
+1. `index.html` holds the frame, the styles, the scripts Home needs and the few records it shows. So Home is there after one file. It
+   counts from what the copy knew on its day, and stays right on later days. The first lines of the page (`head.js`) ask at once for the
+   columns of the list of the address, and for the scripts of the lists.
+2. Every record. Until then every other screen is its outline. A list that is opened meanwhile gets its own columns, and Search opens
+   and keeps what is typed.
+3. The logos of the screen, the other scripts and then the history. Until then so are a record's page, the panel, Updates and the
+   evidence log, because without it a value would look as if it came from nowhere (`complete` in `js/app.js`).
+4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do. A logo takes the place of
+   its letters by itself (`data-logo`), so none of them draws the page again.
+   Which logos share a file follows from their names (`in_packs` in `pack.py`), so when the copy is made again only the files whose own
+   logos changed are new. Home's logos are also in a file of their own, which only Home asks for.
+
+A list never shows part of something as if it were all. Whatever its columns do not hold throws when it is read (`WAIT` in `data.js`),
+and the list is an outline until every record is here. A search shows nothing until then, and what is pressed is done then, unless it is
+one of `LOOKS` in `js/app.js`. Which columns a list comes with stands in `LISTS` in `pack.py`; one that is missing there costs time, never
+a wrong list, and `Data.WAIT.what` says which it was. The next time the browser has every record, and no list needs a file of its own.
+
+Every name has the content in it, and the page names the files, so a browser keeps them (also in IndexedDB) and never shows
+an old one. A page whose copy was renewed while it was open says so. The packer writes beside `OUT` and
+swaps at the end, so a stop halfway leaves the last copy as it was. What Home reads of a record stands in `READS` in `pack.py`:
+a field Home begins to show goes there too, and `tests/check-team.cjs` fails while its numbers differ.
+
 ## Tests
 
     node --test crm/ui/tests/check-rules.cjs          what a paste means and what may be saved; no browser
     python3 crm/ui/build.py && node --test crm/ui/tests/check-flows.cjs       every flow in a real browser; needs Playwright
+    node --test crm/ui/tests/check-saving.cjs         what was typed is kept until it is saved, and nothing is said to have worked that did not
     node --test crm/ui/tests/check-still.cjs          nothing moves unless the person moved it, with about 4,000 records
     node --test crm/ui/tests/check-open.cjs           the page opens though the server refuses a file, whichever it is
+    node --test crm/ui/tests/check-team.cjs           the team copy: opens in steps, never half of what is saved, and says so when a file does not come
     node --test crm/ui/tests/check-text.cjs           no text, icon or button over another, and no text cut, with the longest values, at ten widths
     node --test crm/ui/tests/check-ask.cjs            the assistant: every part of an answer, and that nothing moves while one comes in
     node --test crm/ui/tests/check-design.cjs         corners, heights, type and colors on every screen; needs the preview and Playwright
@@ -264,6 +297,8 @@ Format before you commit: `npx prettier --write crm/ui`, from the top of the rep
   else a person adds waits in Updates, under "Needs you". That tab is there only while something waits. Every save can be undone.
 - A pasted posting changes a saved program only when its link or its title matches. Otherwise it is a new program.
 - A question holds one firm. If two firms ask it, the first stays.
+- A pasted sheet gives 2,000 rows at most, and the page says which were not read. It draws the first 200, and every row that needs
+  the person. One save takes what the server takes in one call, and the other rows stay in the list for the next.
 - Files are kept, not read. Only text and CSV files are read for their contents.
 - `Rules.messages` and `Rules.unpack` still make and read the pasted messages of the first add-info design. No screen uses them.
 

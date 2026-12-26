@@ -10,6 +10,7 @@
     loaded: false,
     trouble: '',
     text: '',
+    half: '', // the words in the panel's box, which stay while the panel is away
     about: '',
     now: null, // the question being answered: {thread, reply, panel, fresh, since}
     side: false, // the menu of past chats, open under its button
@@ -46,7 +47,7 @@
     } catch (e) {
       A.trouble = e.message
     }
-    render()
+    S.chat ? App.drawPeek() : render()
     settle()
   }
 
@@ -58,8 +59,16 @@
   const beside = () => {
     const C = S.chat
     if (!C || C.fresh) return null
-    if (A.now?.panel) return A.now.thread
+    if (A.now?.panel && (C.thread || '') === A.now.thread.id) return A.now.thread // or an earlier one was opened meanwhile
     return (C.thread && A.threads.find((t) => t.id === C.thread)) || null
+  }
+  /* One question at a time: another one waits in the box, under what is typed there already. */
+  function wait(q, panel) {
+    const at = panel ? S.chat : A
+    at.text = [at.text.trim(), q].filter(Boolean).join('\n')
+    render()
+    App.toast('An answer is still being written. Your question waits in the box.')
+    setTimeout(() => box(panel)?.focus(), 30)
   }
   /* From anywhere: opens the conversation being held, or a new one, and asks there. */
   App.ask = async (q) => {
@@ -67,12 +76,14 @@
     if (A.on && !A.loaded) await load()
     const into = current()
     App.go(into ? 'ask-' + into.id : 'ask')
+    if (A.now) return wait(q)
     setTimeout(() => send(q, { into }), 0)
   }
   /* The same beside the page when there is room, so what is open stays in view. */
   App.askNow = (q) => {
     if (!App.wide()) return App.ask(q)
     if (!S.chat) App.askAbout(App.rec(S.peek || (S.at.name === 'record' ? S.at.arg : '')))
+    if (A.now) return wait(q, true)
     send(q, { panel: true })
   }
   /* Beside what is on the screen when there is room, and on its own page when there is not. It knows which record is open. */
@@ -85,8 +96,17 @@
     }
     if (!A.loaded) load()
     S.pop = ''
-    S.chat = { about: r?.id || '', text: '', thread: A.on }
-    render()
+    S.chat = {
+      about: r?.id || '',
+      thread: A.on,
+      get text() {
+        return A.half
+      },
+      set text(t) {
+        A.half = t
+      },
+    }
+    App.drawPeek()
     settle()
     box(true)?.focus()
   }
@@ -220,7 +240,7 @@
     const paint = () => {
       painting ||= requestAnimationFrame(() => {
         painting = 0
-        render()
+        App.drawChat()
       })
     }
     try {
@@ -245,7 +265,7 @@
     }
     delete reply.live
     reply.at = t.at = new Date().toISOString()
-    if (!A.threads.includes(t)) A.threads.unshift(t)
+    if (!A.threads.includes(t) && !t.dropped) A.threads.unshift(t)
     const typing = document.activeElement?.matches('input, textarea')
     A.now = stopper = null
     render()
@@ -258,7 +278,7 @@
     if (!A.threads.includes(t)) A.threads.unshift(t)
     hold(t.id)
     if (panel) {
-      if (S.chat) S.chat.thread = t.id
+      if (S.chat && !S.chat.thread && !S.chat.fresh) S.chat.thread = t.id
     } else if (S.at.name === 'ask' && S.at.arg !== t.id && A.now.fresh) {
       history.replaceState(history.state, '', '#ask-' + t.id)
       S.at = { name: 'ask', arg: t.id }
@@ -498,13 +518,14 @@
     items(m, i) {
       const left = m.items.filter((x) => !x.saved),
         done = m.items.flatMap((x) => x.saved || []),
+        sent = m.items.filter((x) => x.waits).length, // to someone who may save them: nothing is changed yet
         what = [...new Set(m.items.filter((x) => x.kind === 'change').map((x) => x.record))],
         say = (x, v) => {
           const t = x.type || App.rec(x.record)?.type,
             f = t && R.fieldOf(t, x.field)
           return App.plain(f, v)
         }
-      return html`<section class="offer" data-key="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : m.undone ? 'Put back' : 'Saved'}</h3>${left.length || m.undone ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
+      return html`<section class="offer" data-key="offer" aria-label="Proposed changes"><header><h3>${left.length ? `${plural(left.length, 'change')} to save` : sent === m.items.length ? 'Sent to Updates' : `${m.undone ? 'Put back' : 'Saved'}${sent ? `, ${sent} sent to Updates` : ''}`}</h3>${left.length || m.undone || sent ? '' : html`<span class="pill open">${icon('check')}Done</span>`}</header>
         ${what.map((id) => html`<div class="group"><a href="#${id}" data-do="open" data-id="${id}"><b>${App.rec(id) ? R.nameOf(App.rec(id)) : 'A record that is gone'}</b></a><table class="mini-table diff"><thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">New</th></tr></thead><tbody>${m.items.filter((x) => x.record === id).map((x) => html`<tr><td>${x.field}</td><td>${x.old ? html`<s>${say(x, x.old)}</s>` : html`<span class="blank">Blank</span>`}</td><td><ins>${say(x, x.value)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${m.items.filter((x) => x.kind === 'new').map((x) => html`<div class="group"><b>New ${T[x.type].one}</b><table class="mini-table diff"><tbody>${Object.entries(x.values).map(([k, v]) => html`<tr><th scope="row">${k}</th><td><ins>${App.plain(R.fieldOf(x.type, k), v)}</ins></td></tr>`)}</tbody></table></div>`)}
         ${[...new Set(m.items.map((x) => x.source).filter((u) => Kit.link(u)))].map((u) => html`<p class="hint">From <a href="${u}" target="_blank" rel="noopener noreferrer">${Kit.site(u)}</a></p>`)}
@@ -782,11 +803,19 @@
   onInput({
     askbox: (e) => {
       A.text = e.value
-      App.composer.track(e)
+      /* Words that open and close no menu change the box and Send, and nothing else. */
+      if (App.composer.track(e) || S.dialog || S.pop || S.menu || App.composer.openIn(e)) return
+      App.composer.ready(e)
+      App.settle()
+      return false
     },
     chatbox: (e) => {
+      const { pop } = S
       S.chat.text = e.value
       App.composer.track(e)
+      if (S.pop !== pop) return // a menu of the page, which '@' and '/' close
+      App.drawChat() // it shows nowhere but beside the page
+      return false
     },
     askedit: (e) => {
       A.edit.text = e.value
@@ -875,6 +904,18 @@
     if (panel && beside()) S.chat.thread = beside().id
     render()
   }
+  /* Conversations that were deleted here and can still come back. The server hears of it when that is over: once the message with Undo
+     has gone, or the page is closed before. From then on Ctrl Z does not offer it either. */
+  const leaving = new Map()
+  function forget(t) {
+    const { undo, timer } = leaving.get(t)
+    clearTimeout(timer)
+    if (S.undo === undo) S.undo = null
+    if (A.now?.thread === t) stopper?.abort()
+    leaving.delete(t)
+    Data.ask.drop(t.id).catch((x) => App.toast(x.message))
+  }
+  addEventListener('pagehide', () => [...leaving.keys()].forEach(forget))
   const listed = (r) =>
     [
       R.titleOf(r),
@@ -921,6 +962,7 @@
     },
     chatoff: () => {
       hold('')
+      A.half = ''
       S.chat = null
       render()
       document.querySelector('[data-do=askabout], #main h1')?.focus({ preventScroll: true })
@@ -983,7 +1025,7 @@
           .forEach((r, i) => Motion.play(r, RISE, { delay: i * 6 }))
     },
     aslist: (e) => {
-      const v = said(e).view
+      const v = App.renamed(said(e).view)
       App.openList(v.type, { where: v.where, sort: v.sort })
     },
     side: () => {
@@ -1006,14 +1048,17 @@
       render()
       if (document.activeElement === document.body) document.getElementById('askpast')?.focus()
       slide(was)
-      const gone = setTimeout(() => Data.ask.drop(t.id).catch((x) => App.toast(x.message)), 9000)
       App.toast('Conversation deleted.', 'Undo', () => {
-        clearTimeout(gone)
+        clearTimeout(leaving.get(t).timer)
+        leaving.delete(t)
+        t.dropped = false
         const was = rows()
         A.threads.push(t)
         render()
         slide(was)
       })
+      t.dropped = true
+      leaving.set(t, { undo: S.undo, timer: setTimeout(() => forget(t), 10500) }) // the message with Undo is there for 10 seconds
     },
     takeoffer: (e) => {
       const m = said(e),
@@ -1022,8 +1067,10 @@
         left.map((x) => ({ ...x, by: S.me })),
         {
           done: (rs) =>
-            left.forEach((x, i) => {
-              if (rs[i] && rs[i].result !== 'refused') x.saved = rs[i].changes || []
+            left.forEach((x) => {
+              const r = rs.find((r) => r.id === x.id) // the server may answer in another order
+              if (r && r.result !== 'refused') x.saved = r.changes || []
+              x.waits = r?.result === 'waiting'
             }),
         },
       )
@@ -1035,11 +1082,11 @@
     },
     undooffer: async (e) => {
       const m = said(e)
-      await App.undo(
+      const ok = await App.undo(
         m.items.flatMap((x) => x.saved || []),
         'Undone.',
       )
-      m.undone = true
+      if (ok) m.undone = true
       render()
     },
   })

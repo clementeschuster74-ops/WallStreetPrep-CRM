@@ -17,6 +17,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
 import intake
@@ -45,16 +46,47 @@ def load(folder, name):
         return copy.deepcopy(EMPTY[ASK if name.startswith('ask-') else name])
 
 
+def stamp(path):
+    """What tells one writing of a file from the next, without reading it. '' when there is no file."""
+    try:
+        s = os.stat(path)
+    except FileNotFoundError:
+        return ''
+    return s.st_mtime_ns, s.st_ctime_ns, s.st_ino, s.st_size  # ctime: nobody can put it back, as they can mtime
+
+
+_glanced = {}
+SETTLED = 2_000_000_000  # ns. A file written again this soon can keep its stamp, so what it says is not remembered until then
+
+
+def glance(folder, name, key):
+    """One entry of a file, for what is asked all the time. The file is read again only when it was written again."""
+    path = f'{folder}/{name}'
+    at, was = stamp(path), _glanced.get((path, key))
+    if at and was and was[0] == at:
+        return was[1]
+    value = load(folder, name).get(key)
+    if at and time.time_ns() - at[1] > SETTLED:
+        _glanced[path, key] = at, value
+    return value
+
+
 def save(folder, name, value):
     """Whole or not at all."""
     folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8') as out:
-        json.dump(value, out, ensure_ascii=False, indent=1)
-        out.write('\n')
-        out.flush()
-        os.fsync(out.fileno())
-    os.chmod(out.name, 0o600 if folder.name == 'private' else 0o644)
-    os.replace(out.name, folder / name)
+    out = tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8')
+    try:
+        with out:
+            out.write(json.dumps(value, ensure_ascii=False, indent=1))  # json.dump writes the same bytes piece by piece, which takes far longer
+            out.write('\n')
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(out.name, 0o600 if folder.name == 'private' else 0o644)
+        os.replace(out.name, folder / name)
+    except BaseException:  # half a file is no use, and the updater tries again every minute
+        with contextlib.suppress(OSError):
+            os.unlink(out.name)
+        raise
 
 
 @contextlib.contextmanager
@@ -199,9 +231,11 @@ def view(public, own, sources=None, openings=()):
     values = lambda x: by.get(x['record'], {}).get('values', {})
     drops = [dict(at=x['at'], what=x['drop'], firm=values(x).get('Firm', ''), title=values(x).get('Program name', x['label']), link=x['source'], due=values(x).get('Deadline', ''), record=x['record']) for x in activity if x.get('drop') and not x['undone']]
     out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], aside=aside, activity=activity, drops=drops[:200], openings=list(openings), same=same)
-    if sources is not None:
-        out.update(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed', 'unread')}) for k, s in sources['sources'].items()])
-    return out
+    return out if sources is None else {**out, **boards(sources)}
+
+
+def boards(sources):
+    return dict(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed', 'unread')}) for k, s in sources['sources'].items()])
 
 
 class Store:
@@ -209,6 +243,7 @@ class Store:
 
     def __init__(self, data=DATA, private=PRIVATE, clock=now):
         self.shipped, self.private, self.clock = Path(data), Path(private), clock
+        self.known = {}  # see held() and folded(). Shared by everyone who is signed in: nothing in it depends on who asks
 
     def signed(self, person):
         """The same store, in one person's hands."""
@@ -220,7 +255,7 @@ class Store:
     def data(self):
         """The updater's files: this app's own copy once it has one. Both number new records, so the two are never mixed."""
         own = self.private / 'data'
-        return own if (own / SOURCES).exists() and load(own, SOURCES).get('own') else self.shipped
+        return own if glance(own, SOURCES, 'own') else self.shipped
 
     def settle_in(self):
         """From now on this app reads the job boards itself. It goes on from what came with this folder."""
@@ -236,19 +271,38 @@ class Store:
 
     def version(self):
         """Changes whenever something the page shows has. When the boards were last read is not part of it."""
-        files = [self.data / PUBLIC, self.data / OPENINGS, self.private / OWN, self.private / FIELDS]
-        return digest(*((f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else '' for f in files))
+        data = self.data
+        return digest(*map(stamp, (data / PUBLIC, data / OPENINGS, self.private / OWN, self.private / FIELDS)))
 
     # ---- What each person starred, and the views they saved
     def mine(self):
         return load(self.private, MINE).get(self.id, {'stars': [], 'views': {}})
 
     def keep_mine(self, given):
-        stars, views = given.get('stars'), given.get('views')
-        if not isinstance(stars, list) or not all(isinstance(x, str) for x in stars) or not isinstance(views, dict) or not all(isinstance(v, list) for v in views.values()) or len(json.dumps(given)) > 200_000:
-            raise Refused('Your stars and views could not be saved.')
+        """{change: {stars: {ID: true or false}, views: {kind: {name: the view, or null when it is gone}}}}. The rest stays, such as what the same
+        person did on another computer. Or {stars, views}, all of them, as a page sends that was opened before this."""
+        change = given.get('change')
+        part = change if isinstance(change, dict) else given
+        stars, views = part.get('stars'), part.get('views')
+        good = isinstance(views, dict) and (isinstance(stars, dict) and all(isinstance(on, bool) for on in stars.values()) and all(isinstance(l, dict) and all(v is None or isinstance(v, dict) and v.get('name') == name for name, v in l.items()) for l in views.values())
+                                            if part is change else isinstance(stars, list) and all(isinstance(x, str) for x in stars) and all(isinstance(v, list) for v in views.values()))
         with locked(self.private):
-            save(self.private, MINE, {**load(self.private, MINE), self.id: {'stars': stars, 'views': views}})
+            kept = load(self.private, MINE)
+            if good and part is change:
+                stars, views = self.changed_mine(kept.get(self.id, {'stars': [], 'views': {}}), stars, views)
+            if not good or len(json.dumps([stars, views])) > 200_000:
+                raise Refused('Your stars and views could not be saved.')
+            save(self.private, MINE, {**kept, self.id: {'stars': stars, 'views': views}})
+
+    def changed_mine(self, mine, stars, views):
+        had, gone = mine['stars'], {i for i, on in stars.items() if not on}
+        same = self.view()['same'] if gone - set(had) else {}  # the star of a record that became part of another shows on that one, and goes with it
+        all_ = dict(mine['views'])
+        for type_, change in views.items():
+            l = all_.get(type_, [])
+            names = [v.get('name') for v in l]
+            all_[type_] = [change.get(name) or v for name, v in zip(names, l) if name not in change or change[name]] + [v for name, v in change.items() if v and name not in names]
+        return [i for i in had if i not in gone and same.get(i, i) not in gone] + [i for i, on in stars.items() if on and i not in had], all_
 
     # ---- Fields
     def fields(self):
@@ -274,7 +328,37 @@ class Store:
                 save(self.private, FIELDS, saved)
 
     def checked(self):
-        return load(self.data, SOURCES)['checkedAt']
+        return glance(self.data, SOURCES, 'checkedAt')
+
+    # ---- What is kept from one call to the next. Nobody may change anything in what these three return: tests/test_known.py looks after every kind of call.
+    def held(self, folder, name):
+        """What a file says. It is read every time, whoever wrote it, and only taken apart again when one byte of it is another."""
+        path = folder / name
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            raw = None
+        was = self.known.get(path)
+        if was and was[0] == raw:
+            return was[1]
+        value = copy.deepcopy(EMPTY[name]) if raw is None else json.loads(raw.decode('utf-8'))
+        self.known[path] = raw, value
+        return value
+
+    def folded(self, public, own):
+        """view(public, own), kept for as long as both are the very objects held() returned and the schema says the same. Nothing else decides what view() says."""
+        schema, was = json.dumps(intake.SCHEMA), self.known.get('page')
+        if was and was[0] is public and was[1] is own and was[2] == schema:
+            return was[3]
+        page = view(public, own)
+        self.known['page'] = public, own, schema, page
+        return page
+
+    def page(self):
+        """What view() says, sooner."""
+        version, data = self.version(), self.data  # before reading, as in view()
+        page = self.folded(self.held(data, PUBLIC), self.held(self.private, OWN))
+        return {**page, 'openings': list(self.held(data, OPENINGS)), **boards(self.held(data, SOURCES)), 'version': version}
 
     def view(self):
         version = self.version()  # before reading: what changes meanwhile is then fetched again
@@ -294,9 +378,43 @@ class Store:
     def change(self):
         """(own, what the page sees). Saved only when nothing went wrong."""
         with locked(self.private):
-            own = load(self.private, OWN)
-            yield own, lambda: view(load(self.data, PUBLIC), own)
+            was = self.held(self.private, OWN)
+            own = {k: [dict(x) for x in v] if k in ('activity', 'queue') else copy.copy(v) for k, v in was.items()}
+
+            def seen():
+                public = self.held(self.data, PUBLIC)
+                dates = [x['at'] for x in public['activity']] + [at for r in public['records'] for p in r.get('postings', ()) for *_, at in p.get('facts', {}).values()]
+                if own != was:
+                    page = view(public, own)
+                else:  # nothing is said yet in this call. What the caller writes into is a copy
+                    page = self.folded(public, was)
+                    page = {**page, 'records': [{**r, 'values': dict(r['values'])} for r in page['records']], 'activity': [dict(x) for x in page['activity']], 'queue': [q for q in own['queue'] if q['state'] == 'open']}
+                return {**page, 'aside': [dict(q) for q in page['aside']], 'newest': max(dates, default='')}  # `newest`: when the updater last learned something
+            yield own, seen
             save(self.private, OWN, own)
+
+    @staticmethod
+    def after(page, x):
+        """The page with one more saved line in it, which is what view() would say from the start. None when only view() can tell."""
+        records, new = page['records'], x['field'] == ''
+        if 'by' not in page:
+            page['by'] = {r['id']: r for r in records}
+            # Kinds with a record whose name, link or website is the board's newer answer. view() tells twins by the person's answer under it, which is not on the page.
+            page['covered'] = {r['type'] for a in page['activity'] if a.get('clash') and not a['undone'] and (r := page['by'].get(a['record'])) and a['field'] in (*TYPES[r['type']]['same'], TYPES[r['type']]['link'], 'Website domain')}
+        if x['at'] < page['newest'] or new and x['type'] in page['covered']:  # what the updater learned on a clock that is ahead still wins over this line
+            return None
+        if new:
+            r = page['by'][x['record']] = dict(id=x['record'], type=x['type'], values=dict(x['values']))
+            records.append(r)
+        else:
+            r = page['by'][x['record']]
+            if x['field'] == 'Status' and x['by'] == 'WEB' and r.get('postings'):  # there the board may know better
+                return None
+            r['values'][x['field']] = x['value']
+        for (type_, _), saved in page.get('index', {}).items():
+            if type_ == r['type']:
+                saved.put(r)
+        return page
 
     # ---- What people do
     def add(self, items, approve=False):
@@ -305,16 +423,19 @@ class Store:
             raise Refused('There is nothing to add in that.')
         items = [self.sign(x) for x in items]
         with self.change() as (own, seen):
-            said = intake.receive(items, seen()['records'], own['queue'], self.clock())
+            page = seen()  # worked out once. Each line saved below is then written into it, because working it out again takes far longer
+            said = intake.receive(items, page['records'], own['queue'], self.clock())
             if approve:
-                self.crossed(own, seen(), said)
+                self.crossed(own, page, said)
             if approve:
                 sent = {s: q for q in own['queue'] if q['state'] == 'open' for s in q['sent']}
                 for line in sorted(said, key=lambda s: sent.get(s['id'], {}).get('kind') != 'new' or bool(TYPES[sent[s['id']]['type']].get('parent'))):
                     q = sent.get(line['id'])
                     if q and line['result'] in ('added', 'known') and q['state'] == 'open' and not q.get('crossed'):
                         try:
-                            line.update(result='saved', record=self.apply(own, seen(), q))
+                            page = page or seen()
+                            line.update(result='saved', record=self.apply(own, page, q))
+                            page = self.after(page, own['activity'][-1])
                         except Refused as e:
                             line.update(result='waiting', why=str(e))
         return said
@@ -351,8 +472,8 @@ class Store:
                 if wrong:
                     raise Refused(wrong)
             # Two answers for one field are one decision: saying yes to one says no to the others.
-            others = [x['id'] for x in seen()['queue'] if q['kind'] == x['kind'] == 'change' and (x['record'], x['column']) == (q['record'], q['column']) and x['id'] != id_] if answer == 'approved' else []
-            record = self.apply(own, seen(), q, [id_, *others]) if answer == 'approved' else ''
+            others = [x['id'] for x in page['queue'] if q['kind'] == x['kind'] == 'change' and (x['record'], x['column']) == (q['record'], q['column']) and x['id'] != id_] if answer == 'approved' else []
+            record = self.apply(own, page, q, [id_, *others]) if answer == 'approved' else ''
             for x in [id_, *others]:
                 state = 'applied' if record and x == id_ else 'rejected'
                 mine = next((m for m in own['queue'] if m['id'] == x), None)
@@ -385,10 +506,15 @@ class Store:
                 raise Refused(f'It still needs: {", ".join(missing)}.')
             if t.get('needsOneOf') and not any(row.get(n) for n in t['needsOneOf']):
                 raise Refused(f'Add one of these: {", ".join(t["needsOneOf"])}.')
-            same = intake.twin(q['type'], row, records, near=not finds and bool({'AI', 'CAL'} & set(by.split(', '))))  # a person was shown the one that is close, and said it is another
+            kind = q['type'], not finds and bool({'AI', 'CAL'} & set(by.split(', ')))  # near: a person was shown the one that is close, and said it is another
+            index = seen.setdefault('index', {})
+            if kind not in index:
+                index[kind] = intake.Saved((r for r in records if r['type'] == kind[0]), kind[1])
+            same = index[kind].find(q['type'], row)
             if same:
                 raise Refused(f'{name_of(same)} is saved already.')
-            record = next_id(q['type'], [*records, *({'id': x['record']} for x in own['activity'])], own=True)
+            last = seen.setdefault('last', {})  # the number given to the one before, so that only the first looks through them all
+            record = last[q['type']] = next_id(q['type'], [{'id': last[q['type']]}] if q['type'] in last else [*records, *({'id': x['record']} for x in own['activity'])], own=True)
             own['activity'].append(dict(base, id=digest(record, base['at']), record=record, type=q['type'], field='', old='', value=title_of(dict(type=q['type'], values=row)), values=row))
         else:
             r = next((r for r in records if r['id'] == q['record']), None)
@@ -437,29 +563,52 @@ class Store:
             own['activity'].append(dict(id=digest('out', id_, self.clock(), len(own['activity'])), at=self.clock(), by=by, source=source, quote='', label=name_of(r), record=id_, type=r['type'], field='', old=title_of(r), value='', **({'why': why} if why else {})))
         return id_
 
-    def undo(self, id_):
-        """Takes back one change, whoever made it. The line stays and is marked."""
+    def undo(self, ids):
+        """Takes back one change by its ID, or a list of them, whoever made them: all, or none when one of them can't be. The lines stay and are marked."""
+        ids = [ids] if isinstance(ids, str) else ids
+        if not isinstance(ids, list) or not 0 < len(ids) <= 2000 or not all(isinstance(i, str) for i in ids):
+            raise Refused('There is nothing to undo in that.')
+        done, lines = {}, {}
         with self.change() as (own, seen):
-            rows = seen()['activity']  # newest first
-            x = next((x for x in rows if x['id'] == id_), None)
-            if not x or x['undone']:
-                raise Refused('That was already undone.')
-            if x.get('was') and not x.get('into'):
-                raise Refused('That belongs to a record that became part of this one. Undo “Joined with” first.')
-            newer = [y for y in rows if y['record'] == x['record'] and not (y.get('was') and not y.get('into')) and not y['undone'] and y['at'] >= x['at'] and y['id'] != id_ and not y.get('undoes') and (y['field'] == x['field'] or not x['field'])]
-            if not x.get('into') and any(y['at'] > x['at'] or rows.index(y) < rows.index(x) for y in newer):
-                raise Refused('Something newer was saved there. Undo that first.')
-            mine = next((y for y in own['activity'] if y['id'] == id_), None)
-            if mine:
-                for y in (mine, *(renames(mine, own) if mine.get('into') else ())):
-                    y.update(undone=True, **({'undid': self.who} if self.who else {}))
-                for find in mine.get('finds', []):  # it waits for an answer again
-                    own['decided'].pop(find, None)
-                    for q in own['queue']:
-                        if q['id'] == find:
-                            q['state'] = 'open'
-            elif x.get('clash'):  # a person's own answer is under it, and shows again
-                own['decided'][x['clash']] = 'rejected'
-            else:
-                own['activity'].append(dict(id=digest('undo', id_, self.clock()), undoes=id_, at=self.clock(), by=self.who or 'you', record=x['record'], label=x['label'], field=x['field'], old=x['value'], value=x['old'], source='', quote=''))
-        return [dict(id=id_, result='undone', record=x['record'])]
+            lines.update((y['id'], y) for y in own['activity'])
+
+            def read():
+                """The lines, newest first, where each one is, those of each record, and what the updater said something about."""
+                rows, place, of = seen()['activity'], {}, {}
+                for n, y in enumerate(rows):
+                    place.setdefault(y['id'], n)
+                    of.setdefault(y['record'], []).append(n)
+                return rows, place, of, {(y['record'], y['field']) for y in rows if y['id'] not in lines}
+            rows, place, of, theirs = read()  # worked out once: doing that again for every line takes far longer
+            stale = set()  # but whether a line of the updater stands depends on what a person said over it
+            for id_ in sorted(set(ids), key=lambda i: place.get(i, -1)):  # the newest first, so nothing newer is in the way of an older one
+                x = rows[place[id_]] if id_ in place else None
+                if x and any(r == x['record'] and x['field'] in (f, '') for r, f in stale):
+                    (rows, place, of, theirs), stale = read(), set()
+                    x = rows[place[id_]] if id_ in place else None
+                if not x or x['undone']:
+                    raise Refused('That was already undone.')
+                if x.get('was') and not x.get('into'):
+                    raise Refused('That belongs to a record that became part of this one. Undo “Joined with” first.')
+                newer = (y for n in of[x['record']] if n < place[id_] for y in [rows[n]] if not (y.get('was') and not y.get('into')) and not y['undone'] and not y.get('undoes') and (y['field'] == x['field'] or not x['field']))
+                if not x.get('into') and any(newer):
+                    raise Refused('Something newer was saved there. Undo that first.')
+                mine = lines.get(id_)
+                if mine:
+                    for y in (mine, *(renames(mine, own) if mine.get('into') else ())):
+                        y.update(undone=True, **({'undid': self.who} if self.who else {}))
+                    for find in mine.get('finds', []):  # it waits for an answer again
+                        own['decided'].pop(find, None)
+                        for q in own['queue']:
+                            if q['id'] == find:
+                                q['state'] = 'open'
+                elif x.get('clash'):  # a person's own answer is under it, and shows again
+                    own['decided'][x['clash']] = 'rejected'
+                else:
+                    own['activity'].append(dict(id=digest('undo', id_, self.clock()), undoes=id_, at=self.clock(), by=self.who or 'you', record=x['record'], label=x['label'], field=x['field'], old=x['value'], value=x['old'], source='', quote=''))
+                done[id_], x['undone'] = x['record'], True
+                if x.get('into') or mine and not x['field'] and mine['record'] != x['record']:
+                    rows, place, of, theirs = read()  # two records again, or one that a person added is gone and what the updater says of it stands by itself
+                elif (x['record'], x['field']) in theirs:
+                    stale.add((x['record'], x['field']))
+        return [dict(id=i, result='undone', record=done[i]) for i in dict.fromkeys(ids)]

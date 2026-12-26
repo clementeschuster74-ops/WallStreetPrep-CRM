@@ -26,6 +26,25 @@ for (const [type, field, given, value, says] of C.checks)
       A.equal(c.value, value)
     }
   })
+test('a search finds a record by what it says now, however often it was asked before', () => {
+  const l = copy(SAMPLE),
+    f = l.find((r) => r.type === 'firm'),
+    p = l.find((r) => r.type === 'program'),
+    ids = (q) => R.search(q, l, 99).map((r) => r.id)
+  A.deepEqual(ids('zebrawood'), [])
+  f.values[R.T.firm.title] = 'Zebrawood & Søn'
+  p.values.Firm = 'Zebrawood & Søn'
+  A.deepEqual(ids('zebrawood and s'), [f.id, p.id])
+  A.deepEqual(ids('zebrawood'), [f.id, p.id])
+  p.values = { ...p.values, Firm: 'Quillfeather', Cycle: undefined }
+  A.deepEqual(ids('zebrawood'), [f.id])
+  A.deepEqual(ids('quill'), [p.id])
+  delete f.values.HQ
+  f.values[R.T.firm.title] = 'Ébène'
+  A.deepEqual(ids('ebene'), [f.id])
+  A.deepEqual(ids('zebrawood'), [])
+  A.deepEqual(ids('ood'), []) // words are found by how they start
+})
 test('a deadline most of a year away, or passed, is questioned', () => {
   A.ok(R.check('program', 'Deadline', '2027-12-15', day).warn)
   A.ok(R.check('program', 'Deadline', '2026-12-01', day).warn)
@@ -323,6 +342,14 @@ test('a client may be a firm that has no record of its own', () => {
   A.deepEqual(row('Alder Search').problems, {})
   A.match(row('Elm Search').problems.Headhunter, /not saved yet/)
 })
+test('a sheet of 2,000 rows is read whole, and what a longer one has over is counted', () => {
+  const sheet = (n) => R.read(['Firm\tHQ', ...Array.from({ length: n }, (_, i) => `Quill ${i} Partners\tOslo`)].join('\n'), SAMPLE, '2026-08-19')
+  const whole = sheet(2000),
+    long = sheet(2003)
+  A.deepEqual([whole.rows.length, whole.more], [2000, 0])
+  A.deepEqual([long.rows.length, long.more, long.rows.at(-1).given.Firm], [2000, 3, 'Quill 1999 Partners'])
+  A.ok(long.sheet)
+})
 test('a form becomes one item for each changed cell', () => {
   const x = R.items(
     {
@@ -338,6 +365,17 @@ test('a form becomes one item for each changed cell', () => {
   A.equal(x.length, 1)
   A.equal(x[0].old, '')
   A.equal(x[0].value, 'Fall')
+})
+test('a link with letters the server takes in no link is written so that it does', () => {
+  const link = (l) => R.check('program', 'Application link', l, day).value
+  A.equal(link('https://careers.example.com/search?place=New%20York|London&tags={a}'), 'https://careers.example.com/search?place=New%20York%7CLondon&tags=%7Ba%7D')
+  A.equal(link('https://careers.example.com/a|b^c`d'), 'https://careers.example.com/a%7Cb%5Ec%60d')
+})
+test('the words around a fact go along, unless they hold an address or a name', () => {
+  const quote = (q) =>
+    R.items({ type: 'club', record: 'CLB-0001', values: { 'Takes new members': 'Fall' }, quotes: { 'Takes new members': q }, source: '' }, SAMPLE, 'CS', 'now')[0].quote
+  A.equal(quote('New members join in the fall'), 'New members join in the fall')
+  A.equal(quote('Join in the fall, write to join@hollisfinance.example'), '')
 })
 const change = (by, value, more = {}) => ({
   id: by + value,
@@ -659,6 +697,24 @@ test('a season is compared with the one before it, by the same kind of program',
   const gap = [l[0], role('26', { Cycle: 'Summer 2026', 'Opened on': '2024-12-02' })]
   A.equal(R.seasons(house, [house, ...gap], ['Summer 2028', 'Summer 2027', 'Summer 2026'])[0].moved, null)
 })
+test('summer programs in Europe open in the fall before, and are compared with each other', () => {
+  const l = [
+    role('27 London', { Cycle: 'Summer 2027', 'Opened on': '2026-09-01', Deadline: '2026-11-30', Region: 'UK' }),
+    role('26 London', { Cycle: 'Summer 2026', 'Opened on': '2025-09-03', Region: 'UK' }),
+    role('27 New York', { Cycle: 'Summer 2027', 'Opened on': '2026-07-21' }), // still a late extra
+  ]
+  const [a, b] = R.seasons(house, [house, ...l], ['Summer 2027', 'Summer 2026'], 'Europe')
+  A.deepEqual([a.opened, a.due, a.moved, b.opened], ['2026-09-01', '2026-11-30', 2, '2025-09-03'])
+  A.equal(R.seasons(house, [house, ...l], ['Summer 2027'])[0].opened, '')
+})
+test('rows read back from a download change nothing, also notes of several lines', () => {
+  const firm = { ...house, values: { ...house.values, Notes: '- One office only\n- No second try\n\nAsk again in spring.' } },
+    read = (notes) => R.read(`Firm\tNotes\n${firm.values.Firm}\t${notes}\nMerrow Lane Partners\t'- New here`, [firm], '2026-12-24').rows
+  A.equal(read("'- One office only - No second try Ask again in spring.")[0].state, 'same')
+  const [r, other] = read("'- Two offices now")
+  A.deepEqual([r.changes, r.values.Notes], [['Notes'], '- Two offices now'])
+  A.equal(other.values.Notes, '- New here')
+})
 test('a fact leads back to the page it is from, through what it was worked out from', () => {
   const src = (quote) => ({ url: job(10007), quote, at: '2026-12-20', by: 'watcher' }),
     r = role('28', { Deadline: '2027-01-08', Location: 'New York, NY' }, { Deadline: src('Apply by January 8, 2027.'), Location: src('') }),
@@ -774,4 +830,162 @@ test('a record that is added, or a new list, is found by its name at once', () =
   l.push(firm('FRM-2', 'Birch'))
   A.equal(R.refRecord(f, 'Birch', l).id, 'FRM-2')
   A.equal(R.refRecord(f, 'Alder', [firm('FRM-3', 'Cedar'), l[1]]), undefined)
+})
+/* A list asks thousands of records the same few questions, so some answers are kept. Each must be what the same records give when
+   nothing has been asked of them yet. */
+test('what a list answers is never older than its records, the day or the stars', () => {
+  const Kit = { today: () => day, isDay: (v) => /^\d{4}-\d\d-\d\d$/.test(v), between: (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) },
+    Query = new Function('Rules', 'Kit', `${src('../js/query.js')};return Query`)(R, Kit)
+  let day = '2026-12-24'
+  const firm = (id, Firm, more) => ({ id, type: 'firm', values: { Firm, 'Firm type': 'Elite boutique', HQ: 'Boston', ...more } }),
+    program = (id, Firm, more) => ({ id, type: 'program', values: { Firm, 'Program name': 'Summer Analyst 2028', Cycle: 'Summer 2028', Region: 'US', Status: 'Opened', Deadline: '2027-01-02', Location: 'Boston', ...more } }),
+    asks = [
+      { type: 'program' },
+      { type: 'program', sort: 'Deadline' },
+      { type: 'program', sort: 'Firm group', dir: -1 },
+      { type: 'program', where: { 'Firm group': ['Elite boutique'] } },
+      { type: 'program', where: { Firm: ['Alder and Co'] } },
+      { type: 'program', where: { Location: ['Boston, MA'] } },
+      { type: 'program', where: { 'Visa sponsorship': ['Yes'] } },
+      { type: 'program', where: { 'Opened last year': ['any'] } },
+      { type: 'program', where: { Deadline: ['next 14 days'] } },
+      { type: 'program', q: 'summer bir' },
+      { type: 'firm', where: { 'Next deadline': ['any'] }, sort: 'Next deadline' },
+      { type: 'firm', where: { Programs: ['0'] } },
+    ],
+    said = (l, stars) => [...asks, { type: 'program', stars }].map((o) => Query.run(l, o).map((r) => r.id).join()),
+    now = (l, stars = ['P2']) => {
+      const got = said(l, stars)
+      A.deepEqual(got, said(copy(l), stars))
+      for (const o of asks) A.equal(Query.count(l, o), Query.run(l, o).length)
+      return Object.fromEntries(['all', 'due', 'group', 'elite', 'alder', 'boston', 'visa', 'last', 'soon', 'words', 'next', 'none', 'star'].map((k, i) => [k, got[i]]))
+    }
+  const alder = firm('F1', 'Alder & Co', { 'Visa sponsorship stated': 'Yes' }),
+    birch = firm('F2', 'Birch', { 'Firm type': 'Private equity' }),
+    p1 = program('P1', 'Alder & Co'),
+    p2 = program('P2', 'Birch', { Deadline: '2027-02-01' }),
+    l = [alder, birch, p1, p2],
+    was = now(l)
+  A.deepEqual([was.all, was.elite, was.alder, was.visa, was.last, was.soon, was.words, was.none, was.star], ['P2,P1', 'P1', 'P1', 'P1', '', 'P1', 'P2', '', 'P2'])
+  // One that changed is another record in another list.
+  A.equal(now([alder, birch, { ...p1, values: { ...p1.values, 'Program name': 'Summer at Birch', Deadline: '2027-03-01' } }, p2]).words, 'P2,P1')
+  // The firm they name: its type, what it says of visas, its name, and none at all.
+  const other = now([firm('F1', 'Alder & Co', { 'Firm type': 'Private equity' }), birch, p1, p2])
+  A.deepEqual([other.elite, other.visa], ['', ''])
+  A.equal(now([firm('F1', 'Cedar'), birch, p1, p2]).elite, '')
+  A.equal(now([birch, p1, p2]).elite, '')
+  A.equal(now(l).elite, 'P1', 'the first list still says what it said')
+  // Another record of the same firm, in a new list and in this one.
+  const last = program('P0', 'Birch', { 'Program name': 'Summer Analyst 2027', Cycle: 'Summer 2027', 'Opened on': '2026-02-01', Status: 'Closed' })
+  A.equal(now([...l, last]).last, 'P2')
+  A.equal(now([alder, birch, p2]).none, 'F1')
+  // The day and the stars are of no record.
+  day = '2027-01-25'
+  const later = now(l, ['P1'])
+  A.deepEqual([later.soon, later.next, later.star, later.due], ['P2', 'F2', 'P1', 'P2,P1'])
+})
+test('a day is written the same, whichever was written before it', () => {
+  const says = (window) =>
+    new Function('window', 'document', 'matchMedia', 'addEventListener', `${src('../js/kit.js')};return Kit`)(window, { addEventListener() {}, documentElement: {} }, () => ({ matches: false, addEventListener() {} }), () => {})
+  const w = {},
+    K = says(w),
+    plain = (iso, o) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }),
+    shapes = [undefined, { month: 'short', day: 'numeric' }, { weekday: 'long', month: 'long', day: 'numeric' }, { month: 'long', year: 'numeric' }, { month: 'short', day: 'numeric', year: '2-digit' }]
+  for (const day of ['2026-12-31', '2027-01-01', '2026-12-31', '2028-02-29', '2027-02-30', 'soon', ''])
+    for (const o of [...shapes, ...shapes]) A.equal(K.show(day, o), plain(day, o))
+})
+/* As the page found a twin before anything was kept: every saved record read again for every question. */
+const searched = (type, values, records) => {
+  const { fold, linkKey, clubKey, titleOf, T } = R,
+    words = (x) => new Set(fold(x).split(' ').filter((w) => w.length > 1 && !['the', 'and', 'of', 'at', 'for', 'program'].includes(w))),
+    alike = (a, b) => {
+      const x = words(a),
+        y = words(b),
+        both = [...x].filter((w) => y.has(w)).length
+      return x.size && y.size ? both / (x.size + y.size - both) : 0
+    },
+    t = T[type],
+    own = records.filter((r) => r.type === type && (!t.parent || fold(r.values[t.parent]) === fold(values[t.parent])))
+  const key = values[t.link] && linkKey(values[t.link])
+  const link = key && records.find((r) => r.type === type && r.values[t.link] && linkKey(r.values[t.link]) === key)
+  if (link && (type === 'program' || type === 'material')) return { record: link, sure: true, why: 'It has the same link.' }
+  const same = own.find((r) => t.same.every((n) => fold(r.values[n]) === fold(values[n])))
+  if (same) return { record: same, sure: true, why: 'It has the same name.' }
+  if (type === 'firm' || type === 'school') {
+    const d = values['Website domain'] && records.find((r) => r.type === type && r.values['Website domain'] === values['Website domain'])
+    if (d) return { record: d, sure: true, why: 'It has the same website.' }
+  }
+  const key2 = type === 'club' && clubKey(values),
+    again = key2 && own.find((r) => clubKey(r.values) === key2)
+  if (again) return { record: again, sure: false, why: 'It may be the same club under another name.' }
+  const near = own
+    .filter((r) => t.same.every((n) => n === t.title || fold(r.values[n]) === fold(values[n])))
+    .map((r) => [alike(titleOf(r), values[t.title]), r])
+    .sort((a, b) => b[0] - a[0])[0]
+  return near && near[0] >= (type === 'question' ? 0.7 : 0.6)
+    ? { record: near[1], sure: false, why: type === 'question' ? 'The wording is close.' : 'The names are close.' }
+    : null
+}
+/* A record's values, and the other ways someone could write them. */
+function written(type, values) {
+  const t = R.T[type],
+    out = [values, {}, copy(values)]
+  for (const n of new Set([...t.same, t.parent, t.title, t.link, 'Website domain'].filter(Boolean))) {
+    const v = values[n] || '',
+      also = [v.toUpperCase(), v.replace(/e/g, 'é'), ` ${v} & Co`, `The ${v}`, `${v} Society`, '', undefined]
+    if (/^http/.test(v)) also.push(`${v}/`, `${v}?utm_source=x`, `${v}?page=2`, `${v}#top`, v.replace('://', '://www.'), 'not a link')
+    for (const w of also) out.push({ ...values, [n]: w }, { [n]: w }, { ...values, [n]: w, [t.link]: '' })
+  }
+  return out
+}
+function sameTwin(type, values, records) {
+  const now = R.twin(type, values, records),
+    was = searched(type, values, records),
+    says = `${type} ${JSON.stringify(values)}`
+  A.equal(now?.record, was?.record, says)
+  A.deepEqual(now && [now.sure, now.why], was && [was.sure, was.why], says)
+}
+test('a twin is the one it always was, and of several the same one', () => {
+  /* Every sample record again under another id, some with fields left out or written another way, so that several win. */
+  const near = (r, i) => {
+      const values = { ...r.values }
+      if (i % 3 === 0) delete values[R.T[r.type].link]
+      if (i % 4 === 0) delete values[R.T[r.type].parent]
+      if (i % 5 === 0) delete values[R.T[r.type].title]
+      values[R.T[r.type].title] &&= values[R.T[r.type].title].toUpperCase() + (i % 2 ? ' Club' : '')
+      return { ...r, id: r.id + '-2', values }
+    },
+    twice = [...SAMPLE, ...SAMPLE.map(near)]
+  let asked = 0
+  for (const records of [SAMPLE, twice, [...twice].reverse(), []])
+    for (const r of SAMPLE)
+      for (const v of written(r.type, r.values)) {
+        sameTwin(r.type, v, records)
+        asked++
+      }
+  A.ok(asked > 10000, `${asked}`)
+})
+test('a twin that is added, or in a new list, is found at once', () => {
+  const club = (id, Club) => ({ id, type: 'club', values: { School: 'Hollis University', Club } }),
+    ask = { School: 'Hollis University', Club: 'Birch Fund' },
+    l = [club('CLB-1', 'Alder Fund')]
+  A.equal(R.twin('club', ask, l), null)
+  l.push(club('CLB-2', 'Birch Fund'))
+  A.equal(R.twin('club', ask, l).record.id, 'CLB-2')
+  A.equal(R.twin('club', ask, [club('CLB-3', 'Cedar Fund'), l[0]]), null)
+  A.equal(R.twin('club', ask, [club('CLB-4', 'Birch Fund'), l[0]]).record.id, 'CLB-4')
+})
+test('a name changed in the preview, which keeps its own records, is asked about as it is now', async () => {
+  const preview = new Function(
+      `const SCHEMA=${src('../../schema.json')};${src('../js/rules.js')};const window={},Kit={today:()=>'2026-12-24',between:(a,b)=>(Date.parse(b)-Date.parse(a))/864e5,plus:(iso,n)=>new Date(Date.parse(iso)+n*864e5).toISOString().slice(0,10),show:String,store:{get:()=>null,set(){}}};
+       ${src('../preview/sample.js')};${src('../preview/store.js')};return {Rules,Data:window.PreviewData}`,
+    )(),
+    { Rules: P, Data } = preview,
+    { records } = await Data.load(),
+    firm = records.find((r) => r.type === 'firm')
+  const add = async (form) => (await Data.add(P.items(form, records, 'AB', '2026-12-24T00:00:00Z'), { approve: true })).results[0]
+  const named = (Firm) => ({ type: 'firm', values: { ...firm.values, Firm, 'Website domain': 'other.example' } })
+  A.equal((await add(named(firm.values.Firm))).result, 'known')
+  A.equal((await add({ record: firm.id, values: { Firm: 'Renamed Invented Firm' } })).result, 'saved')
+  A.equal((await add(named('Renamed Invented Firm'))).record, firm.id)
 })

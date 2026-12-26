@@ -35,7 +35,7 @@ import watch
 import workbooks
 from intake import Refused
 from people import MAY, STAY, TRY, Door
-from store import CAMPUS, HERE, PRIVATE, Store, load
+from store import CAMPUS, HERE, PRIVATE, Store, glance, load, stamp
 
 PORT, UI = 4310, HERE / 'ui'
 MOST, FILE_MOST, SPARE = 5_000_000, 50_000_000, 300_000_000  # bytes: a call, a file, and what stays free on the disk for the records
@@ -61,8 +61,9 @@ SHIPPED = json.dumps(intake.SHIPPED, sort_keys=True).encode()
 
 def edition():
     """Which version of the page is served: another one as soon as a file it is made of changes. See `newer` in ui/js/app.js."""
-    files = [UI / 'index.html', *sorted((UI / 'js').rglob('*.js')), *sorted((UI / 'css').glob('*.css'))]
-    return hashlib.sha256(SHIPPED + repr([(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files]).encode()).hexdigest()[:16]
+    # Looked for every time, so nothing has to notice a new or a removed one. os.walk costs a fraction of what rglob does.
+    files = sorted(f'{folder}/{name}' for top in ('js', 'css') for folder, _, names in os.walk(UI / top) for name in names if name.endswith(f'.{top}'))
+    return hashlib.sha256(SHIPPED + repr([(f, stamp(f)) for f in (f'{UI}/index.html', *files)]).encode()).hexdigest()[:16]
 
 
 class Public(HTTPRedirectHandler):
@@ -188,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
         # A picture for a record is a file named after its id, private/logos/FRM-001.png. A new picture gets a new address, so the old one is not kept.
         came, at = self.store.shipped / 'logos', lambda f: f'{f.name}?v={f.stat().st_mtime_ns}'
         logos = {f.stem: f'/logos/{at(f)}' for f in sorted(self.logos.glob('*')) if TYPES.get(f.suffix, '').startswith('image/')}
-        page = self.store.view()
+        page = self.store.page()
         logos = {**{i: f'/logos/came/{at(came / name)}' for i, name in workbooks.pictures(page, self.store.shipped).items()}, **logos}
         # One search firm visits many schools, and a picture of it on one of those records is a picture for them all.
         firm = {r['id']: r['values']['Search firm'].strip().lower() for r in page['records'] if r['values'].get('Search firm')}
@@ -221,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.view())
         if path == '/api/changed':
             watch.SEEN['at'] = time.monotonic()  # someone is looking: the boards are read at full pace
-            return self.reply(200, {'version': self.store.version(), 'page': edition(), 'checkedAt': self.store.checked(), 'campusAt': load(self.store.private, CAMPUS)['at']})
+            return self.reply(200, {'version': self.store.version(), 'page': edition(), 'checkedAt': self.store.checked(), 'campusAt': glance(self.store.private, CAMPUS, 'at')})
         if path == '/api/people' and self.door:
             return self.reply(200, {'people': self.door.list(), 'me': self.me['id']})
         if path == '/schema.json':
@@ -291,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/decide':
                 results = self.store.decide(str(given.get('id')), given.get('answer'), str(given.get('url') or ''))
             elif path == '/api/undo':
-                results = self.store.undo(str(given.get('id')))
+                results = self.store.undo(given['ids'] if 'ids' in given else str(given.get('id')))
             elif path == '/api/read':
                 return self.reply(200, read_link(str(given.get('url', ''))))
             elif path == '/api/people' and self.door:

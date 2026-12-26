@@ -153,7 +153,23 @@ class Asked(unittest.TestCase):
         with mock.patch.object(database, 'SECONDS', .2):
             self.assertRaises(ValueError, database.ask, db, 'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n')
         self.assertEqual(len(database.ask(db, 'SELECT id FROM programs;')[1]), 1)
+        with mock.patch.object(database, 'MOST', 1):  # two tables put together without a join
+            self.assertRaisesRegex(ValueError, 'missing its ON', database.ask, db, 'SELECT a.id FROM firms a, programs b, firms c')
+        self.assertRaises(ValueError, database.ask, db, 'SELECT length(zeroblob(900000000))')
+        self.assertRaisesRegex(ValueError, 'very long', database.ask, db, 'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT zeroblob(9000000) FROM n LIMIT 300')
         self.assertEqual(database.wrong("SELECT id FROM firms WHERE \"Notes\" LIKE '% limit %'"), '')
+
+    def test_a_filter_finds_a_firm_that_does_several_things(self):
+        for name, does in (('One', 'Private equity'), ('Two', 'Private credit; Private equity'), ('Three', 'Hedge fund'), ('Four', '')):
+            self.add('firm', {'Firm': f'{name} Partners', 'Website domain': f'{name.lower()}.example', 'Firm type': does}, 'AB')
+        seen = self.store.view()
+        db = database.make(':memory:', database.tables(seen, dt.date(2026, 12, 26)))
+        name = {r['id']: r['values'].get('Firm') for r in seen['records']}
+        found = lambda *types: {name[r[0]] for r in database.ask(db, database.of_view(dict(type='firm', sort='', where={'Firm type': list(types)})))[1]}
+        self.assertEqual(found('Private equity'), {'One Partners', 'Two Partners'})
+        self.assertEqual(found('Hedge fund', 'Private credit'), {'Two Partners', 'Three Partners'})
+        self.assertIn('Four Partners', found(''))
+        self.assertEqual(found('Private'), set())  # a part of a choice is none
 
     def test_look(self):
         rows = [dict(id='1', City='Boston, MA; New York, NY', Due='2027-01-05', Pay='90'), dict(id='2', City='Boston, MA', Pay='100'), dict(id='3', City='Reno, NV', Due='2027-03-01')]

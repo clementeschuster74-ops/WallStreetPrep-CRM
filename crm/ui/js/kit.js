@@ -37,14 +37,18 @@ const Kit = (() => {
   /* ---- Drawing: the new markup is matched to the page, so focus, scroll and typing survive ---- */
   const keyOf = (n) => (n.nodeType === 1 ? n.id || n.dataset.key || '' : '')
   const same = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && keyOf(a) === keyOf(b)
+  /* These may hold a state that is not in the markup, such as a tick or a typed word, so two that look equal may not be.
+     Whatever patch() sets as a property and not as an attribute has to be on this list. */
+  const OWN = 'input,select,textarea,details,dialog'
   function patch(from, to) {
     if (from.nodeType !== 1) {
       if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue
       return
     }
+    if (from.isEqualNode(to) && !from.matches(OWN) && !from.querySelector(OWN)) return
     for (const a of [...from.attributes]) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name)
     for (const a of to.attributes) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value)
-    if (from.hasAttribute('data-keep')) return
+    if (from.hasAttribute('data-keep')) return // what is typed in it is kept nowhere else
     if (from.nodeName === 'TEXTAREA') {
       if (from.value !== to.textContent) from.value = to.textContent
       return
@@ -59,10 +63,9 @@ const Kit = (() => {
     if (from.nodeName === 'SELECT')
       from.value = [...to.options].find((o) => o.hasAttribute('selected'))?.value ?? to.options[0]?.value ?? ''
   }
-  function children(from, to) {
+  function children(from, to, at = from.firstChild) {
     const keyed = new Map()
     for (const c of from.children) if (keyOf(c)) keyed.set(keyOf(c), c)
-    let at = from.firstChild
     for (const n of [...to.childNodes]) {
       const k = keyOf(n),
         hit = k ? keyed.get(k) : at && !keyOf(at) && same(at, n) ? at : null
@@ -78,11 +81,12 @@ const Kit = (() => {
       at = next
     }
   }
-  function draw(el, markup) {
+  /* `at`: a child of it from which on it is drawn, or null for what comes after the last. What stands before stays. */
+  function draw(el, markup, at) {
     const t = document.createElement('template'),
       had = document.activeElement
     t.innerHTML = put(markup)
-    children(el, t.content)
+    children(el, t.content, at)
     if (had && had !== document.activeElement && had.isConnected && el.contains(had)) had.focus({ preventScroll: true })
   }
 
@@ -93,7 +97,14 @@ const Kit = (() => {
   const plus = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10)
   const between = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5)
   const isDay = (x) => /^\d{4}-\d\d-\d\d$/.test(x || '')
-  const show = (iso, o) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o })
+  /* What writes a date in one shape takes long to make and no time to use, so each is made once. */
+  const shapes = new Map()
+  const show = (iso, o) => {
+    const k = JSON.stringify(o),
+      d = new Date(iso + 'T00:00:00Z')
+    if (!shapes.has(k)) shapes.set(k, new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...o }))
+    return isNaN(d) ? String(d) : shapes.get(k).format(d)
+  }
   const day = (iso) =>
     isDay(iso)
       ? show(iso, {

@@ -214,7 +214,7 @@ const Form = (() => {
         type: f.to,
         raw: { [T[f.to].title]: o.fresh, ...(domain && { 'Website domain': domain }) },
       }
-      render()
+      App.redraw(input)
       Motion.unfold(document.querySelector('[data-key="nest"]'))
       document
         .getElementById(idOf(input.dataset.d + '-p', T[f.to].fields[1].name))
@@ -222,10 +222,10 @@ const Form = (() => {
         ?.focus()
     } else {
       put(input, o.v)
-      render()
+      App.redraw(input)
       input.focus()
       S.combo = null
-      render()
+      App.redraw(input)
     }
   }
   const chosen = (e) => {
@@ -268,12 +268,12 @@ const Form = (() => {
     setdate: (e) => {
       const d = draftAt(e.dataset.d)
       d.raw[e.dataset.f] = e.dataset.v
-      render()
+      App.redraw(e)
       document.getElementById(idOf(e.dataset.d, e.dataset.f))?.focus()
     },
     notthis: (e) => {
       put(e, chosen(e).filter((w) => w !== e.dataset.v).join('; '))
-      render()
+      App.redraw(e)
       document.getElementById(e.dataset.for)?.focus()
     },
     pickref: (e) => {
@@ -293,12 +293,13 @@ const Form = (() => {
   document.addEventListener('focusin', (e) => {
     const c = e.target.closest?.('.combo')
     if (S.combo && (!c || !c.contains(document.getElementById(S.combo.id)))) {
+      const was = document.getElementById(S.combo.id)
       S.combo = null
-      render()
+      if (was) App.redraw(was) // else it went with its form
     }
     if (e.target.dataset?.ref && !e.target.value && S.combo?.id !== e.target.id) {
       S.combo = { id: e.target.id, at: -1 }
-      render()
+      App.redraw(e.target)
     }
   })
   // The box keeps the cursor while an option is pressed, or the list would close before the click arrives.
@@ -322,7 +323,7 @@ const Form = (() => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       S.combo = { id: x.id, at: open ? (S.combo.at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length : 0 }
-      render()
+      App.redraw(x)
       document.getElementById(`${x.id}-${S.combo.at}`)?.scrollIntoView({ block: 'nearest' })
       return true
     }
@@ -339,18 +340,22 @@ const Form = (() => {
       return true
     }
   })
-  /* Files go up first, so a record never points at a file that is not there. */
+  /* Files go up first, so a record never points at a file that is not there. The server may have to give one another name. When the save
+     after it fails, a second try sends no file again and still knows that name. */
+  const sent = new WeakMap()
   async function upload(items) {
     for (const x of items)
       for (const f of T[x.type].fields.filter((f) => f.kind === 'file')) {
         const n = x.kind === 'new' ? x.values[f.name] : x.field === f.name && x.value,
           file = n && S.files?.get(n)
         if (!file) continue
-        const r = await Data.file(file)
-        if (!r) throw new Error('Files cannot be saved here yet. Add a link instead.')
-        if (x.kind === 'new') x.values[f.name] = r.name
-        else x.value = r.name
-        S.files.delete(n)
+        if (!sent.has(file)) {
+          const r = await Data.file(file)
+          if (!r) throw new Error('Files cannot be saved here yet. Add a link instead.')
+          sent.set(file, r.name)
+        }
+        if (x.kind === 'new') x.values[f.name] = sent.get(file)
+        else x.value = sent.get(file)
       }
     return items
   }

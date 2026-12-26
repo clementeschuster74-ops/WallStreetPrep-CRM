@@ -27,7 +27,7 @@
   const from = (q) =>
     html`<small>${q.by === 'watcher' ? 'Found on its own' : `From ${App.by(q.by)}`}, ${Kit.ago(q.found)}${Kit.link(urlOf(q)) ? html`, on <a href="${urlOf(q)}" target="_blank" rel="noopener noreferrer">${Kit.site(urlOf(q))}⁠${icon('out')}</a>` : ''}</small>${q.quote ? html`<q>${q.quote}</q>` : ''}`
   const addLink = (q) =>
-    html`<form class="mini inline" data-form="addlink" data-id="${q.id}"><label class="sr" for="l-${q.id}">The page that says so</label><input id="l-${q.id}" type="text" inputmode="url" placeholder="Paste the page that says so" autocomplete="off"><button class="btn">Add link</button></form>`
+    html`<form class="mini inline" data-form="addlink" data-id="${q.id}"><label class="sr" for="l-${q.id}">The page that says so</label><input id="l-${q.id}" data-keep type="text" inputmode="url" placeholder="Paste the page that says so" autocomplete="off"><button class="btn">Add link</button></form>`
   function decide(g) {
     const q = g[0],
       r = App.rec(q.record),
@@ -168,7 +168,7 @@
         ].map(([k, name, n]) => ({ name, n, do: 'utab', data: k, on: at === k })),
       )}</div><div class="page updates">${{ wait, done, missing, boards, aside }[at]()}</div>`
     },
-    { peeks: true },
+    { peeks: true, history: true },
   )
 
   /* The cards, and the answers within one, that close up after an answer and open again when it is taken back. */
