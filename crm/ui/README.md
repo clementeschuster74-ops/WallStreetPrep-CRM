@@ -20,7 +20,7 @@ records. `python3 crm/ui/build.py` makes it; it is not in git.
 | `css/ask.css`                        | The assistant's page, its menu of past chats and its panel, made from those values                                                                                                                       |
 | `js/composer.js`, `css/composer.css` | The bar to write a question in, on the assistant's page and in its panel, and how an answer moves while it is on its way. Adapted from DeepSeek Harness (MIT): the notice at the top of both files stays |
 | `js/motion.js`, `css/motion.css`     | How things arrive, leave and change, one part for each area of the app                                                                                                                                   |
-| `team/`                              | The read-only team copy, made to open in steps: see below |
+| `team/`                              | The read-only team copy, made to open in steps: see below                                                                                                                                                |
 | `preview/`                           | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                                                                                                    |
 | `tests/`                             | See below                                                                                                                                                                                                |
 
