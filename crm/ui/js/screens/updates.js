@@ -168,7 +168,7 @@
         ].map(([k, name, n]) => ({ name, n, do: 'utab', data: k, on: at === k })),
       )}</div><div class="page updates">${{ wait, done, missing, boards, aside }[at]()}</div>`
     },
-    { peeks: true },
+    { peeks: true, history: true },
   )
 
   /* The cards, and the answers within one, that close up after an answer and open again when it is taken back. */

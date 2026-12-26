@@ -28,7 +28,7 @@
       const k = r.values.Firm
       m.has(k) ? m.get(k).push(r) : m.set(k, [r])
     }
-    return [...m.values()].map((l) => {
+    return [...m.values()].slice(0, ROWS).map((l) => {
       const [r] = l,
         day = r.values[field]
       return line({
@@ -63,7 +63,7 @@
         name = v.Firm || v.School || (r ? R.titleOf(r) : q.label || 'A record that is gone')
       m.has(name) ? m.get(name).push({ q, r, v }) : m.set(name, [{ q, r, v }])
     }
-    return [...m].map(([name, l]) => {
+    return [...m].slice(0, ROWS).map(([name, l]) => {
       const { q, r, v } = l[0],
         what =
           q.kind === 'new'
@@ -155,7 +155,7 @@
       icon: 'clock',
       name: 'Recently viewed',
       rows: () => S.recent.map(App.rec).filter(Boolean),
-      lines: (l) => l.map((r) => one(r)),
+      lines: (l) => l.slice(0, ROWS).map((r) => one(r)),
       more: ['Search all records', html`href="#home" data-do="find"`],
       none: 'Records you open show up here.',
     },
@@ -164,7 +164,7 @@
       icon: 'event',
       name: 'Coming up on campus',
       rows: events,
-      lines: (l) => l.map((r) => one(r, r.values.Date)),
+      lines: (l) => l.slice(0, ROWS).map((r) => one(r, r.values.Date)),
       more: ['View all events', html`href="#events"`],
       none: 'No event ahead.',
     },
@@ -173,7 +173,7 @@
       icon: 'star',
       name: 'Your shortlist',
       rows: starred,
-      lines: (l) => l.map((r) => one(r, isOpen(r) && left(r) >= 0 ? r.values.Deadline : '')),
+      lines: (l) => l.slice(0, ROWS).map((r) => one(r, isOpen(r) && left(r) >= 0 ? r.values.Deadline : '')),
       more: ['View the shortlist', html`href="#shortlist"`],
       none: 'Press the star in front of a name to keep it here.',
     },
@@ -185,13 +185,16 @@
       ? Array.from({ length: Math.min(n, ROWS) }, (_, i) => html`<li><span class="item"><i class="mono bone"></i><span class="grow"><b>${Shape.bar([128, 96, 144, 112][i % 4])}</b><small>${Shape.bar([88, 152, 120][i % 3])}</small></span><span class="end">${Shape.bar(40)}<small>${Shape.bar(56)}</small></span></span></li>`)
       : html`<li class="none">${c.none}</li>`
   }
+  /* What came first has all that Home counts and lists, but not every record: one a person viewed or starred may still be on its way. */
+  const complete = (c) => D.loaded || (D.early && !{ recent: S.recent, stars: S.stars }[c.key]?.some((id) => !App.rec(id)))
   const card = (c) => {
-    const l = D.loaded ? c.rows() : [],
+    const ready = complete(c),
+      l = ready ? c.rows() : [],
       id = 'home|' + c.key,
       name = typeof c.name === 'function' ? c.name() : c.name,
       n = c.count ? c.count() : l.length,
       shut = App.isShut(id)
-    return html`<section class="homecard ${shut ? 'shut' : ''}" data-key="hc-${c.key}"><h3>${App.foldHead(id, html`${App.tile(c.icon)}<b>${name}</b>${n ? html`<span class="count">${n.toLocaleString('en-US')}</span>` : ''}`)}</h3>${shut ? '' : html`<ul>${D.loaded ? (l.length ? c.lines(l).slice(0, ROWS) : html`<li class="none">${c.none}</li>`) : waits(c)}</ul><footer><a class="btn quiet" ${c.more[1]}>${c.more[0]}</a></footer>`}</section>`
+    return html`<section class="homecard ${shut ? 'shut' : ''}" data-key="hc-${c.key}"><h3>${App.foldHead(id, html`${App.tile(c.icon)}<b>${name}</b>${n ? html`<span class="count">${n.toLocaleString('en-US')}</span>` : ''}`)}</h3>${shut ? '' : html`<ul>${ready ? (l.length ? c.lines(l) : html`<li class="none">${c.none}</li>`) : waits(c)}</ul><footer><a class="btn quiet" ${c.more[1]}>${c.more[0]}</a></footer>`}</section>`
   }
   /* Good morning, with a name when the person is signed in with one. */
   const hello = () => {
@@ -201,7 +204,7 @@
   }
   const today = () => {
     const day = Kit.show(Kit.today(), { weekday: 'long', month: 'long', day: 'numeric' })
-    if (!D.loaded) return html`<span>${day}.</span> ${Shape.bar(248)}`
+    if (!D.loaded && !D.early) return html`<span>${day}.</span> ${Shape.bar(248)}`
     const l = due(),
       now = l.filter((r) => left(r) === 0),
       week = l.filter((r) => left(r) <= 7),
