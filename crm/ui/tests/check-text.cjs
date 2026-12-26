@@ -67,7 +67,8 @@ describe('text', { concurrency: CPUS }, () => {
     [320, 640],
   ])
     test(`nothing over anything else at ${w}${folded ? ', menu folded' : ''}`, async () => {
-      const p = await browser.newPage({ viewport: { width: w, height: h } }),
+      const still = w !== 1512 || folded, // a click waits until a menu has stopped moving; once with motion is enough
+        p = await browser.newPage({ viewport: { width: w, height: h }, reducedMotion: still ? 'reduce' : null }),
         bad = []
       await p.goto('file://' + path.join(__dirname, '../preview.html'))
       await p.waitForSelector('.homecard a.item')

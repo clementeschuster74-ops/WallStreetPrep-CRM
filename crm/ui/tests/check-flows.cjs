@@ -328,7 +328,7 @@ const flow = (name, hash, run, o = {}) =>
   })
 
   /* Adding */
-  flow('a link to a posting: filled in, saved, undone', 'home', async (p, { saved }) => {
+  flow('a link to a posting: filled in, saved, undone', 'home', async (p, { saved, toast }) => {
     await add(p, 'https://summitferry.example/jobs/5512098')
     await p.waitForSelector('text=Filled in from')
     A.equal(await p.inputValue('[id$="-program-name"]'), '2028 Summer Analyst, Real Assets')
@@ -336,8 +336,8 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForSelector('.done')
     A.equal((await saved('program', '2028 Summer Analyst, Real Assets')).values['Visa sponsorship'], 'No')
     await p.click('[data-do=undoadd]')
+    await toast('Undone')
     await p.waitForSelector('#addbox')
-    await p.waitForTimeout(100)
     A.equal(await saved('program', '2028 Summer Analyst, Real Assets'), undefined)
   })
   flow('a list of questions, then the next thing', 'home', async (p, { data }) => {
@@ -502,8 +502,7 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.evaluate(() => document.querySelector('#peek h2') === document.activeElement), true)
     const one = await p.textContent('#peek h2')
     await p.keyboard.press('j')
-    await p.waitForTimeout(80)
-    A.notEqual(await p.textContent('#peek h2'), one)
+    await p.waitForFunction((one) => ![one, undefined].includes(document.querySelector('#peek h2')?.textContent), one)
     await p.keyboard.press('Escape')
     await p.waitForSelector('#peek', { state: 'hidden', timeout: 2000 }) // it closes by going back, which takes a moment
   })
@@ -555,7 +554,7 @@ const flow = (name, hash, run, o = {}) =>
       n = async () => +(await p.textContent('.howmany'))
     const all = await p.evaluate(() => App.D.records.filter((r) => r.type === 'program').length)
     A.deepEqual([await on(), await n()], ['All', all - 3])
-    A.equal(await p.textContent('.filterbar .some').catch(() => ''), '')
+    A.equal(await p.locator('.filterbar .some').count(), 0)
     await p.click('.viewbar [data-name="Discovery programs"]')
     A.deepEqual([await on(), await n()], ['Discovery programs', 2])
     /* Narrowed, it is still that tab, and so it is after the filters are cleared. */
@@ -582,7 +581,8 @@ const flow = (name, hash, run, o = {}) =>
   flow('no form asks for initials, and a change is saved as yours', 'programs', async (p) => {
     const ask = () => p.locator('label:has-text("initials"), input[data-in=me]').count()
     await p.click('.viewbar + * .title a, .grid .title a')
-    await p.click('[data-do=addtype]').catch(() => {})
+    await p.click('[data-do=addtype]')
+    await p.waitForSelector('[data-do=saveadd]')
     A.equal(await ask(), 0)
     A.equal(await p.evaluate(() => App.S.me), 'you')
     A.equal(await p.evaluate(() => App.by('you, watcher')), 'you, the job board check')
@@ -727,19 +727,16 @@ const flow = (name, hash, run, o = {}) =>
     await toast('Undone')
     A.equal(await s(), was)
   })
-  flow('a card dragged on the board opens the change', 'programs', async (p, { data }) => {
+  flow('a card dragged on the board opens the change', 'programs', async (p) => {
     await p.click('#look')
     await p.click('[data-to=board]')
     await p.dragAndDrop('.col[data-drop=Expected] .card >> nth=0', '.col[data-drop=Opened]', {
       targetPosition: { x: 100, y: 20 },
     })
+    await p.waitForFunction(() => App.S.edit)
+    A.deepEqual(await p.evaluate(() => [App.S.edit.open[0], App.S.edit.raw.Status]), ['Status', 'Opened'])
     await p.waitForTimeout(400)
-    const open = await p.evaluate(() => App.S.edit && [App.S.edit.open[0], App.S.edit.raw.Status]),
-      n = (await data()).activity[0]
-    A.ok(
-      open ? open.join() === 'Status,Opened' : n.field === 'Status' && n.value === 'Opened',
-      JSON.stringify([open, n]),
-    )
+    A.ok(await p.isVisible('.cellpop'), 'it does not stay open')
   })
   flow('columns can be chosen, sorted, and rows starred', 'firms', async (p) => {
     await p.click('#display')
@@ -836,13 +833,10 @@ const flow = (name, hash, run, o = {}) =>
       q = (await p.textContent('.question h2')) + (await p.textContent('.question'))
     await p.click('.question button:has-text("Skip")')
     A.notEqual((await p.textContent('.question h2')) + (await p.textContent('.question')), q)
-    const b = p.locator('.answers .btn').first()
-    if (await b.count()) {
-      await b.click()
-      await p.waitForTimeout(300)
-      A.ok((await data()).activity.length === acts + 1 || (await data()).queue.length > 6, 'saved or sent')
-    }
     A.ok(n > 1)
+    await p.locator('.answers .btn').first().click()
+    await p.waitForSelector('.question footer:has-text("1 filled in just now")')
+    A.equal((await data()).activity.length, acts + 1)
   })
 
   /* Fields, search, Ask */
@@ -854,6 +848,7 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('.newfield .btn.main')
     await p.waitForSelector('.fieldlist :text("GPA floor")')
     await p.goto(URL_ + '#PRG-0001')
+    await p.waitForSelector('.record')
     await p.waitForTimeout(300)
     A.ok(await p.evaluate(() => Rules.fieldOf('program', 'GPA floor')))
   })
@@ -862,8 +857,8 @@ const flow = (name, hash, run, o = {}) =>
     await p.keyboard.type('quayside')
     await p.waitForSelector('.finder li')
     await p.keyboard.press('Enter')
+    await p.waitForSelector(':is(h1, h2):has-text("Quayside Markets")')
     await p.waitForTimeout(150)
-    A.match(await p.textContent('body'), /Quayside Markets/)
     A.equal(await p.evaluate(() => App.S.peek || App.S.at.arg), 'FRM-011')
   })
   flow('text in a record can never become part of the page', 'home', async (p, { saved }) => {
