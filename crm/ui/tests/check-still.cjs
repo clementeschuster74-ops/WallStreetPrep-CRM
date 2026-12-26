@@ -373,7 +373,7 @@ describe('still', { concurrency: CPUS }, () => {
     const was = await groupsOf(p),
       sum = was.reduce((n, x) => n + +/([\d,]+)$/.exec(x)[1].replace(',', ''), 0)
     A.ok(was.length > 3)
-    A.equal(sum, await p.evaluate(() => App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship').length)) // it opens on the season being recruited for
+    A.equal(sum, await p.evaluate(() => App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship' && Query.text(r, 'Recruiting region', App.D.records) === 'US and Canada').length)) // it opens on the season being recruited for
     for (const f of ['Firm', 'Program name', 'Opened on']) {
       await p.click(`.grid th button[data-f="${f}"]`)
       A.deepEqual(await groupsOf(p), was, `sorted by ${f}`)
@@ -381,7 +381,7 @@ describe('still', { concurrency: CPUS }, () => {
     // No full-time job is among them.
     A.deepEqual(await p.evaluate(() => [App.order.length, App.order.some((id) => /^Full/.test(App.rec(id).values.Cycle))]), [sum, false])
     /* One row for each bank, however many programs it has. They drop down under it, and nothing above moves. */
-    const banks = await p.evaluate(() => new Set(App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship').map((r) => r.values.Firm)).size),
+    const banks = await p.evaluate(() => new Set(App.D.records.filter((r) => r.type === 'program' && r.values.Cycle === App.season() && Query.text(r, 'Kind', App.D.records) === 'Internship' && Query.text(r, 'Recruiting region', App.D.records) === 'US and Canada').map((r) => r.values.Firm)).size),
       lines = p.locator('.grid tbody tr[data-key]:not(.restline, .rest)')
     A.equal(await lines.count(), banks)
     const n = +(await p.locator('.firmline .count').first().textContent()).match(/\d+/)[0]
@@ -400,7 +400,7 @@ describe('still', { concurrency: CPUS }, () => {
       rows = Object.fromEntries(Object.entries(await onScreen(p)).filter(([k]) => above.some((x) => k.includes(x)))) // what comes after them makes room
     A.ok(Object.keys(rows).length > 5)
     await p.click('[data-do=moreof]')
-    A.equal(await p.locator('.grid tbody tr[data-key]:not(.restline, .rest)').count(), 400)
+    A.equal(await p.locator('.grid tbody tr[data-key]:not(.restline, .rest)').count(), Math.min(400, sum))
     A.deepEqual(await onScreen(p).then((l) => Object.fromEntries(Object.keys(rows).map((k) => [k, l[k]]))), rows)
     await p.click('#by')
     await p.click('#by-pop [data-do=jump] >> nth=-1')

@@ -245,7 +245,7 @@ test("last season's opening, and the order inside a firm type", () => {
 test('schema: groups and worked columns name things that exist', () => {
   for (const g of R.schema.groups) for (const t of g.types) A.ok(R.T[t], t)
   for (const [k, t] of Object.entries(R.T)) {
-    for (const w of (t.worked || []).filter((w) => !['kind', 'group', 'each', 'part'].includes(w.show))) {
+    for (const w of (t.worked || []).filter((w) => !['kind', 'group', 'each', 'part', 'side'].includes(w.show))) {
       A.ok(
         w.through ? R.fieldOf(R.fieldOf(k, w.through).to, w.name) || R.worksOut(R.fieldOf(k, w.through).to, w.name) : R.T[w.from].fields.some((f) => f.to === k),
         w.name,
@@ -269,6 +269,18 @@ test('a school is in one part of the country, by its state, and what is held at 
     say = (i, name) => R.worked(l[i], name, l).value
   A.deepEqual([say(0, 'Part of the country'), say(1, 'Part of the country'), say(2, 'Part of the country'), say(2, 'Kind of school')], ['West Coast', 'Canada', 'West Coast', 'Liberal arts college'])
   A.equal(R.proof(l[2], 'Part of the country', l).from[0].from[0].name, 'State')
+})
+test('recruiting is that of the US and Canada or that of Europe, by the region saved, and a blank one is not guessed', () => {
+  const side = (Region) => R.worked({ type: 'program', values: { Region, Location: 'London' } }, 'Recruiting region', []).value
+  A.deepEqual(['US', 'Canada', 'UK', 'Europe', 'Other', '', undefined].map(side), ['US and Canada', 'US and Canada', 'Europe', 'Europe', 'Elsewhere', 'Not known', 'Not known'])
+  A.deepEqual(Object.keys(R.schema.sides), R.schema.lists['Recruiting region'])
+  A.deepEqual(Object.values(R.schema.sides).flat().sort(), ['', ...R.schema.lists.Region].sort()) // each region is on one side, once
+  A.equal(R.proof({ id: 'PRG-1', type: 'program', values: { Region: 'UK' } }, 'Recruiting region', []).from[0].name, 'Region')
+  for (const [k, t] of Object.entries(R.T))
+    if (t.split) {
+      A.ok(R.fieldOf(k, t.split.by) || R.worksOut(k, t.split.by), k)
+      for (const [s, c] of Object.entries(t.split.season || {})) A.ok(R.schema.sides[s] && R.schema.lists.Cycle.includes(c), s)
+    }
 })
 test('a program is an internship, a discovery program or a full-time job, by its season', () => {
   const kind = (Cycle, type = '') => R.worked({ type: 'program', values: { Cycle, 'Program type': type } }, 'Kind', []).value

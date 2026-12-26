@@ -117,6 +117,11 @@ A few keys in `schema.json` shape a kind's list:
 
 - `each`: one row for each firm, which opens to its programs, and `listed`, the columns such a list begins with.
 - `bunch`: several filters in one menu, such as Type of school.
+- `split`: the switch before the filters, which parts a kind over everything else: programs and interviews by whose recruiting
+  it is, schools by country. `now` is the part a list starts with, `season` the season another part is at, and `room` how many
+  filter buttons the switch takes the place of. `sides` says which regions are the US and Canada and which are Europe, and
+  `short` gives the names on the buttons. Clear all keeps the part. Where the parts stand together, what is not of the US and
+  Canada carries a tag (`sideTag` in `app.js`).
 - `shared` and `latest`: what makes several records one row, and which related records come first.
 - `family` and `tab`: kinds that share one place in the menu, and the name of each one's tab. `mark`: whose logo a row shows.
 - `open` on a field: it may name a firm that has no record here. `roomy`: long facts take the whole width of the panel.

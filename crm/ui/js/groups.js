@@ -67,7 +67,7 @@ const Groups = (() => {
           f.kind === 'list' ||
           (f.kind === 'ref' && [t.parent, t.mark].includes(f.name)),
       ),
-      ...(t.worked || []).filter((w) => ['field', 'group', 'part'].includes(w.show)).map((w) => Query.column(type, w.name)),
+      ...(t.worked || []).filter((w) => ['field', 'group', 'part', 'side'].includes(w.show)).map((w) => Query.column(type, w.name)),
     ]
   }
   function make(type, by, rows, records) {

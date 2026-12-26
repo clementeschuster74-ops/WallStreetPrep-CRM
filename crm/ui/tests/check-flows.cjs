@@ -22,7 +22,7 @@ describe('flows', { concurrency: 4 }, () => {
     web.close()
   })
   /* What the Internships page shows first. */
-const coming = (r) => r.type === 'program' && r.values.Cycle === 'Summer 2028' // the season the list starts on
+const coming = (r) => r.type === 'program' && r.values.Cycle === 'Summer 2028' && r.values.Region === 'US' // the season and the region the list starts on
 const flow = (name, hash, run, o = {}) =>
     test(name, async () => {
       const c = await browser.newContext({
@@ -547,7 +547,7 @@ const flow = (name, hash, run, o = {}) =>
   })
   flow('discovery programs are a tab beside the internships, and full-time jobs come last in the list', 'programs', async (p) => {
     await p.evaluate(() => {
-      App.D.records.filter((r) => r.type === 'program').forEach((r, i) => (r.values.Cycle = ['Early insight', 'Spring 2027', 'Full-time 2027'][i] || 'Summer 2028'))
+      App.D.records.filter((r) => r.type === 'program').forEach((r, i) => Object.assign(r.values, { Region: 'US', Cycle: ['Early insight', 'Spring 2027', 'Full-time 2027'][i] || 'Summer 2028' }))
       App.take({ ...App.D, records: [...App.D.records] })
       App.openList('program')
     })
@@ -604,6 +604,39 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await count(), await count({}))
     await p.evaluate(() => App.acts.clear())
     A.ok((await count()) < (await count({})))
+  })
+  flow('the internships of Europe and of the US and Canada never stand in one list unless asked for', 'programs', async (p, { data }) => {
+    const on = (g) => p.locator(`${g} [aria-pressed=true]`).getAttribute('aria-label'),
+      shown = () => p.evaluate(() => Query.run(App.D.records, { type: 'program', where: App.S.lists.program.where }).map((r) => r.values.Region)),
+      turn = (v) => p.click(`.sides [data-v="${v}"]`)
+    const has = (await data()).records.filter((r) => r.type === 'program')
+    A.ok(has.some((r) => r.values.Region === 'UK') && has.some((r) => r.values.Region === 'US'))
+    A.deepEqual([await on('.sides'), await on('.seg:not(.sides)')], ['US and Canada', 'Summer 2028'])
+    A.deepEqual([...new Set(await shown())], ['US'])
+    /* Europe hires for another summer, so the season goes along, and comes back. */
+    await turn('Europe')
+    A.deepEqual([await on('.sides'), await on('.seg:not(.sides)')], ['Europe', 'Summer 2027'])
+    A.deepEqual([...new Set(await shown())], ['UK'])
+    /* A filter is cleared, the region is not. */
+    await p.evaluate(() => App.openList('program', { where: { ...App.S.lists.program.where, Status: ['Opened'] } }))
+    await p.click('.filterbar [data-do=clear]')
+    A.deepEqual([await on('.sides'), await on('.seg:not(.sides)')], ['Europe', 'Summer 2027'])
+    await turn('US and Canada')
+    A.equal(await on('.seg:not(.sides)'), 'Summer 2028')
+    /* Together, each row says which it is. */
+    await turn('')
+    await p.click('.seg:not(.sides) [data-v=""]')
+    const l = await shown()
+    A.ok(l.includes('UK') && l.includes('US'))
+    A.ok(await p.locator('.jobtag', { hasText: 'Europe' }).count())
+  })
+  flow('universities are chosen by their country', 'universities', async (p) => {
+    const names = () => p.evaluate(() => [...new Set(Query.run(App.D.records, { type: 'school', where: App.S.lists.school.where }).map((r) => r.values.Country))])
+    A.ok((await names()).length > 1)
+    await p.click('.sides [data-v="United Kingdom"]')
+    A.deepEqual(await names(), ['United Kingdom'])
+    await p.click('.sides [data-v="United States"]')
+    A.deepEqual(await names(), ['United States'])
   })
   flow('Clear all in Compare seasons keeps the seasons side by side', 'programs', async (p) => {
     const heads = () => p.locator('thead th').allTextContents()

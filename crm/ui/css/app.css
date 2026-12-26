@@ -1817,6 +1817,15 @@ button.row:hover {
   padding: 0 var(--side);
   border-bottom: 1px solid var(--line);
 }
+/* The regions or countries come first and are there at every width: they part the list, and the filters narrow it. */
+.filterbar .sides {
+  max-width: calc(100% - 158px); /* room for Filters and Clear, so that neither moves it */
+}
+@container main (max-width: 640px) {
+  .filterbar .sides button {
+    padding-inline: 8px;
+  }
+}
 .filterbar .btn {
   flex: none;
   gap: 4px;
