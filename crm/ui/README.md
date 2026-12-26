@@ -19,6 +19,7 @@ records. `python3 crm/ui/build.py` makes it; it is not in git.
 | `css/app.css`                        | The one set of values, at the top, then the shared pieces                                                                                                                                                |
 | `css/ask.css`                        | The assistant's page, its menu of past chats and its panel, made from those values                                                                                                                       |
 | `js/composer.js`, `css/composer.css` | The bar to write a question in, on the assistant's page and in its panel, and how an answer moves while it is on its way. Adapted from DeepSeek Harness (MIT): the notice at the top of both files stays |
+| `js/motion.js`, `css/motion.css`     | How things arrive, leave and change, one part for each area of the app                                                                                                                                   |
 | `preview/`                           | Only for `preview.html`: invented records, a stand-in server and a stand-in for Codex                                                                                                                    |
 | `tests/`                             | See below                                                                                                                                                                                                |
 
@@ -166,8 +167,8 @@ The evidence log (`#evidence`) is not in the menu. Its page still works for whoe
 
 Looks of a list (List, Tracker, Timeline, Compare seasons, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
 The tracker has what decides whether and when to apply, and must fit the window. Its columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
-order comes from `Rules.season`. In the Tracker a firm's American program speaks for it, and full-time jobs show with the season
-being recruited for, never with a past one. Compare seasons (`js/screens/compare.js`) puts the last three summers side by side, or the full-time
+order comes from `Rules.season`. In the Tracker a firm's American program speaks for it. It shows the kind whose tab is
+open, so full-time jobs are never among the internships there either. Compare seasons (`js/screens/compare.js`) puts the last three summers side by side, or the full-time
 years: when each opened and closed, and how many days the newest moved against the one before. `Rules.seasons` picks the dates: a bank's
 investment banking program speaks for it, and what opens after the June before a summer is a late extra and is left out.
 
@@ -180,7 +181,7 @@ In `schema.json`, beside fields and views: `groups` is the menu on the left (`"m
 `by` is how a kind's table is grouped at first (`under` when that is a worked column), `now` is the season it starts on, `tags` are fields drawn as colored tags, `filters` are the filters in
 order (the first six get a button), `worked` are columns worked out from other records, and `seasons` is the field
 behind the season switch. `base` is what a list shows with no filter: Internships shows that `Kind`, and discovery programs
-are a tab beside it. A view with `foot` is no tab: full-time jobs come last in the same table, under a heading that stays in sight. The kind comes from the season (`programKind` in `rules.js`).
+are a tab beside it. Full-time jobs are a tab of their own too, never rows among the internships, and carry a tag (`jobTag` in `app.js`) in any list that can hold both. A number of programs says how many of each (`kindsOf` in `rules.js`). The kind comes from the season (`programKind` in `rules.js`).
 
 ## To add something
 
@@ -220,6 +221,7 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
   | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Ask never writes            |
   | `next: ["..."]`                                          | Follow-up questions to offer                                                                        |
   | `plain: {why, back}`                                     | The answer came from the records on this machine, without the assistant, which never sees it        |
+  | `found: "..."`                                           | What the database found on every record: how many fit, or a table of counts. Drawn over the text     |
   | `unseen: "..."`                                          | Says how many records were kept from the assistant, so that its answer leaves out                   |
   | `stopped`, `error` with `why` and `back`                 | How it ended, when not well. `next` then holds questions the records can answer                     |
 

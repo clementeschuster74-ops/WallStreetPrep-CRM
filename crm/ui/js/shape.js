@@ -32,7 +32,7 @@ const Shape = (() => {
       }
       if (from.nodeType !== 1 || from.matches('.pop, .sr, .bulk, script, form.draft')) return []
       const b = from.getBoundingClientRect()
-      if (b.height && b.top + down > low && !from.matches('.footpart, .footpart .grouphead')) return [] // that one's heading stays in view at the foot of its table
+      if (b.height && b.top + down > low) return []
       if (from.matches('img, i.mono')) {
         const e = document.createElement('i')
         e.className = 'mono bone'

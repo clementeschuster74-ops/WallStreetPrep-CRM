@@ -77,6 +77,9 @@
   --c9: light-dark(#55585f, #b9bdc4);
   --b9: light-dark(#ededef, #2c2f34);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --quick: 0.12s; /* an answer to a press */
+  --move: 0.2s; /* a thing that comes, goes or unfolds */
+  --glide: 0.28s; /* a panel, or what slides from one place to another */
   --rise: 0 4px 16px #00000008, 0 0 24px #00000008;
   --float: 0 0 0 1px var(--line-2), 0 8px 24px #0000001f;
   --nav: 224px;
@@ -2262,15 +2265,9 @@ a.refchip:hover {
 .title a:hover {
   color: var(--brand) !important;
 }
-.footpart .grouphead td {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
-  border-top: 1px solid var(--line);
-  background: var(--page);
-}
-.footpart .grouphead button > .icon {
-  margin-left: 4px;
+.jobtag {
+  flex: none;
+  white-space: nowrap;
 }
 :is(.grid tfoot, .grid .ends) td {
   border: 0 !important;

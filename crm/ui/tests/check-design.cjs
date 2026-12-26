@@ -7,7 +7,7 @@ const { chromium } = require('playwright'),
   fs = require('fs'),
   path = require('path')
 const ui = path.join(__dirname, '..'),
-  css = ['app', 'ask', 'composer']
+  css = ['app', 'ask', 'composer', 'motion']
     .map((n) => fs.readFileSync(path.join(ui, `css/${n}.css`), 'utf8'))
     .join('')
     .replace(/\/\*[\s\S]*?\*\//g, ''),

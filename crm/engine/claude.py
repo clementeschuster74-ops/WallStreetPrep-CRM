@@ -79,8 +79,8 @@ def run(folder, asked, step, alive, schema, model='', seconds=300):
             if event.get('type') == 'assistant':
                 for part in event['message'].get('content', []):
                     if part.get('type') == 'tool_use' and part['name'].endswith('look'):
-                        file = re.sub(r'\.\w+$', '', str(part['input'].get('file')))
-                        if file not in looked and file != 'schema':
+                        file = deepseek.looked_at(part['input'])
+                        if file and file not in looked:
                             looked.add(file)
                             step(file)
             elif event.get('type') == 'result':
@@ -104,7 +104,7 @@ def run(folder, asked, step, alive, schema, model='', seconds=300):
 
 # ---- The tool, as Claude Code starts it ----
 def serve(folder):
-    spec = deepseek.tools(sorted(p.name for p in folder.iterdir()), {})[0]['function']
+    spec = deepseek.tools(deepseek.files_in(folder), {})[0]['function']
     for line in sys.stdin:
         ask = json.loads(line)
         what, given = ask.get('method'), ask.get('params') or {}

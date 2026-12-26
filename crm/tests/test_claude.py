@@ -15,7 +15,7 @@ import ask
 import claude
 from store import Store
 
-SAID = dict(text='One is open.', records=[], used=[], remember='', forget=[], next=[], view=None, items=[])
+SAID = dict(sql='', text='One is open.', records=[], used=[], remember='', forget=[], next=[], view=None, items=[])
 LOOK = dict(file='programs.jsonl', where=[], words='', fields=[], sort='', count_by='', limit=50)
 looks = lambda *files: dict(type='assistant', message=dict(content=[dict(type='text', text='Let me see.'), *(dict(type='tool_use', name='mcp__crm__look', input=dict(LOOK, file=f)) for f in files)]))
 result = lambda said=None, **k: dict(dict(type='result', is_error=False, result='', structured_output=said), **k)
@@ -121,7 +121,8 @@ class Asked(unittest.TestCase):
         self.assertEqual((plain['plain']['why'], len(plain['records']), (self.tmp / 'seen').exists()), ('held', 2, False))  # the answer holds one Claude may not see, so it is not asked
         self.claude(looks('firms.jsonl'), result(dict(SAID, view=dict(type='firm', sort='', where=[]))), calls=[dict(LOOK, file=f) for f in files])
         got = self.ask('Compare every firm', thread=plain['thread']['id'])
-        self.assertIn('can’t see 1 firm from', got['unseen'])
+        self.assertEqual((len(got['records']), got['found']), (2, '**2 firms** fit. All of them are listed below.'))  # its filter is run on every record
+        self.assertIn('1 of these comes from the original workbooks', got['unseen'])
         seen = self.seen()
         self.assertEqual(len(seen['tool']), len(files))
         self.assertTrue(all('There is no' in line for line in seen['tool'][-4:]))  # nothing beside the copy opens

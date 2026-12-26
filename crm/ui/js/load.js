@@ -1,6 +1,7 @@
 /* The schema first, then the scripts in order. To add a screen, add its file to this list. */
 const SCRIPTS = [
   'kit',
+  'motion',
   'rules',
   'query',
   'groups',

@@ -379,6 +379,12 @@ const Rules = ((schema) => {
       : /^full/i.test(v.Cycle || '')
         ? 'Full-time'
         : 'Internship'
+  /* "2 internships and 1 full-time job": a number of programs never mixes what a student is hired for without saying so. */
+  const KINDS = [['Internship', 'internship'], ['Discovery program', 'discovery program'], ['Full-time', 'full-time job']]
+  const kindsOf = (rows) => {
+    const l = KINDS.map(([k, one]) => [rows.filter((r) => programKind(r.values) === k).length, one]).filter(([n]) => n).map(([n, one]) => Kit.plural(n, one))
+    return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || ''
+  }
   /* Where a choice stands in its list, as text to sort by. One the list doesn't have comes last. */
   const rank = (list, v) => String(list.includes(v) ? list.indexOf(v) : 999).padStart(3, '0')
   const partOf = (v) => (v.Country === 'Canada' ? 'Canada' : Object.keys(schema.parts).find((p) => schema.parts[p].includes(v.State)) || '') // East Coast, Midwest, by its state
@@ -1567,6 +1573,8 @@ const Rules = ((schema) => {
     many,
     lastOpened,
     sponsors,
+    programKind,
+    kindsOf,
     seasons,
     linkKind,
     openPostings,

@@ -41,6 +41,7 @@ day it also reads the universities' calendars (see Campus events, below).
 | `engine/ask.py`                                    | Ask: one Codex run for each question, and the checks on what it answers                                                         |
 | `engine/claude.py`                                 | Ask on Claude instead, through the Claude Code on this computer, with the same one search as DeepSeek                           |
 | `engine/deepseek.py`                               | Ask on DeepSeek instead: what it is sent, and the one search it can use                                                         |
+| `engine/database.py`                               | The records as a SQL database, made for each question. The assistant writes a query, and the CRM runs it on every record        |
 | `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
 | `engine/server.py`                                 | The server and its calls                                                                                                        |
 | `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it                                                        |
@@ -141,6 +142,15 @@ from the other, and one undo in Updates brings both back.
   stay here: the assistant never gets them. An answer of the assistant says how many records it could not see.
 
 ## Ask
+
+**A list is never the assistant's own.** For any question about more than one record it writes a SQL query. The CRM runs
+that query on a database of every saved record, also those the assistant may not see, and makes the count and the list
+from it. The query is among the steps of the answer. So nothing that fits the query is missed. What can still go wrong is
+the query itself, when it reads the question another way than was meant, so it is there to check.
+
+A summer internship and a full-time job are never mixed. `Kind` says which a program is, worked out from its `Cycle` by
+`programKind` in `ui/js/rules.js` and `kind` in `engine/lookup.py`; change both together. An answer that holds both says how
+many of each.
 
 Codex answers unless you choose otherwise. The choice is a line in `crm/private/ask.env`, which git leaves out. The next
 question uses it; nothing has to be started again. Take the line out to go back to Codex, or write `CRM_ASK=off` for no
