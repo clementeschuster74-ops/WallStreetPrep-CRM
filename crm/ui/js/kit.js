@@ -48,7 +48,7 @@ const Kit = (() => {
     if (from.isEqualNode(to) && !from.matches(OWN) && !from.querySelector(OWN)) return
     for (const a of [...from.attributes]) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name)
     for (const a of to.attributes) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value)
-    if (from.hasAttribute('data-keep')) return
+    if (from.hasAttribute('data-keep')) return // what is typed in it is kept nowhere else
     if (from.nodeName === 'TEXTAREA') {
       if (from.value !== to.textContent) from.value = to.textContent
       return

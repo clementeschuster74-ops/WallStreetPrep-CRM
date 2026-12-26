@@ -3,18 +3,27 @@
 {
   const { D, S, R, T, on, onInput, render, value } = App,
     { html, icon, plural } = Kit
-  const blank = () => ({
-    text: '',
-    draft: null,
-    rows: null,
-    found: null,
-    reading: '',
-    done: null,
-    more: false,
-    over: false,
-  })
-  let A = (S.add = blank()),
-    turn = 0
+  let turn = 0,
+    timer
+  /* What is still being read belongs to what was open before, so it is dropped with it. */
+  const drop = () => {
+    clearTimeout(timer)
+    return ++turn
+  }
+  const blank = () => {
+    drop()
+    return {
+      text: '',
+      draft: null,
+      rows: null,
+      found: null,
+      reading: '',
+      done: null,
+      more: false,
+      over: false,
+    }
+  }
+  let A = (S.add = blank())
   Form.at('add', () => A.draft)
   const today = () => Kit.today(),
     an = (w) => (/^[aeio]/.test(w) ? 'an ' : 'a ') + w
@@ -74,9 +83,9 @@
     readposting: async (e) => {
       const r = App.rec(e.dataset.id),
         url = r.values[T[r.type].link],
-        blanks = T[r.type].fields.filter((f) => !r.values[f.name]),
-        me = ++turn
+        blanks = T[r.type].fields.filter((f) => !r.values[f.name])
       A = S.add = blank()
+      const me = turn
       A.reading = Kit.site(url)
       App.show('add')
       let page = {}
@@ -153,7 +162,7 @@
     return start(got.type, more)
   }
   async function understand() {
-    const me = ++turn
+    const me = drop()
     A.reading = ''
     A.rows = null
     A.draft = null
@@ -212,7 +221,6 @@
     }
     render()
   }
-  let timer
   onInput({
     addbox: (e) => {
       A.text = e.value
@@ -231,7 +239,10 @@
     App.show('add')
     S.files ||= new Map()
     if (text.length && !other.length) {
-      A.text = (await Promise.all(text.map((f) => f.text()))).join('\n')
+      const me = turn,
+        words = await Promise.all(text.map((f) => f.text()))
+      if (me !== turn) return
+      A.text = words.join('\n')
       return taken()
     }
     l.forEach((f) => S.files.set(f.name, f))
@@ -421,7 +432,7 @@
             : R.schema.lists[f.list]
           ).map((w) => html`<option value="${w}">${w}</option>`)}</select>`,
       )}</div>
-      ${m.left.length ? html`<p class="hint">Left out, because there is no field for ${m.left.length > 1 ? 'them' : 'it'}: ${m.left.join(', ')}</p>` : ''}${m.more > 0 ? html`<p class="hint">Only the first 200 were read. Paste the other ${m.more} next.</p>` : ''}
+      ${m.left.length ? html`<p class="hint">Left out, because there is no field for ${m.left.length > 1 ? 'them' : 'it'}: ${m.left.join(', ')}</p>` : ''}${m.more > 0 ? html`<p class="hint">Only the first ${m.rows.length} were read. Add the other ${m.more} next.</p>` : ''}
       <ol class="many-rows">${m.rows.map((r, i) =>
         r.gone
           ? ''
@@ -540,6 +551,7 @@
       const type = e.dataset.type,
         from = e.getBoundingClientRect(),
         title = A.text.trim()
+      drop()
       A.found = null
       A.draft = start(type, { raw: title && title.length < 200 ? { [T[type].title]: title } : {} })
       A.text = ''
