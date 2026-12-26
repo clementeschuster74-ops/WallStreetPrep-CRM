@@ -137,7 +137,7 @@ describe('open', { concurrency: true }, () => {
       const there = () => [...document.querySelectorAll('#main img.mono')].some((i) => i.naturalWidth > 0)
       await p.waitForSelector('#main .mono')
       if (shows) await p.waitForFunction(there) // however long a busy machine takes to ask again
-      else await p.waitForTimeout(1500)
+      await p.waitForTimeout(1500) // and what shows stays
       A.equal(await p.evaluate(there), shows)
       A.ok(await p.evaluate(() => !!document.querySelector('#main .mono')))
       await p.context().close()
