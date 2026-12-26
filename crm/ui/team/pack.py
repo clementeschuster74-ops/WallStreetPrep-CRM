@@ -54,7 +54,7 @@ SEARCH = {
 INSIGHT = ('Firm', 'School', 'Topic', 'What we learned', 'Where it came from', 'Confidence', 'Who may see')
 LISTS = {
     'program': {'firm': FIRM, 'search': ('Headhunter', 'HQ'), 'program': PROGRAM},
-    'firm': {'firm': (*FIRM, 'Early careers page'), 'program': PROGRAM},
+    'firm': {'firm': (*FIRM, 'Early careers page'), 'program': ('Firm', 'Cycle', 'Program type', 'Status', 'Region', 'Deadline', 'Opened on', 'Expected window')},
     'school': {'school': ('School', 'City', 'State', 'Country', 'Standing', 'Placement rank', 'Career office page'), 'club': ('School', 'Club'), 'event': EVENT},
     'club': {'school': ('School',), 'club': ('School', 'Club', 'Type', 'Kind', 'Status', 'Website', 'How it selects', 'Takes new members')},
     'event': {'firm': FIRM, 'school': ('School',), 'event': EVENT},

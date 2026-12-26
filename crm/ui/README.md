@@ -247,12 +247,18 @@ Also optional on a record: `from: {Field: {url, quote, at, by}}` and `postings: 
 `python3 crm/ui/team/pack.py COPY OUT` takes the finished copy (the pages, and `data/` with the records in files) and writes one
 that opens in steps, with the same screens:
 
-1. `index.html` holds the frame, the scripts Home needs and the few records it shows, and after them their logos. So Home is
-   there after one file. It counts from what the copy knew on its day, and stays right on later days.
-2. Every record, and the other scripts. Until then every other screen is its outline.
-3. The history. Until then so are a record's page, the panel, Updates and the evidence log, because without it a value would look
-   as if it came from nowhere (`complete` in `js/app.js`).
+1. `index.html` holds the frame, the styles and the scripts Home needs. Its first lines (`head.js`) ask at once for what the address
+   shows: Home's few records, or the columns of one list and the scripts of the lists. Home counts from what the copy knew on its day,
+   and stays right on later days.
+2. Every record. Until then every other screen is its outline. A list that is opened meanwhile gets its own columns.
+3. The logos of the screen, the other scripts and then the history. Until then so are a record's page, the panel, Updates and the
+   evidence log, because without it a value would look as if it came from nowhere (`complete` in `js/app.js`).
 4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do.
+
+A list never shows part of something as if it were all. Whatever its columns do not hold throws when it is read (`WAIT` in `data.js`),
+and the list is an outline until every record is here. A search shows nothing until then, and what is pressed is done then, unless it is
+one of `LOOKS` in `js/app.js`. Which columns a list comes with stands in `LISTS` in `pack.py`; one that is missing there costs time, never
+a wrong list, and `Data.WAIT.what` says which it was. The next time the browser has every record, and no list needs a file of its own.
 
 Every name has the content in it, and the page names the files, so a browser keeps them (also in IndexedDB) and never shows
 an old one. A page whose copy was renewed while it was open says so. What Home reads of a record stands in `READS` in `pack.py`:

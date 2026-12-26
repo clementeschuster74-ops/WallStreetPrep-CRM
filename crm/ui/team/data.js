@@ -192,13 +192,13 @@ const Data = (() => {
       if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p, false)))
     }
   }
-  async function bring(p, shown, had) {
+  async function bring(p, shown) {
     if (p.state) return
     p.state = 'coming'
     p.shown = shown // or as soon as a drawing asks for it on its way
     busy++
     try {
-      const l = (had || (await json(p.path))).map(([type, b64]) => {
+      const l = (await (p.file = json(p.path))).map(([type, b64]) => {
         const i = new Image()
         i.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type }))
         return i
@@ -275,7 +275,8 @@ const Data = (() => {
           ([all]) => {
             p.data = { ...all, records: type ? some(all) : unfold(all.records), logos, queue: [], readOnly: true, early: key, late: !!type }
             const { D, S } = App
-            if (!D.loaded && S.at.name === name && S.at.arg === arg) setTimeout(App.render) // the next files are asked for before that
+            /* Where every record follows at once, only those are drawn. */
+            if (S.at.name === name && S.at.arg === arg) setTimeout(() => D.loaded || App.render(), type ? 60 : 0)
           },
           () => delete parts[key],
         )
@@ -341,15 +342,17 @@ const Data = (() => {
     others: (get) => (scripts = get),
     async load() {
       const { name } = App.S.at
-      /* What the opened screen shows comes before everything else, and Home's logos with it. */
-      await part(App.S.at)?.files.catch(() => {})
-      if (name === 'home') await bring(packs[0], true)
+      /* What the opened screen shows comes before everything else, and Home's logos with it, unless this browser has it all. */
+      if (!Copy.kept) {
+        await part(App.S.at)?.files.catch(() => {})
+        if (name === 'home') bring(packs[0], true)
+        await packs[0].file?.catch(() => {})
+      }
       if (files.told.includes(name)) getHistory()
       const [all] = await Promise.all([getRecords(), scripts('list')])
       whole = true
-      /* The logos that were asked for meanwhile, then the other scripts, then the history. */
-      more()
-      Copy.kept ? getHistory() : scripts('more').then(getHistory, getHistory)
+      more() // the logos that were asked for meanwhile
+      getHistory()
       setTimeout(settle) // when it was here before the records were taken
       return { ...all, logos, activity: all.latest, queue: [], readOnly: true, late: true }
     },
