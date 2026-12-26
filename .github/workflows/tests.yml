@@ -40,7 +40,7 @@ jobs:
           - { part: text, files: check-text }
           - { part: the rest, files: "!(check-still|check-flows|check-ask|check-text)" }
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5 # a name above that no test has any more leaves its part hanging
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
