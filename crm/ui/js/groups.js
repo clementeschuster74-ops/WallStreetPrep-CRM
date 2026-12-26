@@ -79,9 +79,10 @@ const Groups = (() => {
   function make(type, by, rows, records, only = () => true) {
     const f = by && Query.column(type, by)
     if (!f) return [{ key: 'all', rows }]
-    const m = new Map()
+    const m = new Map(),
+      held = Query.reads(type, by, records)
     for (const r of rows)
-      for (const v of f.many ? Query.parts(type, by, Query.held(r, by, records), records).filter(only) : [Query.held(r, by, records)]) {
+      for (const v of f.many ? Query.parts(type, by, held(r), records).filter(only) : [held(r)]) {
         const p = place(r, f, v, type)
         m.has(p.key) ? m.get(p.key).rows.push(r) : m.set(p.key, { ...p, rows: [r] })
       }

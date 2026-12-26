@@ -882,6 +882,51 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), 1)
   })
   /* On a list and on a record only the star and the number on its tab are drawn again: the page must be what a full drawing makes. */
+  flow('a list says what its records, the day and the stars say now, whatever it was asked before', 'home', async (p) => {
+    const bad = await p.evaluate(() => {
+      const { D, S, T } = App,
+        now = () => (App.render(), document.querySelector('#main').innerHTML),
+        out = [],
+        /* The list as it is, and drawn from copies of the same records, of which nothing was asked yet. */
+        check = (what) => {
+          const got = now()
+          App.take({ ...D, records: JSON.parse(JSON.stringify(D.records)) })
+          if (now() !== got) out.push(`${S.at.arg}: ${what}`)
+          return got
+        },
+        change = (id, values) => App.take({ ...D, records: D.records.map((r) => (r.id === id ? { ...r, values: { ...r.values, ...values } } : r)) }),
+        differs = (what, had, run) => {
+          run()
+          const got = check(what)
+          if (got === had) out.push(`${S.at.arg}: ${what} shows nothing`)
+          return got
+        }
+      for (const q of ['', 'summer'])
+        for (const type of ['program', 'firm']) {
+          App.openList(type)
+          S.at = { name: 'list', arg: type }
+          const L = S.lists[type]
+          Object.assign(L, { q: type === 'firm' ? '' : q, by: 'Firm group', where: type === 'firm' ? {} : { Kind: ['Internship'] }, whole: true })
+          let had = check('at first')
+          const r = App.rec(App.order.find((id) => App.rec(id).type === 'program')) || D.records.find((r) => r.type === 'program' && r.values.Status === 'Opened' && r.values.Deadline > Kit.today()),
+            firm = Rules.refRecord({ to: 'firm' }, r.values.Firm, D.records)
+          had = differs('a record changes', had, () => change(r.id, { Deadline: Kit.plus(Kit.today(), 1), Status: 'Opened', Region: 'US', Cycle: T.program.now }))
+          had = differs('the firm it names changes', had, () => change(firm.id, { 'Firm type': firm.values['Firm type'] === 'Hedge fund' ? 'Consulting' : 'Hedge fund' }))
+          had = differs('one is added', had, () => App.take({ ...D, records: [...D.records, { ...App.rec(r.id), id: `PRG-9${type}${q}` }] }))
+          const today = Kit.today()
+          had = differs('the day', had, () => {
+            window.CRM_TODAY = Kit.plus(today, 3)
+            App.take({ ...D }) // it says which programs are over
+          })
+          delete window.CRM_TODAY
+          had = check('the day it was')
+          had = differs('a star', had, () => (S.stars = [...S.stars, type === 'firm' ? firm.id : r.id]))
+          differs('one is taken out', had, () => App.take({ ...D, records: D.records.filter((x) => x.id !== r.id) }))
+        }
+      return out
+    })
+    A.deepEqual(bad, [])
+  })
   flow('a star leaves every screen as a full drawing of it would, and draws no list for it', 'home', async (p) => {
     const bad = await p.evaluate(async () => {
       const bad = [],
