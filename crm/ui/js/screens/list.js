@@ -1304,8 +1304,9 @@
       if (!items.length) return App.toast('They already say that.')
       App.saveItems(items, {
         say: `${plural(items.length, 'row')} saved`,
-        done: () => {
-          L.chosen = []
+        done: (rs) => {
+          const no = new Set(rs.filter((r) => r.result === 'refused').map((r) => r.id))
+          L.chosen = items.filter((x) => no.has(x.id)).map((x) => x.record) // these stay chosen, to try again
           S.bulk = null
         },
       })

@@ -1022,8 +1022,9 @@
         left.map((x) => ({ ...x, by: S.me })),
         {
           done: (rs) =>
-            left.forEach((x, i) => {
-              if (rs[i] && rs[i].result !== 'refused') x.saved = rs[i].changes || []
+            left.forEach((x) => {
+              const r = rs.find((r) => r.id === x.id) // the server may answer in another order
+              if (r && r.result !== 'refused') x.saved = r.changes || []
             }),
         },
       )
@@ -1035,11 +1036,11 @@
     },
     undooffer: async (e) => {
       const m = said(e)
-      await App.undo(
+      const ok = await App.undo(
         m.items.flatMap((x) => x.saved || []),
         'Undone.',
       )
-      m.undone = true
+      if (ok) m.undone = true
       render()
     },
   })

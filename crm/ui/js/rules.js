@@ -84,7 +84,9 @@ const Rules = ((schema) => {
       return { problem: 'Social pages, group chats and forums do not count as a source. Use the official page.' }
     for (const k of [...u.searchParams.keys()])
       if (/^(utm_|gh_src|source$|src$|ref$|fbclid|gclid|mc_)/i.test(k)) u.searchParams.delete(k)
-    return { value: u.href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') }
+    // The server takes no link with these letters in it, and a browser leaves them as they are. Written this way it is the same link.
+    const href = u.href.replace(/[|^`{}\\]/g, encodeURIComponent)
+    return { value: href.replace(/\?$/, '').replace(/^(https?:\/\/[^/]+)\/$/, '$1') }
   }
   /* What makes two links the same page: the job's number in the path, or the path with what comes after the ?.
      A year in the path (/jobs/2028-summer-analyst-sales) is part of the posting's name, not its number. */
@@ -1364,6 +1366,8 @@ const Rules = ((schema) => {
   /* ---- Additions: made from a form, carried as text, decided by a person ---- */
   let n = 0
   const newId = () => Date.now().toString(36) + (n++).toString(36) + Math.random().toString(36).slice(2, 6)
+  /* The words around a fact can hold an address or a name, which the server refuses. The fact is then saved without them. */
+  const quoted = (q) => (q && !person(q) ? q : '')
   /* What a form adds up to. One item for each changed cell, or one for a whole new record. */
   function items(form, records, by, at) {
     const base = { by, at, source: form.source || '', note: form.note || '' },
@@ -1394,7 +1398,7 @@ const Rules = ((schema) => {
             field: name,
             old: r.values[name] || '',
             value,
-            quote: form.quotes?.[name] || '',
+            quote: quoted(form.quotes?.[name]),
           })
     } else
       out.push({
