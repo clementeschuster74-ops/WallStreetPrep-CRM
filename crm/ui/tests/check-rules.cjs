@@ -749,3 +749,39 @@ test('one event at several schools is one row, and says whose it is', () => {
   A.equal(says(10), 'Multiple: North,East,South')
   for (const i of [4, 5, 6, 7, 8]) A.equal(says(i), null)
 })
+/* As the page did it before names were kept: every record in turn, by id or name first, then by the short name. */
+const asked = (f, value, records) =>
+  value
+    ? records.find((r) => r.type === f.to && (r.id === value || R.fold(R.titleOf(r)) === R.fold(value))) ||
+      records.find((r) => r.type === f.to && f.to !== 'program' && R.shortName(R.titleOf(r)) === R.shortName(value))
+    : undefined
+test('a name finds the record it always found', () => {
+  const kinds = [...new Set(Object.values(R.T).flatMap((t) => t.fields.filter((f) => f.to).map((f) => f.to)))],
+    said = [...new Set(SAMPLE.flatMap((r) => [r.id, r.id.toLowerCase(), ...Object.values(r.values).filter((v) => typeof v === 'string')]))],
+    odd = ['', null, undefined, ' ', '&', 'constructor', '__proto__', 'Harborfield & Co', 'HARBORFIELD', 'Hárborfield Partners LLC'],
+    firm = (id, Firm) => ({ id, type: 'firm', values: { Firm } }),
+    twins = [firm('FRM-1', 'Alder & Co'), firm('FRM-2', 'Alder'), firm('FRM-3', 'alder and co'), firm('FRM-4', 'FRM-1'), firm('FRM-5', 'Birch Partners')]
+  for (const records of [SAMPLE, [...SAMPLE].reverse(), twins, [...twins].reverse(), []])
+    for (const to of [...kinds, 'constructor', '__proto__'])
+      for (const v of [...said, ...odd, ...twins.map((r) => r.values.Firm), 'FRM-1', 'alder', 'Birch'])
+        A.equal(R.refRecord({ to }, v, records), asked({ to }, v, records), `${to} ${v}`)
+})
+test('a record that is added, or a new list, is found by its name at once', () => {
+  const f = { to: 'firm' },
+    firm = (id, Firm) => ({ id, type: 'firm', values: { Firm } }),
+    l = [firm('FRM-1', 'Alder')]
+  A.equal(R.refRecord(f, 'Birch', l), undefined)
+  l.push(firm('FRM-2', 'Birch'))
+  A.equal(R.refRecord(f, 'Birch', l).id, 'FRM-2')
+  A.equal(R.refRecord(f, 'Alder', [firm('FRM-3', 'Cedar'), l[1]]), undefined)
+})
+test('a day is written the same, whichever was written before it', () => {
+  const says = (window) =>
+    new Function('window', 'document', 'matchMedia', 'addEventListener', `${src('../js/kit.js')};return Kit`)(window, { addEventListener() {}, documentElement: {} }, () => ({ matches: false, addEventListener() {} }), () => {})
+  const w = {},
+    K = says(w),
+    plain = (iso, o) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }),
+    shapes = [undefined, { month: 'short', day: 'numeric' }, { weekday: 'long', month: 'long', day: 'numeric' }, { month: 'long', year: 'numeric' }, { month: 'short', day: 'numeric', year: '2-digit' }]
+  for (const day of ['2026-12-31', '2027-01-01', '2026-12-31', '2028-02-29', '2027-02-30', 'soon', ''])
+    for (const o of [...shapes, ...shapes]) A.equal(K.show(day, o), plain(day, o))
+})

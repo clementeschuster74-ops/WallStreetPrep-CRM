@@ -381,14 +381,14 @@ const App = (() => {
   /* The page scrolls inside its pane on a computer, and as a page on a phone. */
   const pane = () => (innerWidth >= 1024 ? $('#main') : document.scrollingElement)
   /* Beside the list when there is room, on its own page when there is not. */
-  function openRecord(id, page) {
+  function openRecord(id, page, tab = 'details') {
     if (!rec(id)) return toast('That record is no longer saved.')
     if (page || !wide() || !screens[S.at.name].peeks) return go(id)
     S.edit = null
     S.cell = null
     openPeek(id)
     looked(id)
-    S.tab = 'details'
+    S.tab = tab
     S.pop = ''
     render()
     $('#peek h2')?.focus({ preventScroll: true })
@@ -1172,6 +1172,7 @@ const App = (() => {
     may,
     toast,
     render,
+    dialog,
     show,
     hide,
     start,
