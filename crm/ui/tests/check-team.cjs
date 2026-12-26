@@ -499,10 +499,11 @@ test('it works where the browser keeps nothing', async () => {
 
 test('the logos on the screen come first, and the others after everything else', async () => {
   const seen = [],
-    { p, c } = await open({ answer: (at) => void seen.push(at) })
+    { p, c } = await open({ init: () => (HTMLImageElement.prototype.decode = () => ((window.unpacked = true), Promise.resolve())), answer: (at) => void seen.push(at) })
   await until(p, () => document.querySelector('#main img.mono'))
   await until(p, () => Object.keys(App.D.logos).length === 50)
   const at = (r) => seen.findIndex((x) => r.test(x))
+  A.ok(!(await p.evaluate(() => window.unpacked)), 'nor is one unpacked before somebody looks at it')
   A.ok(at(/logos-/) >= 0 && at(/logos-/) < at(/records-/), 'those of Home come with it')
   A.ok(seen.findLastIndex((x) => /logos-/.test(x)) > at(/history-/))
   await c.close()
