@@ -1350,6 +1350,50 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('#ff-bunch-pop [data-do=unbunch]')
     A.ok((await of()).length > 1)
   })
+  flow('a filter is looked for and chosen in its menu without the list, and the page is as it would be', 'programs', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const s = App.screens[App.S.at.name],
+        { draw } = s
+      s.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart, value } = document.activeElement
+        return JSON.stringify([...['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML), [...document.querySelectorAll('#main input, #main textarea')].map((e) => (e.type === 'checkbox' ? e.checked : e.value)), document.body.className, [id, { ...dataset }, selectionStart, value], scrollY])
+      }
+    })
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const button = p.locator('#main .popwrap > button', { hasText: /^Firm$/ }),
+      find = p.locator('.popwrap > .pop input[type=search]'),
+      count = () => p.locator('.popwrap > .pop .checks.many label').count(),
+      typed = (k) => async () => (await p.keyboard.press(k), await p.waitForTimeout(200))
+    await button.click()
+    await find.focus()
+    const all = await count()
+    for (const k of ['g', 'o', 'ArrowLeft', 'z', 'q']) await press('type ' + k, typed(k))
+    A.equal(await count(), 0)
+    A.equal(await find.inputValue(), 'gzqo')
+    await press('nothing left', async () => (await find.fill(''), await p.waitForTimeout(200)))
+    A.equal(await count(), all)
+    /* The letter that was just typed has no menu to be drawn in any more. */
+    await p.keyboard.press('g')
+    await p.keyboard.press('Escape')
+    await press('closed in the meantime', () => p.waitForTimeout(200))
+    A.equal(await p.locator('.popwrap > .pop').count(), 0)
+    await p.click('#f-more')
+    for (const f of ['Track', 'Region']) {
+      await press('choose ' + f, () => p.click(`#f-more-pop [data-do=filterfield][data-f="${f}"]`))
+      A.ok(await p.evaluate(() => document.activeElement.closest('#f-more-pop')))
+      await press('back to the fields', () => p.click('#f-more-pop .back-line'))
+    }
+    await p.keyboard.press('Escape')
+    A.equal(await p.locator('.popwrap > .pop').count(), 0)
+  })
   flow('what the heading of a group says is not said again in its rows, and the panel still says it', 'universities', async (p) => {
     const heads = () => p.locator('.grid th button[data-f]').evaluateAll((l) => l.map((e) => e.dataset.f))
     A.match(await p.textContent('#by'), /Standing/)
