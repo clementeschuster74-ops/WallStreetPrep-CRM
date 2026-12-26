@@ -880,6 +880,102 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('[data-do=starred]')
     A.equal(await p.locator('tbody tr:not(.grouphead, .more)').count(), 1)
   })
+  /* On a list and on a record only the star and the number on its tab are drawn again: the page must be what a full drawing makes. */
+  flow('a star leaves every screen as a full drawing of it would, and draws no list for it', 'home', async (p) => {
+    const bad = await p.evaluate(async () => {
+      const bad = [],
+        $ = (q) => document.querySelector(q),
+        later = () => new Promise((r) => setTimeout(r, 60)),
+        parts = ['main', 'peek', 'nav', 'top', 'bar', 'dialog'],
+        page = () => parts.map((id) => document.getElementById(id).outerHTML),
+        many = (q) => [...document.querySelectorAll(q)],
+        firm = App.D.records.find((r) => r.type === 'firm'),
+        press = (what, q, quick) => {
+          const all = many(q)
+          if (!all.length) return bad.push(`${what}: no star`)
+          for (const b of new Set([all[0], all.at(-1), all[0]])) {
+            const id = b.dataset.id,
+              on = !App.S.stars.includes(id)
+            $('#main').firstElementChild.dataset.drawn = 'no' // a full drawing takes this off
+            b.focus()
+            b.click()
+            const full = !$('#main').firstElementChild?.dataset.drawn
+            if (full === quick) bad.push(`${what}: ${quick ? 'drawn in full' : 'not drawn in full'}`)
+            if (many(`[data-do=star][data-id="${id}"]`).some((x) => x.getAttribute('aria-pressed') !== String(on))) bad.push(`${what}: a star of it was left as it was`)
+            if (quick && document.activeElement !== b) bad.push(`${what}: the focus is gone`)
+            delete $('#main').firstElementChild.dataset.drawn
+            const was = page()
+            App.render()
+            page().forEach((x, i) => x !== was[i] && bad.push(`${what}: ${parts[i]} is not as it should be`))
+          }
+        }
+      for (const [type, o, by] of [['program', {}, 'Firm'], ['program', {}], ['program', { look: 'tracker' }], ['program', { look: 'compare', where: {} }], ['firm', {}, 'Firm group'], ['event', {}], ['school', {}], ['question', {}]]) {
+        const what = [type, o.look, by].filter(Boolean).join(' ')
+        App.openList(type, o)
+        await later()
+        if (by) App.acts.by({ dataset: { f: by } })
+        press(what, '#main [data-do=star]', true)
+        const r = $('#main [data-do=open]')
+        App.openRecord(r.dataset.id)
+        press(what + ' with a record beside it', '#peek [data-do=star]', true)
+        press(what + ' beside a record', '#main [data-do=star]', true)
+        App.S.stars = App.D.records.filter((r) => r.type === type).slice(0, 4).map((r) => r.id)
+        App.acts.starred({ dataset: {} })
+        press(what + ' among the starred', '#main tbody [data-do=star]', false)
+        press(what + ', the record beside the starred', '#peek [data-do=star]', false)
+        App.S.stars = [firm.id]
+      }
+      App.go(firm.id)
+      await later()
+      press('a record', '#main .hero [data-do=star]', true)
+      App.openList('firm')
+      await later()
+      App.acts.chat()
+      press('a list beside the assistant', '#main [data-do=star]', false)
+      App.S.stars = App.D.records.slice(0, 4).map((r) => r.id)
+      App.go('shortlist')
+      await later()
+      press('the shortlist', '#main [data-do=star]', false)
+      return bad
+    })
+    A.deepEqual(bad, [])
+  })
+  flow('a star closes an open menu, plays once, shows on Home, and stays when the server refuses it or the page is read again', 'firms', async (p, { toast }) => {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const star = p.locator('tbody [data-do=star]').first(),
+      n = () => p.textContent('#main [data-do=starred] .count')
+    await p.click('#display')
+    await p.waitForSelector('#display-pop')
+    await star.evaluate((e) => e.click())
+    A.equal(await p.locator('.pop').count(), 0, 'the menu is closed')
+    A.equal(await n(), '1')
+    await star.click()
+    A.equal(await n(), '0')
+    /* On, it plays; what is drawn next does not play it again. */
+    await star.evaluate((e) => e.querySelector('.icon').getAnimations().forEach((a) => a.finish()))
+    const plays = () => star.evaluate((e) => e.querySelector('.icon').getAnimations().filter((a) => a.id === 'star').length)
+    A.equal(await plays(), 0)
+    A.equal(await star.evaluate((e) => (e.click(), e.querySelector('.icon').getAnimations().filter((a) => a.id === 'star').length)), 1)
+    await star.evaluate((e) => e.querySelector('.icon').getAnimations().forEach((a) => a.finish()))
+    await p.evaluate(() => App.render())
+    A.equal(await plays(), 0)
+    await p.evaluate(() => {
+      App.D.mine = true
+      PreviewData.mine = () => Promise.reject(new Error('The CRM is not answering.'))
+    })
+    const second = p.locator('tbody [data-do=star]').nth(1)
+    await second.click()
+    await toast('The CRM is not answering.')
+    A.equal(await n(), '2')
+    A.equal(await second.getAttribute('aria-pressed'), 'true')
+    const name = await p.evaluate(() => Rules.titleOf(App.rec(App.S.stars[0])))
+    await p.evaluate(() => App.go('home'))
+    await p.waitForSelector(`[data-key=hc-stars]:has-text(${JSON.stringify(name)})`)
+    await p.evaluate(() => App.go('firms'))
+    await p.reload()
+    await p.waitForSelector('#main:not([aria-busy]) tbody [data-do=star][aria-pressed=true]')
+    A.equal(await n(), '2')
+  })
   flow('practice: answer, look, next', 'questions', async (p) => {
     await p.click('#look')
     await p.click('[data-to=cards]')

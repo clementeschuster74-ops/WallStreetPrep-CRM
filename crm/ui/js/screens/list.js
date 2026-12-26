@@ -193,22 +193,23 @@
   const counted = (type, v, L) =>
     Query.run(D.records, { type, where: v.own ? v.where : { ...season(type, L.where, v.where), ...v.where } }).length
   /* Kinds that belong together, such as the headhunters, their events and their clients, are tabs of one page. The menu has the first. */
-  const kinOf = (type) => Object.values(T).find((t) => t.family?.includes(type))?.family || [type],
+  const { kinOf } = App,
     allOf = (type) => (kinOf(type).length > 1 ? T[type].tab : T[type].base ? T[type].menu : `All ${R.many(T[type])}`),
     family = (type, own) =>
       kinOf(type).length < 2 ? own : kinOf(type).map((k) => ({ ...(k === type ? own : { name: T[k].tab, on: false, n: D.loaded ? Query.run(D.records, { type: k }).length : undefined }), do: 'kin', data: T[k].many })),
     /* The heading, its icon and the button beside it stay as they are from tab to tab. */
     top = (type) => T[kinOf(type)[0]],
     adds = (type) => html`${icon('plus')}<span class="word">Add ${kinOf(type).length < 2 ? an(T[type]) : html`<span class="sr">${an(T[type])}</span>`}</span>`
-  App.kinOf = kinOf
   on({ kin: (e) => (e.dataset.name === T[state().type]?.many ? App.acts.view({ dataset: { name: 'All' } }) : App.go(e.dataset.name)) })
+  /* The number on the tab Starred. A star puts it right without drawing the list: see drawStar in app.js. */
+  App.starred = (type) => Query.run(D.records, { type, stars: S.stars }).length
   /* Ready-made and saved views, as tabs with their counts. What a saved one can do sits behind its own button. */
   function views(type, L) {
     const l = viewsOf(type),
       now = viewOf(type, L),
       moved = now?.own && !viewIs(now, L, type),
       t = T[type],
-      starred = Query.run(D.records, { type, stars: S.stars }).length
+      starred = App.starred(type)
     const tab = (name, on, n, act) => ({ name: name === 'All' ? allOf(type) : l.find((v) => v.name === name)?.short || name, on, n, do: act, data: name })
     const own = now?.own && !L.stars
     return html`${App.tabs('Views', [...l.flatMap((v) => (v.name === 'All' && !v.own ? family(type, tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view')) : tab(v.name, v.name === now?.name && !L.stars, counted(type, v, L), 'view'))), tab('Starred', L.stars, starred, 'starred')], Query.run(D.records, { type }).length)}

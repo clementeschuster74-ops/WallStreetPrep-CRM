@@ -793,3 +793,98 @@ test('a day is written the same, whichever was written before it', () => {
   for (const day of ['2026-12-31', '2027-01-01', '2026-12-31', '2028-02-29', '2027-02-30', 'soon', ''])
     for (const o of [...shapes, ...shapes]) A.equal(K.show(day, o), plain(day, o))
 })
+/* As the page found a twin before anything was kept: every saved record read again for every question. */
+const searched = (type, values, records) => {
+  const { fold, linkKey, clubKey, titleOf, T } = R,
+    words = (x) => new Set(fold(x).split(' ').filter((w) => w.length > 1 && !['the', 'and', 'of', 'at', 'for', 'program'].includes(w))),
+    alike = (a, b) => {
+      const x = words(a),
+        y = words(b),
+        both = [...x].filter((w) => y.has(w)).length
+      return x.size && y.size ? both / (x.size + y.size - both) : 0
+    },
+    t = T[type],
+    own = records.filter((r) => r.type === type && (!t.parent || fold(r.values[t.parent]) === fold(values[t.parent])))
+  const key = values[t.link] && linkKey(values[t.link])
+  const link = key && records.find((r) => r.type === type && r.values[t.link] && linkKey(r.values[t.link]) === key)
+  if (link && (type === 'program' || type === 'material')) return { record: link, sure: true, why: 'It has the same link.' }
+  const same = own.find((r) => t.same.every((n) => fold(r.values[n]) === fold(values[n])))
+  if (same) return { record: same, sure: true, why: 'It has the same name.' }
+  if (type === 'firm' || type === 'school') {
+    const d = values['Website domain'] && records.find((r) => r.type === type && r.values['Website domain'] === values['Website domain'])
+    if (d) return { record: d, sure: true, why: 'It has the same website.' }
+  }
+  const key2 = type === 'club' && clubKey(values),
+    again = key2 && own.find((r) => clubKey(r.values) === key2)
+  if (again) return { record: again, sure: false, why: 'It may be the same club under another name.' }
+  const near = own
+    .filter((r) => t.same.every((n) => n === t.title || fold(r.values[n]) === fold(values[n])))
+    .map((r) => [alike(titleOf(r), values[t.title]), r])
+    .sort((a, b) => b[0] - a[0])[0]
+  return near && near[0] >= (type === 'question' ? 0.7 : 0.6)
+    ? { record: near[1], sure: false, why: type === 'question' ? 'The wording is close.' : 'The names are close.' }
+    : null
+}
+/* A record's values, and the other ways someone could write them. */
+function written(type, values) {
+  const t = R.T[type],
+    out = [values, {}, copy(values)]
+  for (const n of new Set([...t.same, t.parent, t.title, t.link, 'Website domain'].filter(Boolean))) {
+    const v = values[n] || '',
+      also = [v.toUpperCase(), v.replace(/e/g, 'é'), ` ${v} & Co`, `The ${v}`, `${v} Society`, '', undefined]
+    if (/^http/.test(v)) also.push(`${v}/`, `${v}?utm_source=x`, `${v}?page=2`, `${v}#top`, v.replace('://', '://www.'), 'not a link')
+    for (const w of also) out.push({ ...values, [n]: w }, { [n]: w }, { ...values, [n]: w, [t.link]: '' })
+  }
+  return out
+}
+function sameTwin(type, values, records) {
+  const now = R.twin(type, values, records),
+    was = searched(type, values, records),
+    says = `${type} ${JSON.stringify(values)}`
+  A.equal(now?.record, was?.record, says)
+  A.deepEqual(now && [now.sure, now.why], was && [was.sure, was.why], says)
+}
+test('a twin is the one it always was, and of several the same one', () => {
+  /* Every sample record again under another id, some with fields left out or written another way, so that several win. */
+  const near = (r, i) => {
+      const values = { ...r.values }
+      if (i % 3 === 0) delete values[R.T[r.type].link]
+      if (i % 4 === 0) delete values[R.T[r.type].parent]
+      if (i % 5 === 0) delete values[R.T[r.type].title]
+      values[R.T[r.type].title] &&= values[R.T[r.type].title].toUpperCase() + (i % 2 ? ' Club' : '')
+      return { ...r, id: r.id + '-2', values }
+    },
+    twice = [...SAMPLE, ...SAMPLE.map(near)]
+  let asked = 0
+  for (const records of [SAMPLE, twice, [...twice].reverse(), []])
+    for (const r of SAMPLE)
+      for (const v of written(r.type, r.values)) {
+        sameTwin(r.type, v, records)
+        asked++
+      }
+  A.ok(asked > 10000, `${asked}`)
+})
+test('a twin that is added, or in a new list, is found at once', () => {
+  const club = (id, Club) => ({ id, type: 'club', values: { School: 'Hollis University', Club } }),
+    ask = { School: 'Hollis University', Club: 'Birch Fund' },
+    l = [club('CLB-1', 'Alder Fund')]
+  A.equal(R.twin('club', ask, l), null)
+  l.push(club('CLB-2', 'Birch Fund'))
+  A.equal(R.twin('club', ask, l).record.id, 'CLB-2')
+  A.equal(R.twin('club', ask, [club('CLB-3', 'Cedar Fund'), l[0]]), null)
+  A.equal(R.twin('club', ask, [club('CLB-4', 'Birch Fund'), l[0]]).record.id, 'CLB-4')
+})
+test('a name changed in the preview, which keeps its own records, is asked about as it is now', async () => {
+  const preview = new Function(
+      `const SCHEMA=${src('../../schema.json')};${src('../js/rules.js')};const window={},Kit={today:()=>'2026-12-24',between:(a,b)=>(Date.parse(b)-Date.parse(a))/864e5,plus:(iso,n)=>new Date(Date.parse(iso)+n*864e5).toISOString().slice(0,10),show:String,store:{get:()=>null,set(){}}};
+       ${src('../preview/sample.js')};${src('../preview/store.js')};return {Rules,Data:window.PreviewData}`,
+    )(),
+    { Rules: P, Data } = preview,
+    { records } = await Data.load(),
+    firm = records.find((r) => r.type === 'firm')
+  const add = async (form) => (await Data.add(P.items(form, records, 'AB', '2026-12-24T00:00:00Z'), { approve: true })).results[0]
+  const named = (Firm) => ({ type: 'firm', values: { ...firm.values, Firm, 'Website domain': 'other.example' } })
+  A.equal((await add(named(firm.values.Firm))).result, 'known')
+  A.equal((await add({ record: firm.id, values: { Firm: 'Renamed Invented Firm' } })).result, 'saved')
+  A.equal((await add(named('Renamed Invented Firm'))).record, firm.id)
+})
