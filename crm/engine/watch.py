@@ -28,6 +28,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import boards
 import facts
@@ -51,6 +52,11 @@ RETRY, RETRY_LONGEST = 10 * 60, 3600  # after a fault: no internet, or a broken 
 NO = (401, 403, 429)  # answers that mean: not now, not you
 WORKERS, STOP = 10, 480  # boards at once; seconds after which no further board is started
 VENDORS = re.compile(r'(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|myworkday(jobs|site)\.com|oraclecloud\.com|tal\.net|adp\.com|ultipro\.com|clearcompany\.com|bamboohr\.com|eightfold\.ai|atsondemand\.com|activehosted\.com)$')
+
+
+def day_of(at):
+    """The day it is in New York at that moment. By the clock the records use (UTC) a deadline would be over at 7 or 8 in the evening before."""
+    return dt.datetime.fromisoformat(at).astimezone(ZoneInfo('America/New_York')).date().isoformat()
 
 
 def seconds(at):
@@ -116,7 +122,7 @@ def read(src, seen, sites, at):
         return None, f'answered with error {e.code}'
     except Exception as e:  # one odd board never stops the others
         return None, str(e) if isinstance(e, boards.feeds.FeedError) else f'could not be read ({type(e).__name__})'
-    rows, looked, today, shut, unread = [], seen.setdefault('looked', {}), at[:10], False, 0
+    rows, looked, today, shut, unread = [], seen.setdefault('looked', {}), day_of(at), False, 0
     done = f'{today} {facts.EDITION}'
     forms = seen.get('forms', [])  # postings that took no applications yet: their pages are read every time, the others once a day
     jobs = set(seen.get('jobs', []))  # postings whose page is for a full-time job, though the title only says "Summer 2027"
@@ -195,7 +201,7 @@ class Book:
 
     def __init__(self, public, at):
         plain_places(public)
-        self.public, self.at, self.today = public, at, at[:10]
+        self.public, self.at, self.today = public, at, day_of(at)
         self.programs = [r for r in public['records'] if r['type'] == 'program']
         self.firm = {r['values']['Firm']: r['id'] for r in public['records'] if r['type'] == 'firm'}
         self.count = {'new': 0, 'changed': 0, 'closed': 0, 'review': 0}
@@ -401,7 +407,7 @@ def _run(sources, reader, data, at, every, clock, sites, most, away):
     state = {s['id']: memory['sources'].get(s['id'], {}) for s in sources}
     before = json.dumps(public, ensure_ascii=False)
     seed(public, sources)
-    hot = about_to_open(public, load(data, OPENINGS), at[:10])
+    hot = about_to_open(public, load(data, OPENINGS), day_of(at))
     due = [s for s in sources if seconds(at) >= state[s['id']].get('next', 0) and seconds(at) - seconds(state[s['id']].get('read', '')) >= (pace(s, state[s['id']], at, hot, away) if every is None else every)]
     due = sorted(due, key=lambda s: (s['firm'] not in hot, state[s['id']].get('tried', '')))[:most]  # then whoever has waited longest
     began = clock()
@@ -488,7 +494,7 @@ def leads(found, data=DATA, at=None):
             region, places = boards.where(str(x.get('place', '')), title)
             due, opened = str(x.get('deadline') or ''), str(x.get('opened') or '')
             why = 'its firm is not on the list' if str(x.get('firm')) not in book.firm else wrong or 'not a program we track' if wrong or not program else 'not in the US or UK' if region in ('abroad', '') \
-                else 'its deadline is not a date' if due and intake.read_date(due)[0] != due else 'its opening day is not a date' if opened and intake.read_date(opened)[0] != opened else 'its deadline has passed' if due and due < at[:10] else ''
+                else 'its deadline is not a date' if due and intake.read_date(due)[0] != due else 'its opening day is not a date' if opened and intake.read_date(opened)[0] != opened else 'its deadline has passed' if due and due < book.today else ''
             row = why or dict(title=title, link=link, place=places, region=region, cycle=program[0], kind=program[1], due=due, opened=opened)
             if not why and any(r['values']['Firm'] == x['firm'] and r['values']['Cycle'] == row['cycle'] and fold(r['values']['Program name']) == fold(title) for r in book.programs):
                 why = 'saved already'
