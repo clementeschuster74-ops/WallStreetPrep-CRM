@@ -244,7 +244,18 @@ def write(copy, out):
         call = "get('data/ask.json', 'json')"
         if asker.count(call) != 1 or asker.count("'data/ask.json'") != 1:
             sys.exit('js/ask/asker.js does not load data/ask.json once')
-        code['ask/asker'] = asker.replace(call, f"Data.forAsk('{path}', get('{path}', 'json'))")
+        asker = asker.replace(call, f"Data.forAsk('{path}', get('{path}', 'json'))")
+        # One that brings nothing for 15 seconds is given up and asked for again, so that no question waits for a load that died before it.
+        asker = asker.replace('fetch(path)', 'Data.get(path).then((file) => new Response(file, { status: file ? 200 : 404 }))')
+        # What the first question waits for can come while it is typed. An asker.js without these lines goes on as before.
+        opens = re.compile(r"^( *)ask: \{\n(?= *load: async \(\))", re.M)
+        if len(opens.findall(asker)) == 1 and 'async function know(step)' in asker and 'async function run(k, name, sql)' in asker:
+            asker = opens.sub(lambda m: f"{m[0]}{m[1]}  ready: async () => void (await run(await know(() => {{}}), 'seen', 'SELECT 1')),\n", asker)
+            # A question that finds them still on their way says so, as the one that asks for them does.
+            asker = re.sub(r"^( *)if \(!loading\) \{\n *(step\(.*\))\n", r"\1if (!known) \2\n\1if (!loading) {\n", asker, count=1, flags=re.M)
+        else:
+            print('js/ask/asker.js has another shape: Ask gets ready only with the first question', file=sys.stderr)
+        code['ask/asker'] = asker
     later = [n for n in order if n not in FIRST]
     joined = lambda l: '\n'.join(f'/* {n} */\n{code[n]}' for n in l)
     screens = lambda l, more='': {m[1] for n in l for m in re.finditer(r"\bscreen\(\s*'(\w+)'(.*?)(?=\bscreen\(|\Z)", code[n], re.S) if more in m[2]}
