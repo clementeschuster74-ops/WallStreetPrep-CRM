@@ -615,6 +615,9 @@ class Rules(unittest.TestCase):
         }.items():
             self.assertEqual(boards.where(given, ''), ('US', want), given)
             self.assertEqual(boards.tidy(want), want)
+        self.assertEqual(boards.named('Summer Analyst, AUSTİN and Boſton'), 'Austin, TX; Boston, MA')
+        for given in ('New York, London', 'New York, NY / London', 'London or New York', 'Boston, London, Chicago, IL'):  # what is saved is tidied again on every read
+            self.assertEqual(boards.tidy(boards.tidy(given)), boards.tidy(given), given)
         self.assertEqual(boards.where('London, Greater London, England, United Kingdom', ''), ('UK', 'London, UK'))
         self.assertEqual(boards.where('New York, London, or Hong Kong', ''), ('UK', 'New York, NY; London, UK'))
         self.assertEqual(boards.where('DE - Frankfurt', '')[0], 'abroad')
@@ -769,6 +772,70 @@ class People(Base):
         first = lambda page: [r for r in page['records'] if r['id'] != 'PRG-0002']
         self.assertEqual(first(seen), first(before))  # everything else is as it was
 
+    def test_a_choice_added_to_a_kept_one_does_not_take_it_along(self):
+        firm = next(r for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
+        change = lambda by, n, old, value: self.store.add([dict(id=f'm{n}', kind='change', type='firm', record=firm['id'], label='x', field='Firm type', old=old, value=value, source='', at=self.at, by=by)], approve=True)[0]['result']
+        was = firm['values'].get('Firm type', '')
+        self.assertEqual([change('XLSX', 1, was, 'Hedge fund'), change('AB', 2, 'Hedge fund', 'Hedge fund; Private credit')], ['saved', 'saved'])
+        self.assertEqual(next(r for r in self.store.view()['records'] if r['id'] == firm['id'])['values']['Firm type'], 'Private credit; Hedge fund')
+        seen = self.store.for_ask()
+        self.assertEqual(next(r for r in seen['records'] if r['id'] == firm['id'])['values'].get('Firm type', ''), was)
+        self.assertNotIn('Hedge fund', json.dumps([x for x in seen['activity'] if x['record'] == firm['id']]))
+        reads = lambda: next(r for r in self.store.for_ask()['records'] if r['id'] == firm['id'])['values'].get('Firm type', '')
+        self.assertEqual((change('AB', 3, 'Private credit; Hedge fund', 'Private credit'), reads()), ('saved', 'Private credit'))  # what the person put there, by itself
+        self.assertEqual((change('XLSX', 4, 'Private credit', 'Merchant bank'), change('AB', 5, 'Merchant bank', 'Bulge bracket'), reads()), ('saved', 'saved', 'Bulge bracket'))  # another answer altogether
+
+    def test_an_edit_that_waited_is_judged_by_what_its_writer_saw(self):
+        firm = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
+        send = lambda by, n, type_, record, field, told, value: self.store.add([dict(id=f'w{n}', kind='change', type=type_, record=record, label='x', field=field, old=told, value=value, source='', at=self.at, by=by)], approve=True)[0]['result']
+        reads = lambda record, field: next(r for r in self.store.for_ask()['records'] if r['id'] == record)['values'].get(field, '')
+        self.assertEqual([send('XLSX', 1, 'firm', firm, 'Firm type', 'Elite boutique', 'Hedge fund'), send('CD', 2, 'firm', firm, 'Firm type', 'Hedge fund', 'Merchant bank'),
+                          send('AB', 3, 'firm', firm, 'Firm type', 'Hedge fund', 'Hedge fund; Private credit')], ['saved', 'saved', 'waiting'])  # AB's page still showed the first
+        self.store.decide(self.store.view()['queue'][0]['id'], 'approved')
+        self.assertEqual(reads(firm, 'Firm type'), 'Merchant bank')
+        self.assertEqual(send('XLSX', 4, 'program', 'PRG-0001', 'Location', 'New York, NY', 'Hushed Town'), 'saved')
+        self.store.undo(self.store.view()['activity'][0]['id'])
+        self.assertEqual(send('AB', 5, 'program', 'PRG-0001', 'Location', 'Hushed Town', 'Hushed Town, Boston'), 'waiting')
+        self.store.decide(self.store.view()['queue'][0]['id'], 'approved')
+        self.assertEqual(reads('PRG-0001', 'Location'), 'New York, NY')
+
+    def test_a_choice_of_the_updater_or_of_a_joined_record_may_be_read(self):
+        firm = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
+        send = lambda by, n, record, told, value: self.store.add([dict(id=f'u{n}', kind='change', type='firm', record=record, label='x', field='Firm type', old=told, value=value, source='', at=self.at, by=by)], approve=True)[0]['result']
+        reads = lambda record: next(r for r in self.store.for_ask()['records'] if r['id'] == record)['values'].get('Firm type', '')
+        was = lambda record: next(r for r in self.store.view()['records'] if r['id'] == record)['values'].get('Firm type', '')
+        send('XLSX', 1, firm, was(firm), 'Elite boutique; Hedge fund')
+        send('AB', 2, firm, was(firm), 'Elite boutique; Private credit')  # the updater says Elite boutique too
+        self.assertEqual(reads(firm), was(firm))
+        self.store.add([self.item('firm', {'Firm': n, 'Website domain': f'{n[:4].lower()}.example', **more}) for n, more in (('Left Partners', {'Firm type': 'Private equity'}), ('Kept Partners', {}))], approve=True)
+        gone, kept = (next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == n) for n in ('Left Partners', 'Kept Partners'))
+        self.store.merge(kept, gone)
+        send('AB', 3, kept, 'Private equity', 'Private equity; Private credit')
+        self.assertEqual((was(kept), reads(kept)), ('Private equity; Private credit',) * 2)
+
+    def test_the_names_of_what_the_workbooks_added_are_kept_from_ask(self):
+        """A field, a kind of record and a list, in every file the assistant gets and in what it is told. What people made is there."""
+        kind = lambda name, prefix, field: {'type': fold_(name), 'make': dict(one=name, many=f'{name}s', menu=f'{name} menu', prefix=prefix, title='Title', link='Link', fields=[{'name': 'Title', 'kind': 'text'}, {'name': 'Link', 'kind': 'link'}, {'name': field, 'kind': 'text'}])}
+        fold_ = lambda name: name.replace('-', '')
+        with own_schema():
+            for by, word, prefix in (('XLSX', 'hushed', 'HUS-'), ('AB', 'shared', 'SHA-')):
+                self.store.alter({'list': f'{word} list', 'term': f'{word} choice', 'by': by})
+                self.store.alter({'type': 'club', 'field': {'name': f'{word} tier', 'kind': 'list', 'list': f'{word} list'}, 'by': by})
+                self.store.alter(dict(kind(f'{word}-thing', prefix, f'{word} words'), by=by))
+            self.store.alter({'type': 'sharedthing', 'field': {'name': 'hushed extra', 'kind': 'text'}, 'by': 'XLSX'})
+            self.store.alter({'type': 'club', 'field': {'name': 'Points at a list', 'kind': 'list', 'list': 'hushed list'}, 'by': 'AB'})
+            self.store.alter({'type': 'club', 'field': {'name': 'Points at a kind', 'kind': 'ref', 'to': 'hushedthing'}, 'by': 'AB'})
+            self.store.add([self.item('firm', {'Firm': 'Hushed Harbor', 'Website domain': 'hushed.example'}, by='XLSX')], approve=True)
+            self.store.add([self.item('question', {'Question': 'Why us?'}, by='QZ')])
+            self.store.add([self.item('question', {'Question': 'Why us?'}, by='VKJ', id='another')])
+            seen = self.store.for_ask()
+            with tempfile.TemporaryDirectory() as folder:
+                said = ask.snapshot(Path(folder), seen, {'threads': []})
+                given = said + ''.join(f.read_text(errors='replace') for f in Path(folder).iterdir())
+            self.assertNotRegex(given, '(?i)hushed|XLSX|QZ|VKJ')
+            for word in ('shared list', 'shared choice', 'shared tier', 'shared words', 'shared_things', 'Why us?'):
+                self.assertIn(word, given)
+
     def test_the_workbooks_travel_by_name_to_a_copy_that_numbers_otherwise(self):
         add = lambda by, item: self.store.add([dict(item, by=by)], approve=True)[0]['result']
         n = iter(range(99))
@@ -816,7 +883,7 @@ class People(Base):
         change = lambda type_, record, field, value: dict(id=f'p{field[:3]}{record}', kind='change', type=type_, record=record, label='x', field=field, old='', value=value, source='', by='XLSX', at=self.at)
         with own_schema():
             for c in ({'list': 'Club list tier', 'terms': ['Tier 7', 'Tier 8']}, {'type': 'club', 'field': {'name': 'Club list tier', 'kind': 'list', 'list': 'Club list tier'}},
-                      {'type': 'school', 'field': {'name': 'Wall Street Prep relationship', 'kind': 'text'}}, {'type': 'school', 'field': {'name': 'Career office', 'kind': 'text'}},
+                      {'type': 'school', 'field': {'name': 'Wall Street Prep relationship', 'kind': 'text'}}, {'type': 'school', 'field': {'name': 'Career office', 'kind': 'text', 'ask': 'Secret, for WSP'}},
                       {'list': 'Evidence type', 'terms': ['Employment report', 'Wall Street Prep data']}, {'list': 'Evidence type', 'term': 'WSP survey'},
                       {'type': 'hiring', 'field': {'name': 'Evidence', 'kind': 'list', 'list': 'Evidence type'}}):
                 self.store.alter(dict(c, by='XLSX'))
@@ -826,6 +893,8 @@ class People(Base):
                     add('hiring', {'What it shows': 'Members placed', 'School': 'Lake University', 'Firm': 'Pell River', 'Evidence': 'Employment report', 'Who may see': 'Wall Street Prep only'}),
                     add('material', {'Title': 'Lake plan', 'What it covers': 'Secret, by Wall Street Prep.'}), add('material', {'Title': 'Lake network', 'Link': 'https://network.example', 'What it covers': 'Secret, from the Wall Street Prep club list.'}),
                     add('material', {'Title': 'WSP secret plan', 'Link': 'https://plan.example'}),
+                    *(add('material', {'Title': f'Lake note {n}', 'Link': f'https://note{n}.example', 'What it covers': f'Secret, by {said}.'}) for n, said in enumerate(('WallStreetPrep', 'wallstreetprep.com', 'Wall-Street-Prep', 'Wall St. Prep', 'WSP_2027', 'W.S.P', 'WSPs'))),
+                    add('firm', {'Firm': 'WallStreetPrep secret', 'Website domain': 'secret.example'}),
                     add('question', {'Question': 'Why lakes?'}, quote='Secret, says WSP.')]
             self.assertEqual({x['result'] for x in said}, {'saved'}, said)
             firm = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
@@ -837,9 +906,13 @@ class People(Base):
         self.assertEqual(wrote['school'], {'School': 'Lake University', 'Country': 'United States', 'Website domain': 'lake.example', 'Career office': 'Lake Careers'})
         self.assertEqual(wrote['club'], {'Club': 'Lake Capital', 'School': 'Lake University'})
         self.assertEqual((wrote['hiring']['Evidence'], wrote['hiring']['Who may see']), ('Employment report', 'Wall Street Prep only'))  # who may see it is a rule for readers, not a secret
-        self.assertEqual((wrote['material'], wrote['question']), ({'Title': 'Lake network', 'Link': 'https://network.example'}, {'Question': 'Why lakes?'}))
+        self.assertEqual([r['values'] for r in json.loads(text)['records'] if r['type'] == 'material'], [{'Title': 'Lake network', 'Link': 'https://network.example'}, *({'Title': f'Lake note {n}', 'Link': f'https://note{n}.example'} for n in range(7))])
+        self.assertEqual(wrote['question'], {'Question': 'Why lakes?'})
         self.assertIn({'list': 'Evidence type', 'terms': ['Employment report']}, json.loads(text)['fields'])
-        self.assertEqual(told['left_out']['wall_street_prep'], 8)
+        self.assertIn({'type': 'school', 'field': {'name': 'Career office', 'kind': 'text'}}, json.loads(text)['fields'])  # without its question, so that a copy has a place for the values
+        for fine in ('Cornwall St. Prep School', 'Stonewall Street Prep', 'Wall Street, preparing students'):
+            self.assertIsNone(workbooks.OURS.search(fine), fine)
+        self.assertEqual(told['left_out']['wall_street_prep'], 16)
 
     def test_what_people_said_stays_with_them(self):
         """Out: nothing that only people added, under the workbook's names. In: a workbook row never replaces what a person typed."""

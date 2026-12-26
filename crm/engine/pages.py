@@ -93,6 +93,7 @@ def run(store, every=DAY, sites=None):
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         for part in pool.map(lambda l: look(sorted(l), sites), hosts.values()):
             got.update(part)
+    moved = {a['record']: a['at'] for a in reversed(page['activity']) if a['field'] == 'Application link'}
     for i, x in due.items():
         was = memory['read'].get(i, {})
         here = sorted(q for u, q in x['said'] if says(got.get(u, ('', ''))[0], q))
@@ -100,8 +101,8 @@ def run(store, every=DAY, sites=None):
         dead = [u for u in {x['link'], *(u for u, _ in x['said'])} if got.get(u, ('', ''))[1] == 'gone']
         state = 'gone' if dead else 'changed' if lost else 'says' if here else 'unread'
         problem = next((p for u, p in (got.get(u, ('', '')) for u in sorted({x['link'], *(u for u, _ in x['said'])})) if p), '')
-        shut = got.get(x['link'], ('', ''))[1] == 'gone' and (was.get('shut') or began)
-        memory['read'][i] = dict(tried=began, state=state, at=began if state == 'says' else was.get('at', ''), quotes=sorted({*here, *(q for q in was.get('quotes', ()) if q in {q for _, q in x['said']})}), problem=problem, **({'shut': shut} if shut else {}))
+        shut = got.get(x['link'], ('', ''))[1] == 'gone' and ((was['link'] == x['link'] if 'link' in was else moved.get(i, '') < was.get('tried', '')) and was.get('shut') or began)
+        memory['read'][i] = dict(tried=began, state=state, link=x['link'], at=began if state == 'says' else was.get('at', ''), quotes=sorted({*here, *(q for q in was.get('quotes', ()) if q in {q for _, q in x['said']})}), problem=problem, **({'shut': shut} if shut else {}))
     acted = {}  # {(program, link): when this check closed it for that}, undone or not
     for a in page['activity']:
         if BY in a['by'].split(', ') and a['field'] == 'Status' and a['value'] == 'Closed':
