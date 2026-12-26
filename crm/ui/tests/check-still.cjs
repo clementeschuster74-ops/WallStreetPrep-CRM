@@ -36,8 +36,10 @@ const fill = (many) => {
   })
   return { ...App.D, records: [...App.D.records, ...copies] }
 }
-async function open(w = 1512, h = 860) {
-  const p = await browser.newPage({ viewport: { width: w, height: h } })
+/* A click waits until a menu has stopped moving, so a test that opens many of them has them open at once (`motion`), but for
+   one width. */
+async function open(w = 1512, h = 860, motion = null) {
+  const p = await browser.newPage({ viewport: { width: w, height: h }, reducedMotion: motion })
   p.setDefaultTimeout(6000)
   await p.goto('file://' + path.join(__dirname, '../preview.html'))
   await p.waitForSelector('.homecard a.item')
@@ -184,7 +186,7 @@ describe('still', { concurrency: CPUS }, () => {
 
   for (const w of [1512, 1280, 1100, 390])
     test(`choosing a filter does not move the other filter buttons at ${w}`, async () => {
-      const p = await open(w),
+      const p = await open(w, 860, w === 1100 ? null : 'reduce'), // as people see it where there are the fewest menus to wait for
         bad = []
       const types = await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))
       for (const t of types) {
@@ -267,94 +269,104 @@ describe('still', { concurrency: CPUS }, () => {
       await p.close()
     })
 
-  test('every table holds still: Home, each kind of record and the Tracker', async () => {
-    const p = await open(),
-      bad = []
-    const act = (name, d) => p.evaluate(([n, d]) => App.acts[n]({ dataset: d }), [name, d])
-    const click = (s) => p.evaluate((s) => document.querySelector(s)?.click(), s)
-    const at = await places(p)
-    const walk = async (where, steps) => {
-      await p.waitForTimeout(60)
-      const was = await places(p)
-      A.ok(
-        Object.keys(was).some((k) => /^(column|card)/.test(k)),
-        `${where} shows no table`,
-      )
-      for (const [what, run] of steps) {
-        await run()
-        await p.waitForTimeout(30)
-        /* Discovery programs and full-time jobs have a heading and seasons of their own, and so has what is starred of every kind. */
-        const from = where === 'program' && /the tab (Discovery|Full-time|Starred)/.test(what) ? Object.fromEntries(Object.entries(was).filter(([k]) => !/^(title|count|season)/.test(k))) : was
-        /* Headhunters, their events, their clients and the timing are tabs of one page. Each has its own columns and filters. */
-        const own = await p.evaluate((t) => App.T[t]?.many, where),
-          kin = !!own && (await p.evaluate(() => location.hash.slice(1))) !== own && /^the tab [a-z-]+$/.test(what)
-        bad.push(...same(kin ? Object.fromEntries(Object.entries(from).filter(([k]) => /^(title|bar|tab) /.test(k))) : from, await places(p), `${where}, ${what}`))
-        if (kin) {
-          await p.evaluate((h) => App.go(h), own)
+  /* In five parts, so that they run beside each other. The last takes every kind that no other part names. */
+  const PARTS = [['home', 'tracker'], ['program'], ['firm', 'school'], ['club']]
+  for (const part of [...PARTS, null])
+    test(`every table holds still: ${part?.join(', ') || 'every other kind of record'}`, async () => {
+      const p = await open(),
+        has = (name) => (part ? part.includes(name) : !PARTS.flat().includes(name)),
+        bad = []
+      const act = (name, d) => p.evaluate(([n, d]) => App.acts[n]({ dataset: d }), [name, d])
+      const click = (s) => p.evaluate((s) => document.querySelector(s)?.click(), s)
+      if (!has('home')) await p.evaluate(() => App.acts.star({ dataset: { id: 'FRM-003' } })) // Home does it itself, further down
+      const at = await places(p)
+      const walk = async (where, steps) => {
+        await p.waitForTimeout(60)
+        const was = await places(p)
+        A.ok(
+          Object.keys(was).some((k) => /^(column|card)/.test(k)),
+          `${where} shows no table`,
+        )
+        for (const [what, run] of steps) {
+          await run()
           await p.waitForTimeout(30)
+          /* Discovery programs and full-time jobs have a heading and seasons of their own, and so has what is starred of every kind. */
+          const from = where === 'program' && /the tab (Discovery|Full-time|Starred)/.test(what) ? Object.fromEntries(Object.entries(was).filter(([k]) => !/^(title|count|season)/.test(k))) : was
+          /* Headhunters, their events, their clients and the timing are tabs of one page. Each has its own columns and filters. */
+          const own = await p.evaluate((t) => App.T[t]?.many, where),
+            kin = !!own && (await p.evaluate(() => location.hash.slice(1))) !== own && /^the tab [a-z-]+$/.test(what)
+          bad.push(...same(kin ? Object.fromEntries(Object.entries(from).filter(([k]) => /^(title|bar|tab) /.test(k))) : from, await places(p), `${where}, ${what}`))
+          if (kin) {
+            await p.evaluate((h) => App.go(h), own)
+            await p.waitForTimeout(30)
+          }
         }
       }
-    }
-    await walk('home', [
-      ['a folded card', () => click('.homecard .foldhead')],
-      ['the card again', () => click('.homecard .foldhead')],
-      ['the assistant', () => ask(p)],
-      ['nothing beside it', () => p.keyboard.press('Escape')],
-      [
-        'a star and a viewed record',
-        () =>
-          p.evaluate(() => {
-            App.S.recent = ['FRM-003']
-            App.acts.star({ dataset: { id: 'FRM-003' } })
-          }),
-      ],
-      [
-        'no records at all, then all of them',
-        async () => {
-          await p.evaluate(() => {
-            window.kept = { ...App.D }
-            App.take({ ...App.D, records: [], queue: [] })
-            App.render()
-          })
-          bad.push(...same(at, await places(p), 'home, empty'))
-          await p.evaluate(() => {
-            App.take(window.kept)
-            App.render()
-          })
-        },
-      ],
-    ])
-    for (const t of await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))) {
-      await p.evaluate((t) => App.openList(t), t)
-      const many = await p.evaluate((t) => App.T[t].many, t)
-      const heads = await p.locator('.grid th button[data-f]').evaluateAll((l) => l.map((e) => e.dataset.f))
-      const tabs = await p.locator('.viewbar .tabs button').evaluateAll((l) => l.map((e) => e.dataset.name))
-      await walk(t, [
-        ['a folded group', () => click('.grouphead button')],
-        ['the group again', () => click('.grouphead button')],
-        ['every group folded', () => foldAll(p)],
-        ['every group again', () => foldAll(p)],
-        ...heads.map((f) => [`sort by ${f}`, () => click(`.grid th button[data-f="${f}"]`)]),
-        ...tabs.slice(1).map((n) => [`the tab ${n}`, () => click(`.viewbar .tabs button[data-name="${n}"]`)]),
-        ['all of them', () => p.evaluate((n) => (document.querySelector(`.viewbar .tabs button[data-name="${n}"]`) || document.querySelector('.viewbar .tabs button')).click(), many)],
-        ['more rows', () => act('moreof', {})],
-        ['a search', () => p.fill('#q', 'a')],
-        ['no search', () => p.fill('#q', '')],
-        ['an open record', () => click('td.title a')],
-        ['nothing beside it', () => p.keyboard.press('Escape')],
-      ])
-    }
-    await p.evaluate(() => App.openList('program', { look: 'tracker' }))
-    await walk('tracker', [
-      ['a folded group', () => click('.grouphead button')],
-      ['the group again', () => click('.grouphead button')],
-      ['a firm', () => click('.tracker tbody tr:not(.grouphead) button')],
-      ['a search', () => p.fill('#q', 'a')],
-      ['no search', () => p.fill('#q', '')],
-    ])
-    await p.close()
-    A.deepEqual(bad.slice(0, 30), [], `${bad.length} things moved`)
-  })
+      if (has('home'))
+        await walk('home', [
+          ['a folded card', () => click('.homecard .foldhead')],
+          ['the card again', () => click('.homecard .foldhead')],
+          ['the assistant', () => ask(p)],
+          ['nothing beside it', () => p.keyboard.press('Escape')],
+          [
+            'a star and a viewed record',
+            () =>
+              p.evaluate(() => {
+                App.S.recent = ['FRM-003']
+                App.acts.star({ dataset: { id: 'FRM-003' } })
+              }),
+          ],
+          [
+            'no records at all, then all of them',
+            async () => {
+              await p.evaluate(() => {
+                window.kept = { ...App.D }
+                App.take({ ...App.D, records: [], queue: [] })
+                App.render()
+              })
+              bad.push(...same(at, await places(p), 'home, empty'))
+              await p.evaluate(() => {
+                App.take(window.kept)
+                App.render()
+              })
+            },
+          ],
+        ])
+      const kinds = await p.evaluate(() => Object.keys(App.T).filter((t) => App.D.records.some((r) => r.type === t)))
+      if (part) A.deepEqual(part.filter((name) => !['home', 'tracker', ...kinds].includes(name)), [])
+      for (const t of kinds.filter(has)) {
+        await p.evaluate((t) => App.openList(t), t)
+        const many = await p.evaluate((t) => App.T[t].many, t)
+        const heads = await p.locator('.grid th button[data-f]').evaluateAll((l) => l.map((e) => e.dataset.f))
+        const tabs = await p.locator('.viewbar .tabs button').evaluateAll((l) => l.map((e) => e.dataset.name))
+        await walk(t, [
+          ['a folded group', () => click('.grouphead button')],
+          ['the group again', () => click('.grouphead button')],
+          ['every group folded', () => foldAll(p)],
+          ['every group again', () => foldAll(p)],
+          ...heads.map((f) => [`sort by ${f}`, () => click(`.grid th button[data-f="${f}"]`)]),
+          ...tabs.slice(1).map((n) => [`the tab ${n}`, () => click(`.viewbar .tabs button[data-name="${n}"]`)]),
+          ['all of them', () => p.evaluate((n) => (document.querySelector(`.viewbar .tabs button[data-name="${n}"]`) || document.querySelector('.viewbar .tabs button')).click(), many)],
+          ['more rows', () => act('moreof', {})],
+          ['a search', () => p.fill('#q', 'a')],
+          ['no search', () => p.fill('#q', '')],
+          ['an open record', () => click('td.title a')],
+          ['nothing beside it', () => p.keyboard.press('Escape')],
+        ])
+      }
+      if (has('tracker')) {
+        await p.evaluate(() => App.openList('program', { look: 'tracker' }))
+        await walk('tracker', [
+          ['a folded group', () => click('.grouphead button')],
+          ['the group again', () => click('.grouphead button')],
+          ['a firm', () => click('.tracker tbody tr:not(.grouphead) button')],
+          ['a search', () => p.fill('#q', 'a')],
+          ['no search', () => p.fill('#q', '')],
+        ])
+      }
+      await p.close()
+      A.deepEqual(bad.slice(0, 30), [], `${bad.length} things moved`)
+    })
 
   /* Where the rows on the screen are, by their record. */
   const onScreen = (p) =>

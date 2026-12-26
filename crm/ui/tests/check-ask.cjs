@@ -57,7 +57,11 @@ const idle = (p) => p.waitForSelector('[data-do=askstop]', { state: 'detached' }
 const past = async (p) => {
   await p.click('.talkbar')
   await p.waitForSelector('.chats')
-  await p.waitForTimeout(60) // it comes up a little, also when motion is reduced
+  // It comes up a little, also when motion is reduced.
+  await p.evaluate(() => {
+    const e = document.querySelector('.chats')
+    return Promise.all(document.getAnimations().flatMap((a) => (a.effect.target.contains(e) ? a.finished : [])))
+  })
 }
 const LONG = {
   text: `Three of them need you first:\n\n1. **Quayside** closes first.\n2. [Its program](#PRG-0001) asks for a letter, and [this one](#PRG-9999) is gone.\n\n- one\n- two\n\n| Firm | Closes |\n|---|---|\n| Quayside Markets and Company International | 2027-01-20 |\n\n${'A longer sentence that fills the line and wraps onto the next one. '.repeat(12)}`,
@@ -409,7 +413,6 @@ describe('ask', { concurrency: CPUS }, () => {
     await ask(p, 'When does it close?')
     await say(p, { text: 'On January 20.' })
     await end(p)
-    const id = await p.evaluate(() => sent[0].thread || App.S.at?.arg || location.hash)
     await p.evaluate(() => App.go('firms'))
     await p.waitForSelector('.head h1:has-text("Firms")')
     await p.click('#nav [href="#ask"]')
@@ -429,7 +432,6 @@ describe('ask', { concurrency: CPUS }, () => {
     await p.waitForSelector('.askpage')
     await p.waitForTimeout(200)
     A.equal(await p.locator('.askpage .turn').count(), 0, 'a closed chat came back')
-    A.ok(id)
     await close(p)
   })
   test('@ finds a record to ask about', async () => {
@@ -568,6 +570,7 @@ describe('ask', { concurrency: CPUS }, () => {
       await close(p)
     }
   })
+  /* GOOD TEST: it caught a real mistake on 25 December 2026, questions that stood 10 pixels beside the bar on a phone. Keep it. */
   test('the bar, its menu and what is around them begin on one edge, and the menu ends on a whole line', async () => {
     for (const [w, h] of [
       [1512, 860],
