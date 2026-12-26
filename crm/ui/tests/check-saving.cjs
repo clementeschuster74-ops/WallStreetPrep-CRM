@@ -445,6 +445,50 @@ describe('two computers', () => {
     A.deepEqual((await stars(p)).sort(), ['FRM-002', 'FRM-003', 'FRM-004'])
     await p.context().close()
   })
+  test('every row of a long sheet is saved, in no more at once than the server takes', async () => {
+    const p = await computer(),
+      sent = [],
+      n = 2003,
+      name = (i) => `Quill ${i} Partners`,
+      sheet = async (heads, rows) => {
+        await p.evaluate((text) => App.openAdd({ text }), [heads, ...rows].map((l) => l.join('\t')).join('\n'))
+        await p.waitForSelector('[data-do=saverows]')
+      },
+      save = async (then) => {
+        await p.click('[data-do=saverows]')
+        await p.waitForFunction(() => !App.S.busy)
+        await p.waitForSelector(then)
+      },
+      firms = () => p.evaluate(async () => (await Data.load()).records.filter((r) => /^Quill/.test(r.values.Firm)).map((r) => r.values))
+    p.on('request', (r) => r.url().endsWith('/api/add') && sent.push(r.postDataJSON().items.length))
+    const heads = ['Firm', 'Website domain'],
+      rows = Array.from({ length: n }, (_, i) => [name(i), `quill${i}.example`])
+    await sheet(heads, rows)
+    await save('.done')
+    // What was not read is said once more when the list is gone.
+    A.match(await p.innerText('.done'), /2,000 firms saved[^]*Paste the other 3 next, with the line of headings above them/)
+    await sheet(heads, rows.slice(2000))
+    await save('.done:has-text("3 firms saved")')
+    A.deepEqual((await firms()).map((v) => v.Firm).sort(), rows.map(([v]) => v).sort())
+    // 900 saved firms, three cells of each: 2,700 changes. They go in two saves, and the page says so before the first.
+    await sheet(['Firm', 'HQ', 'Early careers page', 'Notes'], rows.slice(0, 900).map(([v], i) => [v, 'Oslo', `https://quill${i}.example/students`, `Note ${i}`]))
+    A.match(await p.innerText('.savebar'), /The first 666 go now, and the other 234 stay here for the next[^]*Save 666 firms/)
+    await save('#toast:has-text("234 left for the next save")')
+    A.equal(await p.innerText('.many h3'), '234 to add to')
+    A.equal(await p.locator('.many-rows > .change').count(), 200)
+    await save('.done')
+    // Few rows, but more than the 5 MB of one call.
+    await sheet(['Firm', 'Notes'], rows.slice(0, 300).map(([v], i) => [v, `${i} ` + 'é'.repeat(9500)]))
+    A.match(await p.innerText('.savebar'), /The first 2\d\d go now/)
+    await save('#toast:has-text("left for the next save")')
+    await save('.done')
+    A.deepEqual(sent.slice(0, 4), [2000, 3, 1998, 702])
+    A.deepEqual([sent.length, sent[4] + sent[5]], [6, 300])
+    const all = await firms()
+    A.equal(all.length, n)
+    A.equal(all.filter((v) => v.Notes?.endsWith('é')).length, 300)
+    A.deepEqual(all.filter((v) => v.HQ === 'Oslo' && v['Early careers page'] && v.Notes).map((v) => v.Firm).sort(), rows.slice(0, 900).map(([v]) => v).sort())
+  })
   test('a view kept under a group that was split shows its firms, and is sent that way once something changes', async () => {
     const p = await computer(),
       old = 'Private equity, credit and VC'
