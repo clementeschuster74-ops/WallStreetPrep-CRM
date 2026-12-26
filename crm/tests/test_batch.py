@@ -205,6 +205,83 @@ class Batches(unittest.TestCase):
         self.assertEqual(self.both(lambda s: s.decide(s.view()['queue'][0]['id'], 'approved')), 'The saved value changed since. Look again.')
         self.assertEqual(len(self.stores[0].view()['queue']), 1)
 
+    # ---- Undo
+    def test_several_are_undone_together_or_none_is(self):
+        self.open(program(1, 'Analyst', JOB + '1111'), stores=(Store,))
+        s, lines = self.stores[0], lambda: {(a['record'], a['field'], a['value']): a['id'] for a in s.view()['activity']}
+        s.add([change('a', 'Location', 'New York, NY', 'Boston, MA'), change('b', 'Division', '', 'Trading'), added('n', 'Other analyst')], True)
+        self.at += 1
+        s.add([change('c', 'Location', 'Boston, MA', 'Austin, TX')], True)
+        of, kept = lines(), load(s.private, OWN)
+        first, second, division, new_ = of['PRG-0001', 'Location', 'Boston, MA'], of['PRG-0001', 'Location', 'Austin, TX'], of['PRG-0001', 'Division', 'Trading'], of['PRG-A0001', '', 'Other analyst']
+        for bad, why in (([division, new_, first], 'Something newer was saved there. Undo that first.'), ([division, 'nothing'], 'That was already undone.'), ([], 'There is nothing to undo in that.'), ([division, 1], 'There is nothing to undo in that.')):
+            with self.assertRaises(Refused) as said:
+                s.undo(bad)
+            self.assertEqual((str(said.exception), load(s.private, OWN)), (why, kept))
+        with mock.patch.object(store, 'view', side_effect=store.view) as worked:
+            said = s.undo([first, division, first, second, new_])  # in any order, and one named twice
+            self.assertEqual(worked.call_count, 1)
+        self.assertEqual([x['id'] for x in said], [first, division, second, new_])
+        r, = [r for r in s.view()['records'] if r['type'] == 'program']
+        self.assertEqual((r['values']['Location'], r['values'].get('Division', '')), ('New York, NY', ''))
+        self.assertRaises(Refused, s.undo, first)
+
+    def test_undoing_several_is_undoing_each_from_the_newest_on(self):
+        """The same as one call for each, when all of those work. When one of them does not, nothing is undone. The first histories have a record that
+        a person added and the page shows as the updater's: once it is gone, the updater's lines stand by themselves."""
+        places, names, links = ['New York, NY', 'Boston, MA', 'Austin, TX'], [f'Analyst {n}' for n in range(4)], [f'{JOB}100{n}' for n in range(4)]
+        worked = refused = 0
+        for seed in (398, 601, 751, 764, 785, 841, 917, 951, 1187, 1188, *range(50)):
+            rng = random.Random(seed)
+            self.open(program(1, names[0], links[0]), program(2, names[1], links[1]), stores=(Store, Store))
+
+            def both(do):
+                for s in self.stores:
+                    try:
+                        do(s)
+                    except Refused:
+                        pass
+            for step in range(rng.randint(3, 8)):
+                if rng.random() < .7:
+                    self.at += 1
+                if rng.random() < .4:
+                    self.board(rng.choice(('PRG-0001', 'PRG-0002')), *rng.choice([('Location', rng.choice(places)), ('Program name', rng.choice(names)), ('Application link', rng.choice(links))]))
+                programs = [r for r in self.stores[0].view()['records'] if r['type'] == 'program']
+                items = [added(f'n{step}', rng.choice(names), rng.choice(['', *links]))] if rng.random() < .5 else []
+                for i in range(2):
+                    r, (field, some) = rng.choice(programs), rng.choice([('Location', places), ('Program name', names), ('Application link', links)])
+                    items.append(change(f'c{step}{i}', field, r['values'].get(field, ''), rng.choice(some), record=r['id']))
+                at_once = rng.random() < .8
+                both(lambda s: s.add(copy.deepcopy(items), at_once))
+                waiting = self.stores[0].view()['queue']
+                if waiting and rng.random() < .6:
+                    id_, answer = rng.choice(waiting)['id'], rng.choice(('approved', 'approved', 'rejected'))
+                    both(lambda s: s.decide(id_, answer))
+                if rng.random() < .3 and (shown := self.stores[0].view()['activity']):
+                    id_ = rng.choice(shown)['id']
+                    both(lambda s: s.undo(id_))
+            one, each = self.stores
+            lines, share = [a['id'] for a in each.view()['activity'] if not a['undone'] and not a.get('undoes')], rng.choice((.2, .6, 1))
+            some = [i for i in lines if rng.random() < share] or lines[:1]
+            if not some:
+                continue
+            before = load(one.private, OWN)
+            self.assertEqual(before, load(each.private, OWN))
+            self.at += 1
+            try:
+                for i in some:
+                    each.undo(i)
+            except Refused:
+                refused += 1
+                self.assertRaises(Refused, one.undo, some)
+                self.assertEqual(load(one.private, OWN), before)
+                continue
+            worked += 1
+            one.undo(rng.sample(some, len(some)))
+            self.assertEqual(load(one.private, OWN), load(each.private, OWN))
+            self.assertEqual(*({k: v for k, v in s.view().items() if k != 'version'} for s in self.stores))
+        self.assertGreater(min(worked, refused), 10)
+
     # ---- Any batch
     def test_any_batch_says_what_a_full_replay_says(self):
         """Few names and few links, so that much of it collides. Boards answer again on what a person corrected, sometimes from a clock ahead."""

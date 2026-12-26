@@ -113,17 +113,63 @@ const App = (() => {
       .some((x) => !BY[x])
 
   /* ---- Loading and saving ---- */
-  let mineTimer
-  function keepMine() {
+  let mineTimer,
+    sending = Promise.resolve(),
+    agreed = null // the stars and views as the server had them when this page last heard or told
+  const mineNow = () => JSON.parse(JSON.stringify({ stars: S.stars, views: S.saved }))
+  /* What was changed between the two, or null. Only that is sent: the whole would take away what another computer added. */
+  function mineSince(was, now) {
+    const stars = {},
+      views = {},
+      put = (type, name, v) => ((views[type] ||= {})[name] = v)
+    for (const id of was.stars) if (!now.stars.includes(id)) stars[id] = false
+    for (const id of now.stars) if (!was.stars.includes(id)) stars[id] = true
+    for (const type of new Set([...Object.keys(was.views), ...Object.keys(now.views)])) {
+      const a = was.views[type] || [],
+        b = now.views[type] || []
+      for (const v of a) if (!b.some((x) => x.name === v.name)) put(type, v.name, null)
+      for (const v of b) if (JSON.stringify(v) !== JSON.stringify(a.find((x) => x.name === v.name))) put(type, v.name, v)
+    }
+    return Object.keys(stars).length || Object.keys(views).length ? { stars, views } : null
+  }
+  /* The same change made to what the server has. It does this too: keep_mine in engine/store.py. */
+  function withMine(mine, { stars, views }) {
+    const all = { ...mine.views }
+    for (const [type, change] of Object.entries(views)) {
+      const l = all[type] || []
+      all[type] = [
+        ...l.filter((v) => change[v.name] !== null).map((v) => change[v.name] || v),
+        ...Object.values(change).filter((v) => v && !l.some((x) => x.name === v.name)),
+      ]
+    }
+    return {
+      stars: [...mine.stars.filter((id) => stars[id] !== false), ...Object.keys(stars).filter((id) => stars[id] && !mine.stars.includes(id))],
+      views: all,
+    }
+  }
+  /* Both are kept in this browser as one, so that what was not sent yet when a tab was closed is sent the next time. */
+  const keepHere = () => {
     store.set('stars', S.stars)
     store.set('views', S.saved)
-    if (D.mine) {
-      clearTimeout(mineTimer)
-      mineTimer = setTimeout(async () => {
-        await Data.mine({ stars: S.stars, views: S.saved }).catch((e) => toast(e.message))
-        mineTimer = 0
-      }, 400)
+    if (D.mine) store.set('mine', { by: S.me, was: agreed, now: mineNow() })
+  }
+  async function sendMine() {
+    try {
+      const now = mineNow(),
+        change = mineSince(agreed, now)
+      if (change) await Data.mine({ change })
+      agreed = now
+      keepHere()
+    } catch (e) {
+      toast(e.message)
     }
+    mineTimer = 0
+  }
+  function keepMine() {
+    keepHere()
+    if (!D.mine) return
+    clearTimeout(mineTimer)
+    mineTimer = setTimeout(() => (sending = sending.then(sendMine)), 400) // one after the other
   }
   /* Also of a record of which some is still on its way: what it lacks, it goes on waiting for. */
   const copyOf = (x, more) => Object.assign(Object.create(Object.getPrototypeOf(x)), x, more)
@@ -163,10 +209,15 @@ const App = (() => {
     /* Stars and saved views follow the person to any computer. What this browser had goes along the first time. */
     if (!before && data.mine) {
       D.mine = true
-      if (data.mine.stars.length || Object.keys(data.mine.views).length) {
-        S.stars = data.mine.stars
-        S.saved = renamedAll(data.mine.views)
-      } else if (S.stars.length || Object.keys(S.saved).length) keepMine()
+      const none = { stars: [], views: {} },
+        last = store.get('mine', null),
+        first = !last && !data.mine.stars.length && !Object.keys(data.mine.views).length,
+        change = first ? mineSince(none, mineNow()) : last?.by === S.me ? mineSince(last.was, last.now) : null,
+        mine = change ? withMine(data.mine, change) : data.mine
+      agreed = data.mine
+      S.stars = mine.stars
+      S.saved = renamedAll(JSON.parse(JSON.stringify(mine.views))) // a view is changed where it stands, and `agreed` must not change with it
+      change ? keepMine() : keepHere()
     }
     D.byId = new Map(D.records.filter((r) => !r.away).map((r) => [r.id, r]))
     pictures()
@@ -240,32 +291,37 @@ const App = (() => {
   }
   /* Runs one call to the server. What was typed stays until it worked. */
   async function save(run, done) {
-    if (S.busy) return
+    if (S.busy) return toast('The last change is still being saved. Press Save again in a moment.')
     S.busy = 'saving'
     render()
     try {
       const r = await run()
       if (r?.data) takeStill(r.data)
       S.busy = ''
-      done?.(r?.results || [], r)
+      const said = r?.results || [],
+        no = said.filter((x) => x.result === 'refused')
+      /* Nothing of it was saved: the form stays as it is, and says why. Where only some were refused, `done` tells which. */
+      if (no.length && no.length === said.length) toast(`Not saved. ${no[0].why}`)
+      else done?.(said, r)
     } catch (e) {
       S.busy = ''
       toast(e.message)
     }
     render()
   }
+  /* Takes changes back, all of them or none, and answers whether that worked. `what` is said only then. */
   async function undo(ids, what) {
-    for (const id of ids) {
-      try {
-        const r = await Data.undo(id)
-        takeStill(r.data)
-      } catch (e) {
-        toast(e.message)
-        break
-      }
+    let ok = true
+    try {
+      // One save that changed two fields of a record names both changes twice.
+      takeStill((await Data.undo([...new Set(ids)])).data)
+    } catch (e) {
+      toast(e.message)
+      ok = false
     }
     render()
-    if (what) toast(what)
+    if (what && ok) toast(what)
+    return ok
   }
   /* Saves items and says what happened, with a way back. */
   function saveItems(items, { say, done } = {}) {
@@ -273,16 +329,19 @@ const App = (() => {
       () => Data.add(items, { approve: true }),
       (results) => {
         const n = (k) => results.filter((r) => r.result === k).length,
+          no = results.find((r) => r.result === 'refused'),
           saved = results.filter((r) => r.result === 'saved'),
           changes = saved.flatMap((r) => r.changes || [])
         done?.(results)
         const text = saved.length
-          ? say || `${K.plural(saved.length, 'item')} saved`
+          ? (!no && say) || `${K.plural(saved.length, 'item')} saved`
           : n('waiting')
             ? results.find((r) => r.result === 'waiting').why || 'Sent to Updates for someone to check'
             : results.find((r) => r.why)?.why || 'That is already saved.'
         toast(
-          text + (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : ''),
+          text +
+            (saved.length && n('waiting') ? `. ${n('waiting')} went to Updates` : '') +
+            (no ? `${/[.]$/.test(text) ? '' : '.'} ${n('refused')} not saved: ${no.why}` : ''),
           changes.length ? 'Undo' : '',
           () => undo(changes, 'Undone.'),
         )
@@ -1158,8 +1217,12 @@ const App = (() => {
     try {
       const c = await Data.changed()
       newer = !!(c.page && D.page && c.page !== D.page)
-      if (c.version !== (D.next || D).version) hold(await Data.load())
-      else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
+      if (c.version !== (D.next || D).version) {
+        const had = D.version,
+          data = await Data.load()
+        // Something may have been saved here while that was on its way, and it can be from before it. The next look brings the rest.
+        if (!S.busy && D.version === had) hold(data)
+      } else if (Kit.ago(c.checkedAt) !== Kit.ago(D.checkedAt)) {
         D.checkedAt = c.checkedAt
         D.campusAt = c.campusAt ?? D.campusAt
         render()

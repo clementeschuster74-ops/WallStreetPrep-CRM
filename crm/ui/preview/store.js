@@ -77,6 +77,26 @@ window.PreviewData = (() => {
     D.activity.unshift(a)
     return a.id
   }
+  /* Why the server would not take an item, or nothing: the checks of `receive` and `sound` in engine/intake.py. What it refuses
+     is in no list afterwards, so the screen has to say so and keep what was typed. */
+  const LINK = /^https?:\/\/[^\s<>"\\^`{|}\x00-\x1f\x7f]+$/i,
+    unread = (v) => !!v && (!LINK.test(v) || !!R.readLink(v).problem)
+  function refused(x) {
+    const change = x.kind === 'change'
+    if (!R.sound(x) || (x.quote || '').length > 600 || unread(x.source)) return 'It is not in a shape this page can read.'
+    if (change && rec(x.record)?.type !== x.type) return 'That record is not saved here.'
+    const named = R.person(x.note || '') || R.person(x.quote || '')
+    if (named) return named
+    for (const f of R.T[x.type].fields) {
+      if (change && f.name !== x.field) continue
+      const v = change ? x.value : x.values[f.name],
+        wrong =
+          R.check(x.type, f.name, v, Kit.today()).problem ||
+          (f.kind === 'link' && unread(v) && 'That is not a link. It should start with https://')
+      if (wrong) return change ? wrong : `${f.name}: ${wrong}`
+    }
+    return change && !x.value ? 'A value can be corrected here, not emptied.' : ''
+  }
   function write(x) {
     // x is an item as Rules.items makes it
     if (x.kind === 'new') {
@@ -127,6 +147,11 @@ window.PreviewData = (() => {
       await wait(220)
       const results = []
       for (const x of [...items].sort((a, b) => !!a.needs - !!b.needs)) {
+        const why = refused(x)
+        if (why) {
+          results.push({ id: x.id, result: 'refused', why })
+          continue
+        }
         const stop = R.concerns(x, [], D.records, Kit.today()).find(
           (c) => c.stop && !c.record && !/is not saved\.$/.test(c.text),
         )
@@ -171,13 +196,18 @@ window.PreviewData = (() => {
       D.queue = D.queue.filter((x) => x !== q)
       return out([res])
     },
-    async undo(aid) {
+    async undo(ids) {
       await wait(120)
-      const a = D.activity.find((x) => x.id === aid)
-      if (!a || a.undone) return out([])
-      const r = rec(a.record)
-      a.undone = now()
-      if (r) {
+      const l = D.activity.filter((x) => ids.includes(x.id)) // the newest first, as they are kept
+      // The server refuses these two as well, and then takes none of them back: Store.undo in engine/store.py.
+      if (l.length < ids.length || l.some((a) => a.undone)) throw new Error('That was already undone.')
+      for (const a of l)
+        if (D.activity.slice(0, D.activity.indexOf(a)).some((x) => x.record === a.record && !x.undone && !l.includes(x) && (!a.field || x.field === a.field)))
+          throw new Error('Something newer was saved there. Undo that first.')
+      for (const a of l) {
+        const r = rec(a.record)
+        a.undone = now()
+        if (!r) continue
         if (!a.field) D.records = D.records.filter((x) => x !== r)
         else {
           if (a.old) r.values[a.field] = a.old
@@ -186,7 +216,7 @@ window.PreviewData = (() => {
           D.records = [...D.records]
         }
       }
-      return out([{ id: aid, result: 'undone' }])
+      return out(l.map((a) => ({ id: a.id, result: 'undone' })))
     },
     async read(url) {
       await wait(700)

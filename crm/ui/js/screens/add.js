@@ -50,9 +50,14 @@
   }
 
   App.openAdd = ({ type, raw = {}, text = '' } = {}) => {
-    const keep = !type && !text && (A.text || A.draft || A.rows) && !A.done
-    if (!keep) A = S.add = blank()
-    if (type) A.draft = start(type, { raw: { ...raw } })
+    const d = A.draft,
+      /* A form that was closed by accident and is asked for again, by the same button or for the same firm. */
+      same =
+        type && !A.done && d?.type === type && !d.record && (d.touched.length || d.sourceTouched || d.parent) &&
+        Object.entries(raw).every(([n, v]) => d.raw[n] === v),
+      keep = !type && !text && (A.text || d || A.rows) && !A.done
+    if (!keep && !same) A = S.add = blank()
+    if (type && !same) A.draft = start(type, { raw: { ...raw } })
     if (text) A.text = text
     App.show('add')
     if (text) taken()
@@ -358,7 +363,22 @@
     App.save(
       async () => Data.add(await Form.upload(Form.toItems(d, J)), { approve: !J.waits }),
       (results) => {
-        const main = results.at(-1)
+        const main = results.at(-1),
+          no = results.find((r) => r.result === 'refused')
+        if (no) {
+          /* Part of it was saved. The rest stays in the form, with the reason. */
+          const ids = results.flatMap((r) => r.changes || [])
+          if (d.parent && results[0] !== no) {
+            d.raw[d.parent.field] = J.out[d.parent.field] // the firm or university is saved by now, so it is picked
+            d.parent = null
+          }
+          return App.toast(`Not all of it was saved. ${no.why}`, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'))
+        }
+        if (A.draft !== d) {
+          // Another form was started while this one was being saved: that one stays, and the message says what became of the first.
+          const ids = results.flatMap((r) => r.changes || [])
+          return App.toast(`${title}: ${main?.result === 'waiting' ? 'sent to Updates' : 'saved'}`, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'))
+        }
         A = S.add = {
           ...blank(),
           done: {
@@ -437,7 +457,7 @@
         r.gone
           ? ''
           : html`<li data-key="many-${i}" class="${r.state}"><header><span class="pill ${STATE[r.state][1]}">${STATE[r.state][0]}</span><b>${r.values[t.title] || 'No name yet'}</b><button class="iconbtn" data-do="droprow" data-i="${i}" aria-label="Take out row ${i + 1}">${icon('close')}</button></header>
-        ${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map((c) => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
+        ${r.refused ? html`<p class="bad" role="alert">Not saved. ${r.refused}</p>` : ''}${r.state === 'same' ? '' : r.record ? html`<p class="hint">Adds ${r.changes.map((c) => html`<b>${R.label(R.fieldOf(m.type, c))}</b>`).map((x, j) => html`${j ? ', ' : ''}${x}`)} to the one that is saved.</p>` : r.near ? html`<p class="hint">Close to one that is saved: ${R.nameOf(r.near)}. Take this out if it is the same.</p>` : ''}
         ${r.state === 'same' ? '' : html`<div class="cells">${m.map.filter((c) => c !== t.title || r.problems[c]).map((c) => cell(r, i, c))}</div>`}</li>`,
       )}</ol></section>
       <footer class="savebar"><p>${n('fix') ? `${plural(n('fix'), 'row')} to fix ${n('fix') === 1 ? 'stays' : 'stay'} here. ` : ''}${!go ? '' : App.may('save') ? `Saved at once. You can undo it.${left ? ` ${plural(left, 'row has', 'rows have')} no public page yet.` : ''}` : 'Someone checks them in Updates first.'}</p><button class="btn main" data-do="saverows" aria-disabled="${!go}" ${S.busy ? html`aria-busy="true"` : ''}>Save ${plural(go, t.one, R.many(t))}</button></footer>`
@@ -448,35 +468,47 @@
     if (!go.length) return
     const at = new Date().toISOString(),
       t = T[m.type]
-    const items = go.flatMap((r) =>
-      R.items(
-        {
-          type: m.type,
-          record: r.record?.id,
-          values: r.record ? Object.fromEntries(r.changes.map((n) => [n, r.values[n]])) : r.values,
-          source: r.source,
-        },
-        D.records,
-        S.me,
-        at,
-      ),
-    )
+    const of = new Map(), // the row each item is from
+      items = go.flatMap((r) => {
+        const l = R.items(
+          {
+            type: m.type,
+            record: r.record?.id,
+            values: r.record ? Object.fromEntries(r.changes.map((n) => [n, r.values[n]])) : r.values,
+            source: r.source,
+          },
+          D.records,
+          S.me,
+          at,
+        )
+        for (const x of l) of.set(x.id, r)
+        return l
+      })
     App.save(
       async () => Data.add(await Form.upload(items), { approve: true }),
       (results) => {
+        const no = new Map(results.filter((r) => r.result === 'refused').map((r) => [of.get(r.id), r.why]))
+        const here = A.rows === m // or another form was started while these were being saved: that one stays
         go.forEach((r) => {
-          r.gone = true
+          if (!no.has(r) || !here) return (r.gone = true)
+          const i = m.rows.indexOf(r)
+          rejudge(i, {}) // what was saved of it is no change any more
+          m.rows[i].refused = no.get(r)
         })
-        const kept = live().filter((r) => r.state === 'fix').length,
+        const kept = !here || live().some((r) => r.state !== 'same'),
           ok = results.filter((r) => r.result === 'saved'),
-          wait = results.filter((r) => r.result === 'waiting').length,
+          wait = new Set(results.filter((r) => r.result === 'waiting').map((r) => of.get(r.id))).size,
           ids = ok.flatMap((r) => r.changes || []),
           say =
-            [ok.length && `${plural(go.length - wait, t.one, R.many(t))} saved`, wait && `${wait} sent to Updates`]
+            [
+              ok.length && `${plural(go.length - no.size - wait, t.one, R.many(t))} saved`,
+              wait && `${wait} sent to Updates`,
+              no.size && `${no.size} not saved`,
+            ]
               .filter(Boolean)
               .join(', ') || 'Those were already saved.'
         if (kept) App.toast(say, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'))
-        else A = S.add = { ...blank(), done: { title: say, type: m.type, many: true, results, waits: !ok.length } }
+        else A = S.add = { ...blank(), done: { title: say, type: m.type, many: true, results, waits: !!wait && !ok.length, known: !ok.length && !wait && 'Nothing was added.' } }
       },
     )
   }
@@ -638,7 +670,7 @@
         ?.focus()
     },
     undoadd: async (e) => {
-      await App.undo(e.dataset.ids.split(' '), 'Undone. Nothing was kept.')
+      if (!(await App.undo(e.dataset.ids.split(' '), 'Undone. Nothing was kept.'))) return
       A = S.add = blank()
       render()
     },

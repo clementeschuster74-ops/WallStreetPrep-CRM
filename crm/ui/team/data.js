@@ -390,7 +390,9 @@ const Data = (() => {
     more()
     tidy(new Set([files.records, files.history, ...packs.map((p) => p.path)]))
   }
-  let scripts
+  let scripts,
+    askReady,
+    quiet = false // what Ask loads now is for no question yet
   return {
     preview: false,
     can,
@@ -401,12 +403,12 @@ const Data = (() => {
     get,
     gone,
     renewed,
-    /* For Ask, whose file is loaded by its own script (pack.py puts this around it). */
-    forAsk: (path, got) =>
+    /* For Ask, whose file is loaded by its own script (pack.py puts this around it). Nobody who only opened Ask is told of it. */
+    forAsk: (path, got, unasked = quiet) =>
       got.catch(async (e) => {
         if (await gone(path)) {
           e.message = renewed().message
-          App.toast(e.message, 'Load it again', () => location.reload())
+          if (!unasked) App.toast(e.message, 'Load it again', () => location.reload())
         }
         throw e
       }),
@@ -453,8 +455,21 @@ const Data = (() => {
     fileUrl: () => '',
     mine: async () => ({}),
     check: async () => null,
+    /* The first question needs the records and the database of Ask, which take seconds on a slow phone. They come as soon as Ask is
+       opened, and so while it is typed, but never before what the screen shows. Whatever goes wrong here goes wrong again for the
+       question, which says so. */
     get ask() {
-      return Asker.ask
+      const { ask } = Asker
+      if (ask.ready)
+        askReady ||= (async () => {
+          while (!idle) await later(200)
+          if (navigator.connection?.saveData) return
+          quiet = true
+          const ready = ask.ready()
+          quiet = false
+          await ready
+        })().catch(() => {})
+      return ask
     },
     NO,
     AGAIN,
