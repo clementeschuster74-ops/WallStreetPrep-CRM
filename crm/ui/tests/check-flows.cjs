@@ -58,6 +58,41 @@ const flow = (name, hash, run, o = {}) =>
     await p.fill('#addbox', text)
   }
 
+  flow('what is drawn again as it was takes back what was done to it by hand, and equal neighbours both stay', 'home', async (p) => {
+    const got = await p.evaluate(() => {
+      const at = document.body.appendChild(document.createElement('div')),
+        $ = (q) => at.querySelector(q),
+        markup = new Kit.Safe(
+          '<div><p><input id="tick" type="checkbox"><input id="ticked" type="checkbox" checked><input id="word" value="Alder"></p>' +
+            '<p><textarea id="note">Alder</textarea><select id="pick"><option>One</option><option selected>Two</option></select></p>' +
+            '<details id="more"><summary>More</summary>Rest</details><p><b id="mark" class="a">Alder</b></p>' +
+            '<ul><li data-key="k">1</li><li data-key="k">2</li></ul></div>',
+        ),
+        now = () => [$('#tick').checked, $('#ticked').checked, $('#word').value, $('#note').value, $('#pick').value, $('#more').open, $('#mark').outerHTML, $('ul').textContent]
+      Kit.draw(at, markup)
+      const was = now(),
+        parts = ['#tick', '#word', '#more', '#mark', 'ul'].map($)
+      $('#tick').checked = true
+      $('#ticked').checked = false
+      $('#word').value = $('#note').value = 'Birch'
+      $('#pick').value = 'One'
+      $('#more').open = true
+      $('#mark').style.left = '5px'
+      $('#mark').classList.add('b')
+      $('#mark').firstChild.splitText(2)
+      const hand = now()
+      Kit.draw(at, markup)
+      const again = now(),
+        same = ['#tick', '#word', '#more', '#mark', 'ul'].every((q, i) => $(q) === parts[i])
+      at.remove()
+      return { was, hand, again, same }
+    })
+    A.deepEqual(got.was, [false, true, 'Alder', 'Alder', 'Two', false, '<b id="mark" class="a">Alder</b>', '12'])
+    got.was.slice(0, 7).forEach((x, i) => A.notEqual(got.hand[i], x))
+    A.deepEqual(got.again.map((x) => (typeof x === 'string' ? x.replace(' style=""', '') : x)), got.was)
+    A.ok(got.same, 'the same parts, not new ones')
+  })
+
   /* Programs stand in one row for each firm. Under each firm's own heading every program has a row of its own. */
   const apart = (p) => p.evaluate(() => App.acts.by({ dataset: { f: 'Firm' } }))
   flow(
