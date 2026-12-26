@@ -698,7 +698,7 @@
       A.found = null
       A.draft = start(type, { raw: title && title.length < 200 ? { [T[type].title]: title } : {} })
       A.text = ''
-      render()
+      App.redraw(document.getElementById('dialog'))
       open('#dialog .draft', from)
       document.getElementById(Form.idOf('add', T[type].fields[0].name))?.focus()
     },
@@ -717,7 +717,7 @@
       if (l && !raw[T[type].link] && T[type].link) raw[T[type].link] = l
       S.pop = ''
       A.draft = start(type, { raw, source: was.source })
-      render()
+      App.redraw(document.getElementById('dialog'))
       open('#dialog .draft .fields')
       document.getElementById('astypes')?.focus()
     },
@@ -725,7 +725,7 @@
       const n = e.dataset.f
       A.draft.open.push(n)
       if (A.draft.record) A.draft.raw[n] ??= App.rec(A.draft.record).values[n] || ''
-      render()
+      App.redraw(document.getElementById('dialog'))
       const i = document.getElementById(Form.idOf('add', n))
       Motion.unfold(i?.closest('.field'))
       ;(i?.matches('.pick') ? i.querySelector('input') : i)?.focus()

@@ -993,6 +993,7 @@ const App = (() => {
       r = cell && rec(S.cell.id)
     if (r) K.draw(cell, App.editor(r, R.fieldOf(r.type, S.cell.f)))
     else if (S.dialog && !S.pop && !S.menu && e?.closest('#dialog')) dialog()
+    else if (S.edit && S.cell?.in === 'record' && e?.closest('#peek')) return drawPeek()
     else return render()
     drawn.forEach((f) => f())
   }
