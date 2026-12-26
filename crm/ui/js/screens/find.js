@@ -1,7 +1,7 @@
 /* Search: every record and every action by name, from the keyboard. A screen adds its own actions with App.offers, each one
    [group, name, icon, what it runs, its key, other words people use for it]. The keys people can press are listed here too. */
 {
-  const { D, S, R, T, on, onInput, render } = App,
+  const { D, S, R, T, on, onInput } = App,
     { html, icon } = Kit
   let F = { q: '', at: 0 }
   const CTRL = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ ' : 'Ctrl ',
@@ -74,6 +74,10 @@
     ['help', 'Keyboard shortcuts', 'keys', () => App.show('hotkeys'), '?', 'help keys'],
     ...(D.me ? [['help', 'Sign out', 'leave', () => App.acts.signout()]] : []),
   ])
+  /* The records for what is typed, kept while the arrow keys go through them. */
+  let had = {}
+  const found = (q) =>
+    (had = had.q === q && had.of === D.records && had.n === D.records.length ? had : { q, of: D.records, n: D.records.length, l: R.search(q, D.records, 8) }).l
   function results() {
     const q = F.q.trim(),
       f = R.fold(q).split(' ').filter(Boolean),
@@ -82,7 +86,7 @@
         return f.every((w) => t.includes(' ' + w))
       }
     const recs = q && D.loaded
-        ? R.search(q, D.records, 8).map((r) => [
+        ? found(q).map((r) => [
             'records',
             R.titleOf(r),
             r,
@@ -101,7 +105,7 @@
     if (!x) return
     S.dialog = ''
     F = { q: '', at: 0 }
-    render()
+    App.dialog()
     x[3]()
   }
   App.dialogs.find = {
@@ -145,7 +149,7 @@
         line = () => document.getElementById('find-' + F.at),
         was = Motion.ground(line())
       F.at = (F.at + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
-      render()
+      App.dialog()
       line()?.scrollIntoView({ block: 'nearest' })
       // One step slides. A held key, or the jump from one end to the other, is at once.
       if (!e.repeat && Math.abs(F.at - from) === 1) Motion.slide(line(), was)
