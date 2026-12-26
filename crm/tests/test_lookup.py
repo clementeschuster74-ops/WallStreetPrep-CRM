@@ -99,9 +99,12 @@ class Asked(unittest.TestCase):
         saved = lookup.Saved(dict(SEEN, records=RECORDS + own), TODAY)
         held = lambda r: lookup.held(r, 'Firm type', saved)
         self.assertEqual([held(r) for r in own], ['Private equity; Private credit', 'Private equity; Private credit', 'Private credit', 'Private equity', 'Private credit'])
-        for q, want in (('Which private equity firms do we have?', ['FRM-009']), ('Which private credit firms do we have?', ['FRM-009']), ('Which venture capital firms do we have?', [])):
+        for q, want in (('Which private equity firms do we have?', ['FRM-009']), ('Which private credit firms do we have?', ['FRM-009']), ('Which venture capital firms do we have?', []), ('Which growth equity firms do we have?', [])):
             got, no = lookup.answer(dict(SEEN, records=RECORDS + own), q, None, (), TODAY)
             self.assertEqual((no, got['records']), ('', want), q)
+        growth = [*RECORDS, firm, record('FRM-010', 'firm', Firm='Wick Growth', Firm_type='Growth equity')]
+        for q, want in (('Which private equity firms do we have?', ['FRM-009', 'FRM-010']), ('Which growth equity firms do we have?', ['FRM-010'])):  # growth equity is in the private equity group
+            self.assertEqual(lookup.answer(dict(SEEN, records=growth), q, None, (), TODAY)[0]['records'], want, q)
 
     def test_whose_recruiting(self):
         where = lambda q: self.ask(q)[0]['view']['where'].get('Region')

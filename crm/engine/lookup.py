@@ -33,6 +33,7 @@ KINDS = {
 IB = 'Investment banking: M&A and coverage'
 BANKS = ['Bulge bracket', 'Elite boutique', 'Merchant bank', 'Middle market bank', 'Regional bank', 'Commercial bank', 'Industry or regional boutique']
 BOUTIQUES = ['Elite boutique', 'Industry or regional boutique']
+EQUITY = SCHEMA['firmGroups']['Private equity']  # growth equity too, as on the page
 KINDS_OF = ('Internship', 'Discovery program', 'Full-time')  # what a program is, by its season: programKind in ui/js/rules.js
 SAYS = {
     'program': {
@@ -45,7 +46,7 @@ SAYS = {
         'junior': ('Year of study', ['Penultimate year']), 'senior': ('Year of study', ['Final year']), 'freshman': ('Year of study', ['First year']), 'freshmen': ('Year of study', ['First year']), 'sophomore': ('Year of study', ['Second year']),
         'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'canadian': ('Region', ['Canada']), 'europe': ('Region', ['UK', 'Europe']), 'european': ('Region', ['UK', 'Europe']), 'us and canada': ('Region', ['US', 'Canada']), 'north american': ('Region', ['US', 'Canada']), 'rolling basis': ('Review type', ['Rolling']),
     },
-    'firm': {'bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES), 'pe fund': ('Firm type', ['Private equity']), 'private equity fund': ('Firm type', ['Private equity']), 'investment bank': ('Segment', ['Investment bank']), 'middle market': ('Firm type', ['Middle market bank'])},
+    'firm': {'bank': ('Firm type', BANKS), 'boutique': ('Firm type', BOUTIQUES), 'private equity': ('Firm type', EQUITY), 'pe': ('Firm type', EQUITY), 'pe fund': ('Firm type', EQUITY), 'private equity fund': ('Firm type', EQUITY), 'investment bank': ('Segment', ['Investment bank']), 'middle market': ('Firm type', ['Middle market bank'])},
     'club': {
         'investment banking': ('Type', ['IB']), 'investing': ('Type', ['Investing/Fund']), 'investment': ('Type', ['Investing/Fund']), 'private equity': ('Type', ['PE/VC']), 'venture capital': ('Type', ['PE/VC']), 'pe': ('Type', ['PE/VC']), 'quant': ('Type', ['Quant/Trading']), 'trading': ('Type', ['Quant/Trading']),
         'fall': ('Takes new members', ['Fall', 'Fall and spring']), 'spring': ('Takes new members', ['Spring', 'Fall and spring']),

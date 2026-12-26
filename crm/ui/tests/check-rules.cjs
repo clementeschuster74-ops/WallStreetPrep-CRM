@@ -678,9 +678,10 @@ test('every type of firm is in one group, and the groups stand in the order of t
   A.deepEqual(Object.keys(g).filter((k) => !R.schema.lists['Firm group'].includes(k)), [])
   for (const t of R.schema.lists['Firm type']) A.ok(Object.values(g).flat().filter((x) => x === t).length <= 1, t)
   A.equal(R.groupOf('Regional bank'), 'Middle market')
+  A.deepEqual(R.groupsOf(['Private equity', 'Growth equity', 'Venture capital']), ['Private equity', 'Venture capital'], 'growth equity is with private equity, once')
   A.ok(R.rank(['a', 'b'], 'new') > R.rank(['a', 'b'], 'b'), 'a choice the page does not know yet comes last, not first')
   // Banks first and trading last, the same in both lists, so that neither way of grouping puts a type out of its place.
-  A.deepEqual(R.schema.lists['Firm group'], ['Bulge bracket', 'Elite boutique', 'Middle market', 'Merchant bank', 'Private equity', 'Growth equity', 'Venture capital', 'Private credit', 'Growth equity or VC, to sort', 'Hedge fund', 'Asset and wealth management', 'Consulting, tax and audit', 'Other', 'Trading and quant'])
+  A.deepEqual(R.schema.lists['Firm group'], ['Bulge bracket', 'Elite boutique', 'Middle market', 'Merchant bank', 'Private equity', 'Venture capital', 'Private credit', 'Growth equity or VC, to sort', 'Hedge fund', 'Asset and wealth management', 'Consulting, tax and audit', 'Other', 'Trading and quant'])
   A.deepEqual(R.schema.lists['Firm type'], R.schema.lists['Firm group'].flatMap((k) => g[k]))
 })
 test('a firm that does several things is in each of those groups, and its program where it is for', () => {

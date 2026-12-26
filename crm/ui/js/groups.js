@@ -3,7 +3,7 @@ const Groups = (() => {
   const R = Rules,
     TINTS = 10
   const ORDER = [4, 1, 3, 8, 0, 5, 2, 7, 6, 9] // the tints of css/app.css, set so that neighbors in a list differ and a firm type is not mistaken for another kind of tag
-  const FIRMS = [4, 1, 3, 8, 0, 5, 2, 7, 9, 6] // the same, with gray for the firms that are still to be sorted
+  const FIRMS = [4, 1, 3, 8, 0, 5, 2, 9, 7, 6] // the same, with gray for the firms that are still to be sorted
   const tint = (f, v) => {
     const l = f?.kind === 'list' && R.schema.lists[f.list]
     if (f?.list === 'Standing' && l.includes(v)) return [0, 5, 3, 9][l.indexOf(v)] ?? 9 // the lowest is gray
