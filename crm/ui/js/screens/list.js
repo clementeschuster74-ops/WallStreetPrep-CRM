@@ -1379,3 +1379,145 @@
     return true
   })
 }
+/* Motion of the lists: what was pressed says where things come from. A press notes what stands on the page; after the
+   drawing, only what that press changed moves. Typing, sorting and filtering leave the rows alone. */
+{
+  const { S } = App,
+    SWITCH = '.tabs,.seg',
+    UNFOLDS = '[data-do=shut],[data-do=bank],[data-do=trackopen]',
+    ROWS = 'tbody > tr:not(.grouphead), .homecard > :not(h3)'
+  const all = (s, of = document) => [...of.querySelectorAll(s)],
+    length = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) * 1000
+  /* The chosen button of a row of choices, from the start of the row, so a row that scrolled changes nothing. */
+  const spot = (b, row, face) => {
+    const r = b.getBoundingClientRect(),
+      o = row.getBoundingClientRect(),
+      now = getComputedStyle(b, face).transform, // still on its way: it goes on from there
+      m = new DOMMatrix(now === 'none' ? '' : now)
+    return { x: r.left - o.left + row.scrollLeft + m.e, y: r.top - o.top + row.scrollTop + m.f, w: r.width * m.a }
+  }
+  const faceOf = (row) => (row.matches('.seg') ? '::before' : '::after'),
+    rowOf = (p) => document.querySelector(`#${p.root} [aria-label="${CSS.escape(p.label)}"]:is(${SWITCH})`)
+  let press = null
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const e = ev.target.closest('[data-do]')
+      if (!e || e.getAttribute('aria-disabled') === 'true') return
+      press = { at: Date.now(), do: e.dataset.do, e }
+      const row = e.closest(SWITCH),
+        on = row?.querySelector('[aria-pressed="true"]')
+      if (on)
+        press.glide = {
+          root: row.closest('#main,#peek,#dialog')?.id || 'main',
+          label: row.getAttribute('aria-label'),
+          name: on.textContent,
+          ...spot(on, row, faceOf(row)),
+        }
+      if (e.matches(`${UNFOLDS},[data-do=shutall]`))
+        Object.assign(press, {
+          rows: new Set(all(ROWS)),
+          open: new Map(all(UNFOLDS).map((b) => [b, b.getAttribute('aria-expanded')])),
+          within: e.dataset.do !== 'shutall' && e.closest('tbody, section'),
+        })
+    },
+    true,
+  )
+  /* The line or the face goes from the old choice to the new one. */
+  function glide(p) {
+    const row = rowOf(p),
+      on = row?.querySelector('[aria-pressed="true"]')
+    if (!on || on.textContent === p.name) return false
+    const face = faceOf(row),
+      to = spot(on, row, 'none')
+    on.animate(
+      [{ transform: `translate(${p.x - to.x}px, ${p.y - to.y}px) scaleX(${p.w / to.w})` }, { transform: 'none' }],
+      {
+        duration: length('--glide'),
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        pseudoElement: face,
+      },
+    )
+    return true
+  }
+  /* The arrow turns, and what the press brought out comes down from under the row above it: the first dozen, together. */
+  function unfold({ rows, open, within }) {
+    for (const [b, was] of open) {
+      const is = b.getAttribute('aria-expanded'),
+        arrow = b.querySelector(':scope > .icon')
+      if (!b.isConnected || is === was || !arrow) continue
+      const from = b.matches('.foldhead') ? (is === 'true' ? '-90deg' : '90deg') : is === 'true' ? '0deg' : '180deg'
+      Motion.play(arrow, [{ rotate: from }, {}], { name: 'turn' })
+    }
+    all(ROWS)
+      .filter((r) => !rows.has(r) && (!within || within.contains(r)))
+      .slice(0, 12)
+      .forEach((r, i) =>
+        Motion.play(
+          r,
+          [
+            { opacity: 0, translate: '0 -12px', clipPath: 'inset(12px 0 0 0)' },
+            { opacity: 1, translate: '0 0', clipPath: 'inset(0 0 0 0)' },
+          ],
+          { name: 'unfold', delay: i * 6 },
+        ),
+      )
+  }
+  /* What changed since the last drawing of the same list. */
+  let was = {}
+  const saved = new Map()
+  App.after(() => {
+    if (press && Date.now() - press.at > 1000) press = null
+    if (press) {
+      const p = press
+      if (p.glide && !Motion.still() && glide(p.glide)) p.glide = null
+      if (p.rows) unfold(p)
+      if (p.do === 'star' && p.e.isConnected && p.e.getAttribute('aria-pressed') === 'true')
+        Motion.play(p.e.querySelector('.icon'), [{ scale: 0.5, opacity: 0.4 }, {}], { name: 'star' })
+      if (!p.glide) press = null
+    }
+    const list = document.querySelector('#main > .list'),
+      now = {
+        list,
+        look: list?.className.match(/look-(\w+)/)?.[1],
+        many: list?.querySelector('.howmany')?.textContent,
+        some: new Map(
+          all('.filterbar .btn[id]', list || undefined).map((b) => [b.id, b.querySelector('.some')?.textContent]),
+        ),
+        bulk: !!list?.querySelector('.bulk'),
+      }
+    if (list && was.list === list) {
+      /* Another way to see the list: the table's area comes up, quietly. */
+      if (now.look !== was.look && now.look !== 'none' && was.look !== 'none')
+        Motion.play(list.querySelector('.body'), [{ opacity: 0.3 }, {}], { length: 'quick' })
+      /* The number beside the name, unless someone is typing what changes it. */
+      if (now.many !== was.many && !document.activeElement?.matches('input[type=search]'))
+        Motion.play(list.querySelector('.howmany'), [{ opacity: 0.2 }, {}])
+      for (const [id, n] of now.some)
+        if (n && n !== was.some.get(id))
+          Motion.play(list.querySelector(`#${id} .some`), [{ scale: 0.6, opacity: 0 }, {}])
+      if (now.bulk && !was.bulk) Motion.play(list.querySelector('.bulk'), [{ translate: '0 12px', opacity: 0 }, {}])
+    }
+    was = now
+    /* A row that was changed here answers once, where it stands (App.was keeps it there). */
+    if (!S.still.size) saved.clear()
+    let answered = 0
+    for (const id of S.still.keys()) {
+      const to = JSON.stringify(App.rec(id)?.values)
+      if (saved.get(id) === to) continue
+      saved.set(id, to)
+      const row = answered < 12 && list?.querySelector(`tbody tr [data-id="${id}"]`)?.closest('tr')
+      if (!row) continue
+      answered++
+      for (const cell of row.cells)
+        Motion.play(
+          cell,
+          [{ backgroundColor: 'var(--brand-soft)' }, { backgroundColor: 'var(--brand-soft)', offset: 0.3 }, {}],
+          {
+            length: 'glide',
+            name: 'changed',
+          },
+        )
+    }
+  })
+}

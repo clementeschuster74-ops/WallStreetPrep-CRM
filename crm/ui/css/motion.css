@@ -4,6 +4,44 @@
 
 /* ==== Lists: the tabs, the seasons, rows that unfold, the Tracker, the timeline ==== */
 
+/* The line under the chosen tab and the raised face of the chosen season are pieces of their own, so that they can glide
+   from the old choice to the new one (the end of screens/list.js). They look as they did. */
+.tabs [aria-pressed='true'],
+.viewbar .tabs [aria-pressed='true'] {
+  position: relative;
+  border-color: transparent;
+  box-shadow: none;
+}
+.tabs [aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  background: var(--brand);
+  transform-origin: left;
+}
+.viewbar .tabs [aria-pressed='true']::after {
+  bottom: 0;
+}
+.seg {
+  isolation: isolate;
+}
+.seg [aria-pressed='true'] {
+  position: relative;
+  background: none;
+  border-color: transparent;
+}
+.seg [aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--page);
+  transform-origin: left;
+}
+
 /* ==== end of lists ==== */
 
 
