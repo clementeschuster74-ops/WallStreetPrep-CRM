@@ -17,6 +17,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
 import intake
@@ -43,6 +44,31 @@ def load(folder, name):
         return json.loads((folder / name).read_text(encoding='utf-8'))
     except FileNotFoundError:
         return copy.deepcopy(EMPTY[ASK if name.startswith('ask-') else name])
+
+
+def stamp(path):
+    """What tells one writing of a file from the next, without reading it. '' when there is no file."""
+    try:
+        s = os.stat(path)
+    except FileNotFoundError:
+        return ''
+    return s.st_mtime_ns, s.st_ctime_ns, s.st_ino, s.st_size  # ctime: nobody can put it back, as they can mtime
+
+
+_glanced = {}
+SETTLED = 2_000_000_000  # ns. A file written again this soon can keep its stamp, so what it says is not remembered until then
+
+
+def glance(folder, name, key):
+    """One entry of a file, for what is asked all the time. The file is read again only when it was written again."""
+    path = f'{folder}/{name}'
+    at, was = stamp(path), _glanced.get((path, key))
+    if at and was and was[0] == at:
+        return was[1]
+    value = load(folder, name).get(key)
+    if at and time.time_ns() - at[1] > SETTLED:
+        _glanced[path, key] = at, value
+    return value
 
 
 def save(folder, name, value):
@@ -226,7 +252,7 @@ class Store:
     def data(self):
         """The updater's files: this app's own copy once it has one. Both number new records, so the two are never mixed."""
         own = self.private / 'data'
-        return own if (own / SOURCES).exists() and load(own, SOURCES).get('own') else self.shipped
+        return own if glance(own, SOURCES, 'own') else self.shipped
 
     def settle_in(self):
         """From now on this app reads the job boards itself. It goes on from what came with this folder."""
@@ -242,8 +268,8 @@ class Store:
 
     def version(self):
         """Changes whenever something the page shows has. When the boards were last read is not part of it."""
-        files = [self.data / PUBLIC, self.data / OPENINGS, self.private / OWN, self.private / FIELDS]
-        return digest(*((f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else '' for f in files))
+        data = self.data
+        return digest(*map(stamp, (data / PUBLIC, data / OPENINGS, self.private / OWN, self.private / FIELDS)))
 
     # ---- What each person starred, and the views they saved
     def mine(self):
@@ -280,7 +306,7 @@ class Store:
                 save(self.private, FIELDS, saved)
 
     def checked(self):
-        return load(self.data, SOURCES)['checkedAt']
+        return glance(self.data, SOURCES, 'checkedAt')
 
     def view(self):
         version = self.version()  # before reading: what changes meanwhile is then fetched again
