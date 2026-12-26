@@ -1017,7 +1017,7 @@
           .forEach((r, i) => Motion.play(r, RISE, { delay: i * 6 }))
     },
     aslist: (e) => {
-      const v = said(e).view
+      const v = App.renamed(said(e).view)
       App.openList(v.type, { where: v.where, sort: v.sort })
     },
     side: () => {

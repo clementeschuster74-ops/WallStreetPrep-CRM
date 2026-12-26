@@ -339,18 +339,22 @@ const Form = (() => {
       return true
     }
   })
-  /* Files go up first, so a record never points at a file that is not there. */
+  /* Files go up first, so a record never points at a file that is not there. The server may have to give one another name. When the save
+     after it fails, a second try sends no file again and still knows that name. */
+  const sent = new WeakMap()
   async function upload(items) {
     for (const x of items)
       for (const f of T[x.type].fields.filter((f) => f.kind === 'file')) {
         const n = x.kind === 'new' ? x.values[f.name] : x.field === f.name && x.value,
           file = n && S.files?.get(n)
         if (!file) continue
-        const r = await Data.file(file)
-        if (!r) throw new Error('Files cannot be saved here yet. Add a link instead.')
-        if (x.kind === 'new') x.values[f.name] = r.name
-        else x.value = r.name
-        S.files.delete(n)
+        if (!sent.has(file)) {
+          const r = await Data.file(file)
+          if (!r) throw new Error('Files cannot be saved here yet. Add a link instead.')
+          sent.set(file, r.name)
+        }
+        if (x.kind === 'new') x.values[f.name] = sent.get(file)
+        else x.value = sent.get(file)
       }
     return items
   }

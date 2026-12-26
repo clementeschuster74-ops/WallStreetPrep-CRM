@@ -101,7 +101,7 @@
   const fitted = (x) => (typeof x === 'string' && x ? App.fit(x) : x)
   const boards = (firm) => D.sources.filter((s) => s.firm === firm),
     told = (firm) =>
-      D.openings.filter((o) => o.firm === firm && o.on >= Kit.today()).sort((a, b) => (a.on < b.on ? -1 : 1))[0]
+      App.announced(S.lists.program).filter((o) => o.firm === firm && o.on >= Kit.today()).sort((a, b) => (a.on < b.on ? -1 : 1))[0]
   const found = (firm) =>
     App.waiting().filter((q) => q.type === 'program' && q.kind === 'new' && q.row?.Firm === firm).length
   /* Why a firm has no program here. */
