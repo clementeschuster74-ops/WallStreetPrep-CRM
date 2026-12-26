@@ -42,7 +42,7 @@ SAYS = {
         'private credit': ('Track', ['Leveraged finance and private credit']), 'asset management': ('Track', ['Asset management and hedge funds']), 'venture capital': ('Track', ['Venture capital and growth equity']),
         'growth equity': ('Track', ['Venture capital and growth equity']), 's and t': ('Track', ['Sales and trading']), 'pe': ('Track', ['Private equity']), 'internship': ('Kind', ['Internship']), 'intern': ('Kind', ['Internship']), 'summer analyst': ('Kind', ['Internship']), 'summer program': ('Kind', ['Internship']),
         'full time': ('Kind', ['Full-time']), 'full time job': ('Kind', ['Full-time']), 'full time role': ('Kind', ['Full-time']), 'full time program': ('Kind', ['Full-time']), 'full time analyst': ('Kind', ['Full-time']), 'spring week': ('Program type', ['Spring week or insight']), 'insight week': ('Program type', ['Spring week or insight']),
-        'discovery': ('Cycle', [c for c in SCHEMA['lists']['Cycle'] if c.startswith(('Early insight', 'Spring'))]),
+        'discovery': ('Kind', ['Discovery program']),
         'junior': ('Year of study', ['Penultimate year']), 'senior': ('Year of study', ['Final year']), 'freshman': ('Year of study', ['First year']), 'freshmen': ('Year of study', ['First year']), 'sophomore': ('Year of study', ['Second year']),
         'american': ('Region', ['US']), 'british': ('Region', ['UK']), 'canadian': ('Region', ['Canada']), 'europe': ('Region', ['UK', 'Europe']), 'european': ('Region', ['UK', 'Europe']), 'us and canada': ('Region', ['US', 'Canada']), 'north american': ('Region', ['US', 'Canada']), 'rolling basis': ('Review type', ['Rolling']),
     },
@@ -55,7 +55,7 @@ SAYS = {
 }
 SHORT = {'jpm': 'J.P. Morgan', 'jp morgan': 'J.P. Morgan', 'jpmorgan': 'J.P. Morgan', 'j p morgan chase': 'J.P. Morgan', 'jpmorgan chase': 'J.P. Morgan', 'gs': 'Goldman Sachs', 'goldman': 'Goldman Sachs', 'bofa': 'Bank of America', 'bank of america securities': 'Bank of America', 'citigroup': 'Citi', 'citibank': 'Citi', 'pwp': 'Perella Weinberg Partners', 'houlihan': 'Houlihan Lokey', 'rothschild': 'Rothschild & Co', 'hl': 'Houlihan Lokey',
          'upenn': 'Penn', 'university of pennsylvania': 'Penn', 'university of virginia': 'UVA', 'university of chicago': 'UChicago', 'berkeley': 'UC Berkeley', 'cal': 'UC Berkeley', 'university of texas': 'UT Austin', 'new york university': 'NYU', 'university of southern california': 'USC', 'university of north carolina': 'UNC', 'cmu': 'Carnegie Mellon', 'london school of economics': 'LSE', 'penn state university': 'Penn State', 'uva': 'UVA'}
-CITIES = {'nyc': 'new york', 'new york city': 'new york', 'new york new york': 'new york', 'manhattan': 'new york', 'sf': 'san francisco', 'la': 'los angeles', 'washington dc': 'washington', 'washington d c': 'washington', 'philly': 'philadelphia'}
+CITIES = {'nyc': 'new york', 'new york city': 'new york', 'new york new york': 'new york', 'manhattan': 'new york', 'sf': 'san francisco', 'la': 'los angeles', 'washington dc': 'washington', 'dc': 'washington', 'd c': 'washington', 'washington d c': 'washington', 'philly': 'philadelphia'}
 # Parts of a firm's name that alone do not say which firm, and words that mean something else in a question
 PLAIN = set('the and of co company partners partner group capital markets market securities management advisors advisory associates investment investments investors banking bank global asset holdings equity financial services street credit private '
             'texas stone level access insight american heritage standard union regions battery summit citizens sound point first evergreen provident long ridge harrison class loop i t b m d e u s'.split())
@@ -304,7 +304,7 @@ def read(question, saved, about=None, base=None):
     first = [(m.start(), -len(p), t, p) for t in TYPES if t != 'hiring' for p in words_for(t) if (m := re.search(rf' {plain(p)}(?= )', w.text))]
     q['type'] = min(first)[2] if first else ''
     funds = '|'.join(re.escape(plain(x)) for x in SCHEMA['lists'].get('Firm type', ()) if x != 'Other')
-    if w.has(f'(?:which|what|how many|list|show|show me|show me all) (?:the )?(?:{funds})(?= (?:have|are|is|with|in|that|open|hire|sponsor|still|\\.))'):
+    if w.has(f'(?:which|what|how many|list|show|show me|show me all) (?:the )?(?:{funds})(?= (?:have|are|is|with|in|that|open|opened|opening|hire|sponsor|still|\\.) )'):
         q['type'] = 'firm'
     if q['type'] in ('interview', '') and w.take('ask|asked') and w.take('(?:in |at |during )?(?:an |the |their )?interview'):
         q['type'] = 'question'
@@ -403,7 +403,7 @@ def read(question, saved, about=None, base=None):
     here = 'hiring' if q['how'] == 'hires' else kind
     for words, may in either:
         order = ('firm', 'place', 'school') if here in ('program', 'firm') else ('firm', 'school', 'place') if here in ('search', 'client') else ('school', 'firm', 'place') if here or 'school' in may else ('firm', 'school', 'place')
-        what = next(k for k in order if k in may)
+        what = 'place' if 'place' in may and here in ('program', 'firm') and re.search(rf' in (?:[^.]* (?:and|or) )?{re.escape(words)} ', f' {plain(text)} ') else next(k for k in order if k in may)  # 'in DC' is the city, 'at DC' the firm
         if what == 'place' and here not in ('program', 'firm') and f' at {words} ' in f' {plain(text)} ' and any(words in x.split() for x in saved.near['school']):
             raise NoFit(unknown([words], saved))  # 'at Miami' is a university, 'in Miami' a city
         if what == 'school' and here in ('program', 'firm') and words in STATES:
@@ -429,6 +429,13 @@ def read(question, saved, about=None, base=None):
         same = q['type'] == base['type']
         if 'Firm type' in {**q['where'], **q['inner']}:  # other firms are meant
             base = dict(base, firm='')
+        for k in ('where', 'inner') if same and q['type'] in ('program', 'firm') else ():  # "and full-time?" after "summer 2028 internships": a season of the other kind does not stay, nor a kind that the new season is not
+            old, new = dict(base[k]), q[k]
+            if 'Kind' in new and 'Cycle' in old and 'Cycle' not in new:
+                old['Cycle'] = [c for c in old['Cycle'] if kind_of_season(c) in new['Kind']]
+            if 'Cycle' in new and 'Kind' in old and 'Kind' not in new:
+                old['Kind'] = [x for x in old['Kind'] if x in map(kind_of_season, new['Cycle'])]
+            base = {**base, k: {n: v for n, v in old.items() if v}}
         kept = base if same else {k: '' if any(q[n] for n in ('firm', 'school', 'place')) else base[k] for k in ('firm', 'school', 'place')}
         q |= {k: v for k, v in kept.items() if not q[k]} | {k: {**base[k], **q[k]} for k in ('where', 'inner') if same}
     if ahead and not q['how']:
@@ -466,6 +473,9 @@ def kind(values):
     """What a program is. A summer internship and a full-time job are never the same thing, whatever its name says."""
     season = values.get('Cycle', '').lower()
     return 'Discovery program' if season.startswith(('early insight', 'spring')) and values.get('Program type') != 'Off-cycle' else 'Full-time' if season.startswith('full') else 'Internship'
+
+
+kind_of_season = lambda season: kind({'Cycle': season})
 
 
 def kinds(rows):
@@ -564,9 +574,10 @@ def said(q, n, adjective=''):
     return f'{n or "No"} '.replace(str(n), f'{n:,}', 1) + (adjective + ' ' if adjective else '') + kind_of(q['type'], n or 2) + (f' at {many(q["firm"])}' if q['firm'] and q['type'] != 'firm' else '') + (f' at {many(q["school"])}' if q['school'] and q['type'] != 'school' else '') + (f' in {cased(q["place"])}' if q['place'] else '') + (f' ({"; ".join(notes)})' if notes else '')
 
 
-def reply(text, rows=(), view=None, next_=()):
-    if mixed := kinds(rows):  # a list of both says how many of each, before anything else could be read as one of them
-        first, more = re.match(r'(.*?)\.(?=\s|$)(.*)', text, re.S).groups() if re.search(r'\.(?=\s|$)', text) else (text, '')
+def reply(text, rows=(), view=None, next_=(), split=True):
+    if split and (mixed := kinds(rows)):  # a list of both says how many of each, before anything else could be read as one of them
+        end = re.search(r'(?<!\b[A-Z])(?<!\bCo)(?<!\bSt)(?<!\bWm)(?<!\bInc)(?<!\bLtd)(?<!\bCorp)(?<!\bBros)\.(?=\s|$)', text)  # not the one in "J.P. Morgan"
+        first, more = (text[:end.start()], text[end.end():]) if end else (text, '')
         text = f'{first}: {mixed}.{more}'
     return dict(text=text, records=[r['id'] for r in rows][:5000], view=view, next=[x for x in next_ if x][:3])
 
@@ -644,13 +655,13 @@ def opens(q, saved):
                 if span[0] <= again <= span[1]:
                     ago.append(r)
         if ago:
-            text += f' {some(len(ago), "more program", "more programs")} not open yet opened at that time last year.'
-    text += f' {said(q, len(wait))} {"is" if len(wait) == 1 else "are"} expected but not open yet' + (', most without a day.' if len(wait) > 5 and span else '.')
+            text += f' {some(len(ago), "more program", "more programs")} not open yet opened at that time last year{": " + kinds(ago) if kinds(ago) else ""}.'
+    text += f' {said(q, len(wait))} {"is" if len(wait) == 1 else "are"} expected but not open yet' + (', most without a day' if len(wait) > 5 and span else '') + (f': {kinds(wait)}.' if kinds(wait) else '.')
     now = [r for r in rows if r['values'].get('Status') == 'Opened'] if q['firm'] else []
     if now:
-        text += f' {some(len(now), "is", "are")} open already.'
+        text += f' {some(len(now), "is", "are")} open already{": " + kinds(now) if kinds(now) else ""}.'
     view = dict(type='program', where={**where, 'Status': ['Expected', 'Estimated']}, sort='Firm') if where is not None and wait else None
-    return reply(' '.join([text, *blank]), ago or sorted(wait or now, key=by_day('Firm')), view, ['What closes in the next 14 days?', 'What opened this week?'])
+    return reply(' '.join([text, *blank]), ago or sorted(wait or now, key=by_day('Firm')), view, ['What closes in the next 14 days?', 'What opened this week?'], split=False)
 
 
 def firms_with(q, saved):
