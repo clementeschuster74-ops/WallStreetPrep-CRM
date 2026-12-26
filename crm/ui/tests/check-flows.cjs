@@ -1469,6 +1469,44 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.locator('.homecard ul').count(), 5)
   })
   // GOOD TEST: caught links with no name for a screen reader.
+  flow("a phone's menu opens and closes without the page, and the page is as it would be", 'programs', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const s = App.screens[App.S.at.name],
+        { draw } = s
+      s.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart, value } = document.activeElement
+        return JSON.stringify([...['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML), [...document.querySelectorAll('#main input, #main textarea')].map((e) => (e.type === 'checkbox' ? e.checked : e.value)), document.body.className, [id, { ...dataset }, selectionStart, value], scrollY])
+      }
+    })
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const more = () => p.click('#bar [data-do=menu]'),
+      open = () => p.evaluate(() => document.body.classList.contains('menu') && document.querySelector('#bar [data-do=menu]').getAttribute('aria-expanded') === 'true')
+    await p.evaluate(() => scrollTo(0, 300))
+    for (const [how, away] of [
+      ['More', more],
+      ['a tap beside it', () => p.mouse.click(4, 400)],
+      ['Esc', () => p.keyboard.press('Escape')],
+    ]) {
+      await press('open', more)
+      A.ok(await open())
+      A.ok(await p.evaluate(() => document.activeElement.closest('#nav')))
+      await press(how, away)
+      A.ok(!(await open()), how)
+    }
+    /* A menu that is open on the page is drawn as before. */
+    await p.evaluate(() => scrollTo(0, 0))
+    await p.click('#f-more')
+    await press('over another menu', () => p.evaluate(() => App.acts.menu()), 1)
+    await press('and away', () => p.evaluate(() => App.acts.menu()), 1)
+  }, { w: 390, h: 844 })
   flow('the narrow menu shows the round logo and the icons, each where it was, with the button beside the logo', 'home', async (p) => {
     await p.setViewportSize({ width: 1512, height: 861 })
     const icons = await p.$$eval('#nav .links svg path', (l) => l.map((e) => e.getAttribute('d')))
