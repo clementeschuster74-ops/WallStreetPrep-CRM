@@ -648,9 +648,19 @@ const App = (() => {
       if (e.matches(':popover-open')) e.hidePopover()
       e.showPopover()
     }
+    /* It leaves as it came, only quicker. What was pressed happens at once. */
     const gone = () => {
-      K.draw(e, html``)
-      if (e.matches?.(':popover-open')) e.hidePopover()
+      const t = e.firstElementChild,
+        clear = () => {
+          if (t && !t.isConnected) return // a newer message has taken its place
+          K.draw(e, html``)
+          if (e.matches?.(':popover-open')) e.hidePopover()
+        },
+        leaving = Motion.play(t, [{ opacity: 1 }, { opacity: 0, translate: '0 6px' }], { length: 'quick' })
+      if (!leaving) return clear()
+      t.inert = true
+      for (const b of t.querySelectorAll('[id]')) b.removeAttribute('id')
+      leaving.finished.then(clear, () => {})
     }
     if (action)
       $('#toastDo').onclick = () => {
@@ -738,9 +748,7 @@ const App = (() => {
       if (S.peek && !rec(S.peek)) S.peek = ''
       folds = []
       K.draw($('#main'), s.draw(S.at.arg))
-      K.draw($('#peek'), S.chat ? App.chat() : S.peek ? App.peek(rec(S.peek)) : html``)
-      $('#peek').setAttribute('aria-label', S.chat ? 'Assistant' : 'Record')
-      document.body.classList.toggle('peeking', !!(S.peek || S.chat))
+      drawPanel()
       const title = $('#main h1')?.textContent
       if (title && title !== last) document.title = `${(last = title)} | Wall Street Prep Recruiting`
     }
@@ -748,7 +756,7 @@ const App = (() => {
       $('#top'),
       html`${logo()}<button class="iconbtn" data-do="find" aria-label="Search">${icon('search')}</button>`,
     )
-    K.draw($('#nav'), nav())
+    drawNav()
     K.draw($('#bar'), bar())
     document.body.classList.toggle('menu', S.menu)
     document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024)
@@ -757,19 +765,62 @@ const App = (() => {
     // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
     for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop, .cellpop)')) {
       p.style.left = '0'
-      const over = p.getBoundingClientRect().right - document.documentElement.clientWidth + 12
+      // Widths, not rects: a menu that is still growing measures smaller than it is.
+      const over = p.parentElement.getBoundingClientRect().left + p.offsetWidth - document.documentElement.clientWidth + 12
       if (over > 0) p.style.left = -over + 'px'
+      p.style.transformOrigin = `${Math.max(0, over) + p.parentElement.offsetWidth / 2}px 0` // it grows out of its button
     }
+  }
+  /* The panel keeps what it holds while it slides away, inert, and is emptied once it is gone. On the way to another screen and
+     in a narrow window, where it has moved into the page, it goes at once. */
+  let shown = '',
+    shownAt = ''
+  function drawPanel() {
+    const p = $('#peek'),
+      body = S.chat ? App.chat() : S.peek ? App.peek(rec(S.peek)) : null,
+      id = S.chat ? '' : S.peek,
+      next = shown && id && id !== shown,
+      moved = shownAt !== S.at.name + S.at.arg
+    shown = id
+    shownAt = S.at.name + S.at.arg
+    if (body) {
+      K.draw(p, body)
+      p.setAttribute('aria-label', S.chat ? 'Assistant' : 'Record')
+    }
+    p.inert = !body
+    document.body.classList.toggle('peeking', !!body)
+    if (next) Motion.play(p.querySelector('.panel'), [{ opacity: 0.3 }, { opacity: 1 }]) // another record, in the same panel
+    if (body || !p.firstChild) return
+    const empty = () => !document.body.classList.contains('peeking') && K.draw(p, html``),
+      leaving = wide() && !moved && !Motion.still() ? p.getAnimations() : []
+    leaving.length ? Promise.allSettled(leaving.map((a) => a.finished)).then(empty) : empty()
+  }
+  /* The highlight of the menu goes from the page that was chosen to the one that is now. */
+  let drawnAt = ''
+  function drawNav() {
+    const here = () => $('#nav [aria-current=page]'),
+      moved = drawnAt && drawnAt !== S.at.name + S.at.arg,
+      from = moved && Motion.topOfMark(here())
+    drawnAt = S.at.name + S.at.arg
+    K.draw($('#nav'), nav())
+    if (from) Motion.glideMark(here(), from)
   }
   const dialogs = {}
   function dialog() {
     const e = $('#dialog'),
       d = dialogs[S.dialog]
     if (!d) {
-      if (e.open) e.close()
-      K.draw(e, html``)
+      if (!e.open) return
+      e.close()
+      e.inert = true
+      // Emptied once it has faded, unless another window has opened meanwhile.
+      const empty = () => !e.open && K.draw(e, html``),
+        leaving = Motion.still() ? [] : e.getAnimations()
+      leaving.length ? Promise.allSettled(leaving.map((a) => a.finished)).then(empty) : empty()
       return
     }
+    e.inert = false
+    if (!e.open) K.draw(e, html``) // nothing left over from a window that was still fading
     e.className = S.dialog
     K.draw(e, d.draw())
     e.setAttribute('aria-label', d.label)
@@ -851,6 +902,10 @@ const App = (() => {
       S.fold = !S.fold
       store.set('fold', S.fold)
       render()
+      // The icons stay where they are, so only the words that come back fade in.
+      if (!S.fold)
+        for (const e of document.querySelectorAll('#nav :is(.links span:not(.tile-icon, .badge), .links > b, .find span, kbd, .kept, .asof)'))
+          Motion.play(e, [{ opacity: 0 }, { opacity: 1 }])
     },
     menu: () => {
       S.menu = !S.menu
