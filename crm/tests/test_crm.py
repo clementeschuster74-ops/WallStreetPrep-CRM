@@ -60,7 +60,7 @@ class Base(unittest.TestCase):
         self.at = T.format(1, 0)
         self.store = Store(self.data, self.private, clock=lambda: self.at)
 
-    def run_(self, at, *, sources=(A,), every=0, **answers):
+    def run_(self, at, *, sources=(A,), every=0, away=False, **answers):
         """One run. An answer is a list of rows, or words saying why the board could not be read."""
         self.at = at
         def read(s, seen, sites, now):
@@ -69,7 +69,7 @@ class Base(unittest.TestCase):
                     seen['refused'] = now
                 return None, answers[s['id']]
             return [dict(r) for r in answers[s['id']]], ''
-        return watch.run(list(sources), read, self.data, at, every)
+        return watch.run(list(sources), read, self.data, at, every, away=away)
 
     def programs(self):
         return [r for r in self.store.view()['records'] if r['type'] == 'program']
@@ -220,6 +220,31 @@ class Watching(Base):
         self.assertEqual(due(at.format(1), {'read': at.format(0)}), 1)
         self.assertEqual(self.run_(at.format(2), a='could not be read (URLError)')['refused'], {'a': 'could not be read (URLError)'})
         self.assertEqual([self.run_(at.format(m), every=None, a=[])['due'] for m in (11, 12)], [0, 1])  # a fault is tried again soon
+
+    def test_boards_are_read_less_often_while_nobody_looks(self):
+        due = lambda m, away, **st: (save(self.data, SOURCES, {'checkedAt': '', 'sources': {'a': {'read': at.format(0), **st}}}), self.run_(at.format(m), every=None, away=away, a=[])['due'])[1]
+        at = '2027-01-01T00:{:02d}:00+00:00'
+        self.assertEqual([due(m, True) for m in (5, 29, 30)], [0, 0, 1])
+        self.assertEqual(due(29, False), 1)  # someone is back
+        self.assertEqual(due(31, True, cost=300), 0)  # a long board takes its share, no more
+        self.assertEqual(due(59, True, refused='2026-12-30T00:00:00+00:00'), 0)  # and a no counts as before
+        save(self.data, 'openings.json', [{'firm': 'Pell River', 'on': '2027-01-02', 'url': ''}])
+        self.assertEqual([due(m, True) for m in (29, 30)], [0, 1])
+
+    def test_the_updater_notices_when_nobody_looks_and_when_someone_is_back(self):
+        said, clock = [], [1000]
+
+        def run(*_, away, **k):
+            said.append(away)
+            if len(said) == 4:
+                raise KeyboardInterrupt  # the loop has no end of its own
+            clock[0] = {1: 1000 + watch.AWAY, 2: 1001 + watch.AWAY, 3: 1001 + watch.AWAY}[len(said)]
+            if len(said) == 3:
+                watch.SEEN['at'] = clock[0]  # a page asks again
+            return {'due': watch.WORKERS}
+        with mock.patch.object(watch, 'run', run), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'monotonic', lambda: clock[0]), mock.patch.dict(watch.SEEN, at=1000), self.assertRaises(KeyboardInterrupt):
+            watch.keep(self.store)
+        self.assertEqual((said, watch.AWAY), ([False, False, True, False], 15 * 60))
 
     def test_a_posting_that_takes_no_applications_yet_is_opened_every_time(self):
         posting = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='2026-08-26')
@@ -1121,6 +1146,14 @@ class Serving(Base):
                 return r.status, json.loads(raw) if 'application/json' in r.headers['Content-Type'] else raw
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
+
+    def test_a_page_that_asks_for_news_tells_the_updater_that_someone_is_looking(self):
+        with mock.patch.dict(server.watch.SEEN, at=0):
+            self.ask('/api/data')  # a program that reads the records once is nobody looking
+            self.ask('/api/changed', Host='elsewhere.example')  # and a page that is refused is not ours
+            self.assertEqual(server.watch.SEEN['at'], 0)
+            self.ask('/api/changed')
+            self.assertGreater(server.watch.SEEN['at'], 0)
 
     def test_add_through_the_page(self):
         item = dict(id='q1', kind='new', type='question', values={'Question': 'Why banking?'}, source='', by='AB', at=self.at)
