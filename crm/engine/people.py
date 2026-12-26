@@ -29,6 +29,7 @@ from store import KEPT_FROM_ASK, PEOPLE, load, locked, now, save
 
 STAY, TRY = 14 * 86400, 600  # seconds a sign-in lasts, and how long the trip to the account page may take
 ROLES = ('owner', 'editor', 'adder')  # an adder's additions wait in Updates; an editor saves, approves and undoes; an owner also keeps people and fields
+APP = ('AI', 'CAL', 'CRM', 'WEB', 'YOU')  # letters the app itself signs with
 MAY = {'save': ('owner', 'editor'), 'rule': ('owner',)}
 
 b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip('=')
@@ -44,7 +45,7 @@ def letters(kept, email):
     """Two to four letters nobody else has or had. Changes are kept under these, and shown under the name."""
     parts = [w for w in (re.sub(r'[^A-Z]', '', w) for w in re.split(r'[._-]+', email.upper().split('@')[0])) if w]
     first = (parts[0][0] + parts[-1][0] if len(parts) > 1 else (''.join(parts) + 'XX')[:2])
-    taken = {p.get('by') for p in kept['people']} | set(kept.get('gone', {})) | {'AI', 'CAL', 'CRM', 'WEB', 'YOU', *KEPT_FROM_ASK}
+    taken = {p.get('by') for p in kept['people']} | set(kept.get('gone', {})) | {*APP, *KEPT_FROM_ASK}
     return next(x for n in range(3) for more in itertools.product(string.ascii_uppercase, repeat=n) if (x := first + ''.join(more)) not in taken)
 
 
@@ -53,7 +54,7 @@ def make_owner(kept, email, by=None):
     if p:
         p['role'] = 'owner'
     else:
-        kept['people'].append(dict(id=secrets.token_hex(6), email=email, by=by if by and all(p['by'] != by for p in kept['people']) else letters(kept, email), role='owner', at=now()))
+        kept['people'].append(dict(id=secrets.token_hex(6), email=email, by=by if by and by not in {*APP, *KEPT_FROM_ASK} and all(p['by'] != by for p in kept['people']) else letters(kept, email), role='owner', at=now()))
 
 
 class Door:
@@ -193,10 +194,12 @@ class Door:
                     p = dict(id=secrets.token_hex(6), email=email, at=now())
                     kept['people'].append(p)
                 by, role = str(given.get('by') or p.get('by') or letters(kept, p['email'])).strip().upper(), given.get('role', p.get('role', 'editor'))
-                if not re.fullmatch(r'[A-Z]{2,4}', by) or by in {'AI', *KEPT_FROM_ASK}:
+                if not re.fullmatch(r'[A-Z]{2,4}', by) or by in {'AI', *KEPT_FROM_ASK} or by in APP and by != p.get('by'):  # who has some already keeps them
                     raise Refused('Give them two to four letters to sign with.')
                 if any(x is not p and x.get('by') == by for x in kept['people']):
                     raise Refused(f'{by} is someone else already. Use other letters.')
+                if by in kept.get('gone', {}) and by != p.get('by'):  # what they saved is shown under their name
+                    raise Refused(f'{by} was {kept["gone"][by]}, who is no longer on the list. Use other letters.')
                 if role not in ROLES:
                     raise Refused('Choose what they may do.')
                 p.update(by=by, role=role)

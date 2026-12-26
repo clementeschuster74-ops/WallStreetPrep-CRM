@@ -1594,6 +1594,20 @@ class Shared(Base):
         for bad in ({'id': listed['me'], 'gone': True}, {'id': listed['me'], 'role': 'adder'}, {'email': 'olive@prep.example', 'by': 'XX'}, {'email': 'x@prep.example', 'by': 'OO'}, {'email': 'x', 'by': 'XX'}, {'email': 'y@prep.example', 'by': 'XX', 'role': 'king'}):
             self.assertEqual(self.call('/api/people', bad, self.owner)[0], 400, bad)
 
+    def test_letters_of_the_app_and_of_someone_who_left_are_not_given_out(self):
+        self.person('jane.doe@prep.example', 'JD', 'editor')
+        jane = next(p['id'] for p in json.loads(self.call('/api/people', cookie=self.owner)[2])['people'] if p['by'] == 'JD')
+        self.assertEqual(self.call('/api/people', {'id': jane, 'by': 'JD', 'role': 'adder'}, self.owner)[0], 200)  # her own
+        self.assertEqual(self.call('/api/people', {'id': jane, 'gone': True}, self.owner)[0], 200)
+        for by in ('AI', 'CAL', 'CRM', 'WEB', 'YOU', 'XLSX', 'JD'):
+            self.assertEqual(self.call('/api/people', {'email': 'jim.dunn@prep.example', 'by': by}, self.owner)[0], 400, by)
+        self.assertEqual(self.call('/api/people', {'email': 'jim.dunn@prep.example'}, self.owner)[0], 200)  # given letters nobody had
+        kept = load(self.private, 'people.json')
+        jim = next(p for p in kept['people'] if p['email'] == 'jim.dunn@prep.example')
+        jim['by'] = 'WEB'  # given out before that was refused
+        save(self.private, 'people.json', kept)
+        self.assertEqual(self.call('/api/people', {'id': jim['id'], 'role': 'adder'}, self.owner)[0], 200)
+
     def test_every_change_is_signed_by_the_account_and_crossed_edits_wait(self):
         ed = self.person('ed@prep.example', 'ED', 'editor')
         self.assertEqual((self.edit(ed, '', 'Energy'), self.seen(ed)['activity'][0]['by']), ('saved', 'ED'))
