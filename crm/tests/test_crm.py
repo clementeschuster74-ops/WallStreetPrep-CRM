@@ -615,6 +615,9 @@ class Rules(unittest.TestCase):
         }.items():
             self.assertEqual(boards.where(given, ''), ('US', want), given)
             self.assertEqual(boards.tidy(want), want)
+        self.assertEqual(boards.named('Summer Analyst, AUSTİN and Boſton'), 'Austin, TX; Boston, MA')
+        for given in ('New York, London', 'New York, NY / London', 'London or New York', 'Boston, London, Chicago, IL'):  # what is saved is tidied again on every read
+            self.assertEqual(boards.tidy(boards.tidy(given)), boards.tidy(given), given)
         self.assertEqual(boards.where('London, Greater London, England, United Kingdom', ''), ('UK', 'London, UK'))
         self.assertEqual(boards.where('New York, London, or Hong Kong', ''), ('UK', 'New York, NY; London, UK'))
         self.assertEqual(boards.where('DE - Frankfurt', '')[0], 'abroad')
