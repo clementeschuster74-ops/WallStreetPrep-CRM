@@ -23,10 +23,29 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -B -m unittest discover -s crm/tests
+  screens:
+    name: screens, ${{ matrix.part }}
+    strategy:
+      fail-fast: false # every part says what it found
+      matrix:
+        include: # about 20 seconds each; a new file goes to "the rest" by itself, and a new test of check-still to "still"
+          - { part: still, files: check-still, only: --test-skip-pattern="choosing a filter" }
+          - { part: still while filtering, files: check-still, only: --test-name-pattern="choosing a filter" }
+          - { part: flows, files: check-flows }
+          - { part: ask, files: check-ask }
+          - { part: text, files: check-text }
+          - { part: the rest, files: "!(check-still|check-flows|check-ask|check-text)" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: npm install --no-save --no-audit --no-fund playwright@1
       - name: The browser without a window # the runner already has the libraries it needs; a download that hangs is started again
         run: for i in 1 2 3; do timeout 60 npx playwright install --only-shell chromium && exit; done; exit 1
-      - run: python crm/ui/build.py && node --test crm/ui/tests/*.cjs
+      - run: python3 crm/ui/build.py
+      - run: |
+          shopt -s extglob
+          node --test ${{ matrix.only }} crm/ui/tests/${{ matrix.files }}.cjs
