@@ -189,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
         # A picture for a record is a file named after its id, private/logos/FRM-001.png. A new picture gets a new address, so the old one is not kept.
         came, at = self.store.shipped / 'logos', lambda f: f'{f.name}?v={f.stat().st_mtime_ns}'
         logos = {f.stem: f'/logos/{at(f)}' for f in sorted(self.logos.glob('*')) if TYPES.get(f.suffix, '').startswith('image/')}
-        page = self.store.view()
+        page = self.store.page()
         logos = {**{i: f'/logos/came/{at(came / name)}' for i, name in workbooks.pictures(page, self.store.shipped).items()}, **logos}
         # One search firm visits many schools, and a picture of it on one of those records is a picture for them all.
         firm = {r['id']: r['values']['Search firm'].strip().lower() for r in page['records'] if r['values'].get('Search firm')}

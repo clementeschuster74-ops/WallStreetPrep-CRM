@@ -1360,6 +1360,7 @@ const App = (() => {
     count,
     bones,
     broken,
+    drawMenus,
     drawPeek,
     drawChat,
     popped,

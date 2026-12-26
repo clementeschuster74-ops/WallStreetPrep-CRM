@@ -812,6 +812,59 @@ test('a record that is added, or a new list, is found by its name at once', () =
   A.equal(R.refRecord(f, 'Birch', l).id, 'FRM-2')
   A.equal(R.refRecord(f, 'Alder', [firm('FRM-3', 'Cedar'), l[1]]), undefined)
 })
+/* A list asks thousands of records the same few questions, so some answers are kept. Each must be what the same records give when
+   nothing has been asked of them yet. */
+test('what a list answers is never older than its records, the day or the stars', () => {
+  const Kit = { today: () => day, isDay: (v) => /^\d{4}-\d\d-\d\d$/.test(v), between: (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) },
+    Query = new Function('Rules', 'Kit', `${src('../js/query.js')};return Query`)(R, Kit)
+  let day = '2026-12-24'
+  const firm = (id, Firm, more) => ({ id, type: 'firm', values: { Firm, 'Firm type': 'Elite boutique', HQ: 'Boston', ...more } }),
+    program = (id, Firm, more) => ({ id, type: 'program', values: { Firm, 'Program name': 'Summer Analyst 2028', Cycle: 'Summer 2028', Region: 'US', Status: 'Opened', Deadline: '2027-01-02', Location: 'Boston', ...more } }),
+    asks = [
+      { type: 'program' },
+      { type: 'program', sort: 'Deadline' },
+      { type: 'program', sort: 'Firm group', dir: -1 },
+      { type: 'program', where: { 'Firm group': ['Elite boutique'] } },
+      { type: 'program', where: { Firm: ['Alder and Co'] } },
+      { type: 'program', where: { Location: ['Boston, MA'] } },
+      { type: 'program', where: { 'Visa sponsorship': ['Yes'] } },
+      { type: 'program', where: { 'Opened last year': ['any'] } },
+      { type: 'program', where: { Deadline: ['next 14 days'] } },
+      { type: 'program', q: 'summer bir' },
+      { type: 'firm', where: { 'Next deadline': ['any'] }, sort: 'Next deadline' },
+      { type: 'firm', where: { Programs: ['0'] } },
+    ],
+    said = (l, stars) => [...asks, { type: 'program', stars }].map((o) => Query.run(l, o).map((r) => r.id).join()),
+    now = (l, stars = ['P2']) => {
+      const got = said(l, stars)
+      A.deepEqual(got, said(copy(l), stars))
+      for (const o of asks) A.equal(Query.count(l, o), Query.run(l, o).length)
+      return Object.fromEntries(['all', 'due', 'group', 'elite', 'alder', 'boston', 'visa', 'last', 'soon', 'words', 'next', 'none', 'star'].map((k, i) => [k, got[i]]))
+    }
+  const alder = firm('F1', 'Alder & Co', { 'Visa sponsorship stated': 'Yes' }),
+    birch = firm('F2', 'Birch', { 'Firm type': 'Private equity' }),
+    p1 = program('P1', 'Alder & Co'),
+    p2 = program('P2', 'Birch', { Deadline: '2027-02-01' }),
+    l = [alder, birch, p1, p2],
+    was = now(l)
+  A.deepEqual([was.all, was.elite, was.alder, was.visa, was.last, was.soon, was.words, was.none, was.star], ['P2,P1', 'P1', 'P1', 'P1', '', 'P1', 'P2', '', 'P2'])
+  // One that changed is another record in another list.
+  A.equal(now([alder, birch, { ...p1, values: { ...p1.values, 'Program name': 'Summer at Birch', Deadline: '2027-03-01' } }, p2]).words, 'P2,P1')
+  // The firm they name: its type, what it says of visas, its name, and none at all.
+  const other = now([firm('F1', 'Alder & Co', { 'Firm type': 'Private equity' }), birch, p1, p2])
+  A.deepEqual([other.elite, other.visa], ['', ''])
+  A.equal(now([firm('F1', 'Cedar'), birch, p1, p2]).elite, '')
+  A.equal(now([birch, p1, p2]).elite, '')
+  A.equal(now(l).elite, 'P1', 'the first list still says what it said')
+  // Another record of the same firm, in a new list and in this one.
+  const last = program('P0', 'Birch', { 'Program name': 'Summer Analyst 2027', Cycle: 'Summer 2027', 'Opened on': '2026-02-01', Status: 'Closed' })
+  A.equal(now([...l, last]).last, 'P2')
+  A.equal(now([alder, birch, p2]).none, 'F1')
+  // The day and the stars are of no record.
+  day = '2027-01-25'
+  const later = now(l, ['P1'])
+  A.deepEqual([later.soon, later.next, later.star, later.due], ['P2', 'F2', 'P1', 'P2,P1'])
+})
 test('a day is written the same, whichever was written before it', () => {
   const says = (window) =>
     new Function('window', 'document', 'matchMedia', 'addEventListener', `${src('../js/kit.js')};return Kit`)(window, { addEventListener() {}, documentElement: {} }, () => ({ matches: false, addEventListener() {} }), () => {})
