@@ -1636,5 +1636,37 @@ class Shared(Base):
             self.assertRaises(SystemExit, people.Door, self.store, {**full, **wrong})
 
 
+class Kept(unittest.TestCase):
+    def test_a_kept_answer_is_the_plain_one(self):
+        kept = (intake._fold, intake._link_key, intake._club_key, intake._years_in)
+        for f in kept:
+            f.cache_clear()
+        cases = json.loads((Path(__file__).resolve().parents[1] / 'ui/tests/cases.json').read_text(encoding='utf-8'))
+        given = [None, '', 0, False, 0.0, True, 1, [], ['2025'], {}, 'Zoë & Co', '2024 to 2026', 'Summer 2028', 'https://www.pell.example/jobs/1001?lang=en', *(c[2] for c in cases['checks'])]
+        for x in given * 2:  # the second time round it comes from what was kept
+            self.assertEqual(intake.fold(x), intake._fold.__wrapped__(str(x if x is not None else '')), repr(x))
+            self.assertEqual(intake.link_key(x), intake._link_key.__wrapped__(str(x or '')), repr(x))
+            club = intake._club_key.__wrapped__(intake.fold(x), intake.fold('Hollis University'))
+            self.assertEqual(intake.club_key({'Club': x, 'School': 'Hollis University'}), club, repr(x))
+            if x and not isinstance(x, str):
+                self.assertRaises(TypeError, intake.years_in, x)
+            else:
+                self.assertEqual(intake.years_in(x), intake._years_in.__wrapped__(x), repr(x))
+        self.assertEqual([intake.years_in(x) for x in (0, False, [], 0, None)], ['0', 'false', '', '0', ''])
+        self.assertEqual([intake.fold(x) for x in (0, False, None, [])], ['0', 'false', '', ''])
+
+    def test_long_text_is_not_kept(self):
+        kept = (intake._fold, intake._link_key, intake._club_key, intake._years_in)
+        for f in kept:
+            f.cache_clear()
+        long = 'Pell 2025 ' * 50
+        self.assertEqual(intake.fold(long), ('pell 2025 ' * 50).strip())
+        self.assertEqual(intake.link_key('https://pell.example/' + 'a' * 400), 'pell.example/' + 'a' * 400)
+        self.assertEqual(intake.years_in(long), '2025')
+        intake.club_key({'Club': long, 'School': 'Hollis'})
+        self.assertEqual([f.cache_info().currsize for f in (intake._link_key, intake._club_key, intake._years_in)], [0, 0, 0])
+        self.assertEqual(intake._fold.cache_info().currsize, 1)  # 'Hollis', and none of the long ones
+
+
 if __name__ == '__main__':
     unittest.main()
