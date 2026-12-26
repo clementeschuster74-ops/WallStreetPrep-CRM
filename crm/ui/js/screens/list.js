@@ -1253,7 +1253,7 @@
     copyrows: () => copy(S.at.arg, state().chosen),
     copyall: () => {
       S.pop = ''
-      render()
+      App.drawMenus()
       copy(
         S.at.arg,
         each(S.at.arg, state()).map((r) => r.id),
