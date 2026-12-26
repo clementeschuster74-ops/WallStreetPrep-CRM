@@ -414,9 +414,14 @@
             html`<label class="${L.cols.includes(f.name) ? 'on' : ''}"><input type="checkbox" data-in="col" value="${f.name}" ${L.cols.includes(f.name) ? html`checked` : ''}>${R.label(f)}</label>`,
         )}</div>`
   }
-  function tools(type, L, groups) {
+  /* What was being looked for in a menu is forgotten with it. */
+  const popped = () => {
     if (S.pop !== 'f-more') S.ff = ''
     if (!/^f+-/.test(S.pop || '')) S.finding = null
+  }
+  App.popped.push(popped)
+  function tools(type, L, groups) {
+    popped()
     for (const k in L.where) L.where[k] = [...new Set(Query.meant(type, k, L.where[k], D.records))] // written as the menus write it
     const by = Query.column(type, L.by || '')
     return html`<div class="viewbar">${views(type, L)}
@@ -608,7 +613,7 @@
     const every = groups.flatMap((g) => g.rows),
       pickGroup = (key, name, rows) => (rows.length ? pick(html`data-in="choosegroup" data-key="${key}"`, rows, `Choose ${rows.length === 1 ? 'the one' : `all ${rows.length.toLocaleString('en-US')}`} in ${name}`) : D.readOnly ? '' : html`<span class="pickbox"></span>`)
     const line = (r, under, at) =>
-      html`<tr data-key="tr-${r.id}" class="${S.peek === r.id ? 'here' : ''} ${chosen.has(r.id) ? 'chosen' : ''} ${under === true ? 'child' : under ? 'sole' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${chosen.has(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
+      html`<tr data-key="tr-${r.id}" data-of="${r.id}" class="${S.peek === r.id ? 'here' : ''} ${chosen.has(r.id) ? 'chosen' : ''} ${under === true ? 'child' : under ? 'sole' : ''}"><td class="tick">${D.readOnly ? '' : html`<label><input type="checkbox" data-in="choose" value="${r.id}" ${chosen.has(r.id) ? html`checked` : ''}><span class="sr">Choose ${R.titleOf(r)}</span></label>`}${App.star(r)}</td>${cols.map(
         (f) =>
           f.name === t.title
             ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${!['club', 'client', 'headhunter'].includes(type) && t.parent && L.cols.includes(t.parent) && cols.some((c) => c.name === t.parent) ? '' : App.mark(r)}${App.fit(App.titled(r))}${App.tags(L, [r])}</a>${App.lock(r)}</td>`
@@ -630,7 +635,7 @@
         main = App.mainOf(u.rows),
         n = html`${App.fit(R.titleOf(main))}${App.tags(L, u.rows)}<span class="count">${u.rows.length}<span class="sr"> programs</span></span>${icon('down', open ? 'up' : '')}`
       return [
-        html`<tr data-key="tb-${u.id}" class="firmline ${!open && u.rows.some((r) => r.id === S.peek) ? 'here' : ''} ${on ? 'chosen' : ''}"><td class="tick">${pick(html`data-in="choosebank" data-ids="${JSON.stringify(u.rows.map((r) => r.id))}"`, u.rows, `Choose the ${many} at ${name}`)}${f ? App.star(f) : ''}</td>${cols.map((c) =>
+        html`<tr data-key="tb-${u.id}" data-of="${open ? '' : u.rows.map((r) => r.id).join(' ')}" class="${!open && u.rows.some((r) => r.id === S.peek) ? 'here' : ''} firmline ${on ? 'chosen' : ''}"><td class="tick">${pick(html`data-in="choosebank" data-ids="${JSON.stringify(u.rows.map((r) => r.id))}"`, u.rows, `Choose the ${many} at ${name}`)}${f ? App.star(f) : ''}</td>${cols.map((c) =>
           c.name === t.each
             ? html`<td data-l="${R.label(c)}" class="term">${down(who)}${f ? html`<a class="incell" href="#${f.id}" data-do="open" data-id="${f.id}" data-tip="Open" aria-label="Open ${name}">${icon('open')}</a>` : ''}</td>`
             : c.name === t.title
@@ -655,7 +660,7 @@
                 sought = D.gaps?.looked?.[f.values.Firm],
                 its = Query.parts(f.type, L.by, Query.held(f, L.by, D.records), D.records).length > 1 ? Query.run(D.records, { type, where: { ...L.where, 'Firm group': [], 'Firm type': [], [t.each]: [R.titleOf(f)] } }) : [], // what it has in its other groups
                 had = its.length ? `${its.length === 1 ? 'one' : its.length}, for ${[...new Set(its.flatMap((r) => Query.parts(type, L.by, Query.held(r, L.by, D.records), D.records)))].join(' and ').toLowerCase()}` : R.worksOut('firm', 'Recruiting for') ? Query.text(f, 'Recruiting for', D.records) : ''
-              return html`<tr class="restline ${S.peek === f.id ? 'here' : ''}" data-key="none-${f.id}"><td class="tick">${App.star(f)}</td><td class="title" colspan="${span - 1}"><div class="restrow"><a href="#${f.id}" data-do="open" data-id="${f.id}">${App.mark(f)}${App.fit(R.titleOf(f))}</a><small>${had ? `Has ${had}` : sought ? html`<span title="Looked up ${Kit.day(sought.day)}">${sought.why}</span>` : ''}</small>${page ? html`<a class="link" href="${page}" target="_blank" rel="noopener noreferrer">Careers page${icon('out')}</a>` : ''}</div></td></tr>`
+              return html`<tr class="${S.peek === f.id ? 'here' : ''} restline" data-key="none-${f.id}" data-of="${f.id}"><td class="tick">${App.star(f)}</td><td class="title" colspan="${span - 1}"><div class="restrow"><a href="#${f.id}" data-do="open" data-id="${f.id}">${App.mark(f)}${App.fit(R.titleOf(f))}</a><small>${had ? `Has ${had}` : sought ? html`<span title="Looked up ${Kit.day(sought.day)}">${sought.why}</span>` : ''}</small>${page ? html`<a class="link" href="${page}" target="_blank" rel="noopener noreferrer">Careers page${icon('out')}</a>` : ''}</div></td></tr>`
             })
           : []),
       ]
@@ -1440,7 +1445,7 @@
     to?.focus()
     if (S.peek && to) {
       App.openPeek(to.dataset.id)
-      render()
+      App.drawPeek()
     }
     return true
   })
