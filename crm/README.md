@@ -133,6 +133,9 @@ from the other, and one undo in Updates brings both back.
   is for is settled by its posting's page. Every change keeps its link, old value and an undo.
 - Nothing from the updater waits for a person. What is not clear enough to save lies aside under "Left out" in Updates:
   anything found by search, a posting with no country, and one that may not be for students.
+- A scheduled task searches the web once a day for firms whose boards refuse, and pushes its finds to `data/`. When it
+  starts and once a day after that, an app that runs from a git clone takes over the new ones from GitHub, and nothing
+  else from there. A link a person said no to stays away.
 - A person's answer stays until the firm's own page changes after it. Then the page's newer answer is shown, with its link.
 - robots.txt is followed, for this program and for ClaudeBot. A bot check is a no: the board is left alone for 3 hours,
   doubling to 2 days, and never worked around. The program says what it is and never poses as a browser.

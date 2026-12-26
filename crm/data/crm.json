@@ -20188,6 +20188,60 @@
    "by": "watcher",
    "state": "open",
    "found": "2026-12-25T12:29:11+00:00"
+  },
+  {
+   "id": "d7997fd96fd1af6e",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "MUFG, 2028 Investment Banking Summer Analyst - Nashville",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "MUFG",
+    "Program name": "2028 Investment Banking Summer Analyst - Nashville",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "Nashville, TN",
+    "Status": "Opened",
+    "Application link": "https://mufgub.wd3.myworkdayjobs.com/en-US/MUFG-Careers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst---Nashville_10081284-WD",
+    "Program type": "Summer analyst"
+   },
+   "url": "https://mufgub.wd3.myworkdayjobs.com/en-US/MUFG-Careers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst---Nashville_10081284-WD",
+   "quote": "Must be graduating in December ’28 – June ‘29 from an accredited college or university",
+   "why": "Found by a web search, because the firm’s board could not be read.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-26T12:28:59+00:00"
+  },
+  {
+   "id": "4b5127d9ae3b9f59",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "MUFG, 2028 Investment Banking Summer Analyst - Los Angeles",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "MUFG",
+    "Program name": "2028 Investment Banking Summer Analyst - Los Angeles",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "Los Angeles, CA",
+    "Status": "Opened",
+    "Application link": "https://mufgub.wd3.myworkdayjobs.com/en-US/MUFG-Careers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst---Los-Angeles_10081282-WD-1",
+    "Program type": "Summer analyst"
+   },
+   "url": "https://mufgub.wd3.myworkdayjobs.com/en-US/MUFG-Careers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst---Los-Angeles_10081282-WD-1",
+   "quote": "Must be graduating in December ’28 – June ‘29 from an accredited college or university",
+   "why": "Found by a web search, because the firm’s board could not be read.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-26T12:28:59+00:00"
   }
  ]
 }
