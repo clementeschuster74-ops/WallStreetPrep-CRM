@@ -12,6 +12,7 @@ import lookup
 from intake import TYPES
 
 SECONDS, ROWS = 5, 60  # for one query, and shown of one that counts
+MOST, LONGEST = 50_000, 10_000_000  # rows of one query, and bytes of one value: tables put together without a join would fill the memory
 ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 MORE = {'program': ('Kind', 'Firm type', 'Sponsors visas')}  # columns worked out from other records, as the lists do
 quoted = lambda name: '"' + name.replace('"', '""') + '"'
@@ -68,12 +69,19 @@ def ask(db, sql):
     """(names of the columns, rows) of one query that only reads. Raises ValueError with what is wrong, in SQLite's words."""
     ends = time.monotonic() + SECONDS
     db.set_authorizer(lambda what, a, b, *_: sqlite3.SQLITE_OK if what in ALLOWED and b != 'load_extension' else sqlite3.SQLITE_DENY)
+    db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, LONGEST)
     db.set_progress_handler(lambda: time.monotonic() > ends, 10_000)
     try:
         got = db.execute(str(sql).strip().rstrip(';'))
         if not got.description:
             raise ValueError('it is not a SELECT')
-        return [c[0] for c in got.description], got.fetchall()
+        rows, size = [], 0
+        for r in got:
+            rows.append(r)
+            size += sum(len(x) for x in r if isinstance(x, (str, bytes)))
+            if len(rows) > MOST or size > MOST * 1000:
+                raise ValueError(f'it gives more than {MOST:,} rows, or very long ones. Is a join missing its ON?')
+        return [c[0] for c in got.description], rows
     except sqlite3.Error as e:
         raise ValueError(str(e)) from None
     finally:
@@ -116,7 +124,10 @@ def of_view(view):
             return f'{name} IS NOT NULL'
         if m := re.fullmatch(r'next (\d{1,3}) days', x):
             return f"{name} BETWEEN date('now', 'localtime') AND date('now', 'localtime', '+{m[1]} days')"
+        if name in many:  # one of several choices, as the list finds it
+            return f"'; ' || {name} || ';' LIKE {text('%; ' + re.sub(r'([%_~])', r'~' + chr(92) + '1', x) + ';%')} ESCAPE '~'"
         return f'{name} = {text(x)}'
+    many = {quoted(f['name']) for f in TYPES[view['type']]['fields'] if f.get('many')}
     tests = [f'({" OR ".join(one(quoted(n), x) for x in wanted)})' for n, wanted in view['where'].items()]
     return f'SELECT id FROM {quoted(table_of(view["type"]))}' + (f' WHERE {" AND ".join(tests)}' if tests else '') + (f' ORDER BY {quoted(view["sort"])} IS NULL, {quoted(view["sort"])}' if view['sort'] in columns(view['type']) else '')
 
