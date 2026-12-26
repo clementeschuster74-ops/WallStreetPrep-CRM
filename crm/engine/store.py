@@ -48,13 +48,19 @@ def load(folder, name):
 def save(folder, name, value):
     """Whole or not at all."""
     folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8') as out:
-        json.dump(value, out, ensure_ascii=False, indent=1)
-        out.write('\n')
-        out.flush()
-        os.fsync(out.fileno())
-    os.chmod(out.name, 0o600 if folder.name == 'private' else 0o644)
-    os.replace(out.name, folder / name)
+    out = tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8')
+    try:
+        with out:
+            out.write(json.dumps(value, ensure_ascii=False, indent=1))  # json.dump writes the same bytes piece by piece, which takes far longer
+            out.write('\n')
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(out.name, 0o600 if folder.name == 'private' else 0o644)
+        os.replace(out.name, folder / name)
+    except BaseException:  # half a file is no use, and the updater tries again every minute
+        with contextlib.suppress(OSError):
+            os.unlink(out.name)
+        raise
 
 
 @contextlib.contextmanager
@@ -295,8 +301,36 @@ class Store:
         """(own, what the page sees). Saved only when nothing went wrong."""
         with locked(self.private):
             own = load(self.private, OWN)
-            yield own, lambda: view(load(self.data, PUBLIC), own)
+
+            def seen():
+                public = load(self.data, PUBLIC)
+                dates = [x['at'] for x in public['activity']] + [at for r in public['records'] for p in r.get('postings', ()) for *_, at in p.get('facts', {}).values()]
+                return dict(view(public, own), newest=max(dates, default=''))  # `newest`: when the updater last learned something
+            yield own, seen
             save(self.private, OWN, own)
+
+    @staticmethod
+    def after(page, x):
+        """The page with one more saved line in it, which is what view() would say from the start. None when only view() can tell."""
+        records, new = page['records'], x['field'] == ''
+        if 'by' not in page:
+            page['by'] = {r['id']: r for r in records}
+            # Kinds with a record whose name, link or website is the board's newer answer. view() tells twins by the person's answer under it, which is not on the page.
+            page['covered'] = {r['type'] for a in page['activity'] if a.get('clash') and not a['undone'] and (r := page['by'].get(a['record'])) and a['field'] in (*TYPES[r['type']]['same'], TYPES[r['type']]['link'], 'Website domain')}
+        if x['at'] < page['newest'] or new and x['type'] in page['covered']:  # what the updater learned on a clock that is ahead still wins over this line
+            return None
+        if new:
+            r = page['by'][x['record']] = dict(id=x['record'], type=x['type'], values=dict(x['values']))
+            records.append(r)
+        else:
+            r = page['by'][x['record']]
+            if x['field'] == 'Status' and x['by'] == 'WEB' and r.get('postings'):  # there the board may know better
+                return None
+            r['values'][x['field']] = x['value']
+        for (type_, _), saved in page.get('index', {}).items():
+            if type_ == r['type']:
+                saved.put(r)
+        return page
 
     # ---- What people do
     def add(self, items, approve=False):
@@ -305,16 +339,19 @@ class Store:
             raise Refused('There is nothing to add in that.')
         items = [self.sign(x) for x in items]
         with self.change() as (own, seen):
-            said = intake.receive(items, seen()['records'], own['queue'], self.clock())
+            page = seen()  # worked out once. Each line saved below is then written into it, because working it out again takes far longer
+            said = intake.receive(items, page['records'], own['queue'], self.clock())
             if approve:
-                self.crossed(own, seen(), said)
+                self.crossed(own, page, said)
             if approve:
                 sent = {s: q for q in own['queue'] if q['state'] == 'open' for s in q['sent']}
                 for line in sorted(said, key=lambda s: sent.get(s['id'], {}).get('kind') != 'new' or bool(TYPES[sent[s['id']]['type']].get('parent'))):
                     q = sent.get(line['id'])
                     if q and line['result'] in ('added', 'known') and q['state'] == 'open' and not q.get('crossed'):
                         try:
-                            line.update(result='saved', record=self.apply(own, seen(), q))
+                            page = page or seen()
+                            line.update(result='saved', record=self.apply(own, page, q))
+                            page = self.after(page, own['activity'][-1])
                         except Refused as e:
                             line.update(result='waiting', why=str(e))
         return said
@@ -351,8 +388,8 @@ class Store:
                 if wrong:
                     raise Refused(wrong)
             # Two answers for one field are one decision: saying yes to one says no to the others.
-            others = [x['id'] for x in seen()['queue'] if q['kind'] == x['kind'] == 'change' and (x['record'], x['column']) == (q['record'], q['column']) and x['id'] != id_] if answer == 'approved' else []
-            record = self.apply(own, seen(), q, [id_, *others]) if answer == 'approved' else ''
+            others = [x['id'] for x in page['queue'] if q['kind'] == x['kind'] == 'change' and (x['record'], x['column']) == (q['record'], q['column']) and x['id'] != id_] if answer == 'approved' else []
+            record = self.apply(own, page, q, [id_, *others]) if answer == 'approved' else ''
             for x in [id_, *others]:
                 state = 'applied' if record and x == id_ else 'rejected'
                 mine = next((m for m in own['queue'] if m['id'] == x), None)
@@ -385,10 +422,15 @@ class Store:
                 raise Refused(f'It still needs: {", ".join(missing)}.')
             if t.get('needsOneOf') and not any(row.get(n) for n in t['needsOneOf']):
                 raise Refused(f'Add one of these: {", ".join(t["needsOneOf"])}.')
-            same = intake.twin(q['type'], row, records, near=not finds and bool({'AI', 'CAL'} & set(by.split(', '))))  # a person was shown the one that is close, and said it is another
+            kind = q['type'], not finds and bool({'AI', 'CAL'} & set(by.split(', ')))  # near: a person was shown the one that is close, and said it is another
+            index = seen.setdefault('index', {})
+            if kind not in index:
+                index[kind] = intake.Saved((r for r in records if r['type'] == kind[0]), kind[1])
+            same = index[kind].find(q['type'], row)
             if same:
                 raise Refused(f'{name_of(same)} is saved already.')
-            record = next_id(q['type'], [*records, *({'id': x['record']} for x in own['activity'])], own=True)
+            last = seen.setdefault('last', {})  # the number given to the one before, so that only the first looks through them all
+            record = last[q['type']] = next_id(q['type'], [{'id': last[q['type']]}] if q['type'] in last else [*records, *({'id': x['record']} for x in own['activity'])], own=True)
             own['activity'].append(dict(base, id=digest(record, base['at']), record=record, type=q['type'], field='', old='', value=title_of(dict(type=q['type'], values=row)), values=row))
         else:
             r = next((r for r in records if r['id'] == q['record']), None)

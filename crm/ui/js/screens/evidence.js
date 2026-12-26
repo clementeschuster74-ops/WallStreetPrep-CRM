@@ -2,15 +2,26 @@
 {
   const { D, S, R, T, screen, on, onInput, render } = App,
     { html, icon, plural } = Kit
-  let most = 100
-  const facts = () =>
-    D.records
-      .flatMap((r) =>
-        Object.entries(r.from || {})
-          .filter(([f, x]) => x?.at && r.values[f])
-          .map(([f, x]) => ({ r, f: R.fieldOf(r.type, f) || { name: f, kind: 'text' }, x })),
-      )
-      .sort((a, b) => (a.x.at < b.x.at ? 1 : -1))
+  let most = 100,
+    kept = {}
+  /* Gathered when the log is opened, and again when the records or their history are others: typing in the search changes neither. */
+  const facts = () => {
+    if (kept.records !== D.records || kept.activity !== D.activity)
+      kept = {
+        records: D.records,
+        activity: D.activity,
+        all: D.records
+          .flatMap((r) =>
+            Object.entries(r.from || {})
+              .filter(([f, x]) => x?.at && r.values[f])
+              .map(([f, x]) => ({ r, f: R.fieldOf(r.type, f) || { name: f, kind: 'text' }, x })),
+          )
+          .sort((a, b) => (a.x.at < b.x.at ? 1 : -1)),
+      }
+    return kept.all
+  }
+  /* What the search looks through, folded once. It stays with the fact, never with `x`, which several facts can share. */
+  const said = (e) => (e.said ??= R.fold([R.nameOf(e.r), R.label(e.f), e.r.values[e.f.name], e.x.url, e.x.quote, e.x.by].join(' ')))
   screen(
     'evidence',
     () => {
@@ -19,12 +30,9 @@
         words = R.fold(E.q).split(' ').filter(Boolean),
         kinds = Object.keys(T).filter((k) => all.some((x) => x.r.type === k))
       const l = all.filter(
-          ({ r, f, x }) =>
-            (!E.kind || (E.kind === 'none' ? !Kit.link(x.url) : r.type === E.kind)) &&
-            (!words.length ||
-              ((t) => words.every((w) => t.includes(w)))(
-                R.fold([R.nameOf(r), R.label(f), r.values[f.name], x.url, x.quote, x.by].join(' ')),
-              )),
+          (e) =>
+            (!E.kind || (E.kind === 'none' ? !Kit.link(e.x.url) : e.r.type === E.kind)) &&
+            words.every((w) => said(e).includes(w)),
         ),
         none = all.filter((x) => !Kit.link(x.x.url)).length
       const tab = (k, name, n) => ({ name, n, do: 'evkind', data: k, on: E.kind === k }),
@@ -38,6 +46,7 @@
       history: true,
       enter: () => {
         most = 100
+        kept = {}
       },
     },
   )

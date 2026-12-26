@@ -2,6 +2,7 @@
 import contextlib
 import copy
 import http.server
+import io
 import json
 import os
 import re
@@ -33,7 +34,7 @@ from store import PUBLIC, SOURCES, Store, load, save  # noqa: E402
 
 A = {'id': 'a', 'firm': 'Pell River', 'type': 'Elite boutique', 'careers': 'https://pell.example/careers', 'provider': 'greenhouse'}
 B = {**A, 'id': 'b'}
-T = '2027-01-{:02d}T{:02d}:00:00+00:00'
+T = '2027-01-{:02d}T{:02d}:00:00-05:00'  # New York, whose day counts for a deadline
 
 
 def row(n=1, title='2028 Investment Banking Summer Analyst', **k):
@@ -158,7 +159,7 @@ class Watching(Base):
             at_home, push = self.repository(folder, [lead(1, '2028 Restructuring Summer Analyst', deadline='2027-02-01'), lead(2, '2028 Private Equity Summer Analyst') | {'place': 'Remote, US'}])
             other = load(Path(folder, 'there', 'crm', 'data'), PUBLIC)
             other['records'].append(dict(other['records'][-1], id='PRG-0099'))  # its own programs stay there
-            other['queue'] += [dict(other['queue'][0], id='z', how='job board', row=other['queue'][0]['row'] | {'Program name': '2028 Credit Summer Analyst', 'Application link': 'https://pell.example/z'}), dict(other['queue'][0], id='y', row={'Firm': 'Nobody Knows', 'Program name': '2028 Summer Analyst', 'Application link': 'https://pell.example/y'})]
+            other['queue'] += [dict(other['queue'][0], id='z', how='job board', row=other['queue'][0]['row'] | {'Program name': '2028 Credit Summer Analyst', 'Application link': 'https://pell.example/z'}), dict(other['queue'][0], id='x', row=other['queue'][0]['row'] | {'Location': ['New York, NY'], 'Program name': None}), dict(other['queue'][0], id='y', row={'Firm': 'Nobody Knows', 'Program name': '2028 Summer Analyst', 'Application link': 'https://pell.example/y'})]
             save(Path(folder, 'there', 'crm', 'data'), PUBLIC, other)
             push()
             self.store.settle_in()
@@ -202,6 +203,43 @@ class Watching(Base):
         with mock.patch.object(watch, 'run', run), mock.patch.object(watch, 'found_there', found_there), mock.patch.object(watch.workbooks, 'bring_in'), mock.patch.object(watch.time, 'time', lambda: clock[0]), self.assertRaises(KeyboardInterrupt):
             watch.keep(self.store)
         self.assertEqual(looks, [600, 600 + 3600, 600 + 25 * 3600])
+
+    def test_nothing_ends_the_updater(self):
+        """It runs in one thread. What ended it was silent, and the page went on saying that it was watching."""
+        steps, waits, said = [ValueError('a damaged file'), None, UnicodeEncodeError('utf-8', '\ud83d', 0, 1, 'surrogates not allowed'), *[OSError(28, 'No space left on device')] * 7, None, KeyboardInterrupt()], [], io.StringIO()
+
+        def step(*_, **k):
+            if x := steps.pop(0):
+                raise x
+            return {'due': 0}
+        said.write = mock.Mock(side_effect=lambda text: 1 / 0 if 'space' in text else io.StringIO.write(said, text))  # the log is on the full disk too
+        with mock.patch.object(watch, 'run', step), mock.patch.object(watch, 'found_there'), mock.patch.object(watch.workbooks, 'bring_in', lambda _: step() if len(steps) == 12 else None), mock.patch.object(watch.time, 'sleep', waits.append), mock.patch.object(watch, 'SHARED', -1), \
+                mock.patch.object(watch, 'git', lambda *a, **k: mock.Mock(stdout='true')), mock.patch.object(watch, 'share', mock.Mock(side_effect=ValueError('a damaged file'))), contextlib.redirect_stdout(said), self.assertRaises(KeyboardInterrupt):
+            watch.keep(self.store)
+        self.assertEqual(waits, [60, 10, 60, 120, 240, 480, 960, 1920, 3600, 3600, 10])  # less often while it stays that way: each try asks the boards again
+        self.assertEqual([x.split(': ')[1].split('(')[0] for x in said.getvalue().splitlines()], ['ValueError', 'UnicodeEncodeError'])
+
+    def test_a_save_that_fails_leaves_the_file_as_it_was_and_no_other(self):
+        save(self.data, PUBLIC, {'version': 1})
+        for value, broken in (({'version': 'half an emoji \ud83d'}, contextlib.nullcontext()), ({'version': 2}, mock.patch.object(store.os, 'fsync', side_effect=OSError(28, 'No space left on device')))):
+            with broken, self.assertRaises((OSError, UnicodeEncodeError)):
+                save(self.data, PUBLIC, value)
+            self.assertEqual(([f.name for f in self.data.iterdir()], load(self.data, PUBLIC)), ([PUBLIC], {'version': 1}))
+
+    def test_a_board_that_breaks_its_reader_is_one_problem(self):
+        got = watch.run([A, B], lambda s, *_: 1 / 0 if s['id'] == 'a' else ([row(1)], ''), self.data, T.format(1, 0), 0)
+        self.assertEqual(got['refused'], {'a': 'could not be read (ZeroDivisionError)'})
+        self.assertEqual(len(self.programs()), 1)
+
+    def test_sharing_gives_up_on_a_repository_that_never_answers(self):
+        asked = []
+
+        def git(*a, wait=None, **k):
+            asked.append((a[1], wait))
+            return mock.Mock(stdout='work', returncode=1)
+        with mock.patch.object(watch, 'git', git), mock.patch.object(watch, 'join', lambda *_: 1), self.assertRaises(SystemExit):
+            watch.share(self.store)
+        self.assertEqual({w for what, w in asked if what in ('clone', 'push', 'pull')}, {watch.GIT})
 
     def test_two_copies_that_each_read_one_board_better(self):
         both = (A, dict(A, id='b'))
@@ -317,7 +355,7 @@ class Watching(Base):
         posting = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='2026-08-26')
         page = {'text': 'This is not a formal application.'}
         with mock.patch.object(boards, 'read', lambda *_: [posting]), mock.patch.object(boards, 'detail', lambda *_: page):
-            go = lambda m: watch.run([A], data=self.data, at=f'2027-01-01T00:{m:02d}:00+00:00', sites=object())
+            go = lambda m: watch.run([A], data=self.data, at=f'2027-01-01T12:{m:02d}:00+00:00', sites=object())
             go(0)
             self.assertEqual(self.programs()[0]['values']['Status'], 'Expected')
             self.assertNotIn('Opened on', self.programs()[0]['values'])  # Aug 26 is when the form went up
@@ -358,6 +396,28 @@ class Watching(Base):
         self.assertEqual(go(T.format(1, 0), shut), 'Chicago, IL')
         for hour in (3, 6):
             self.assertEqual(go(T.format(1, hour), lambda *_: {'text': '', 'place': 'WASHINGTON DC; CHICAGO, IL'}), 'Washington, DC; Chicago, IL')
+
+    def test_the_one_city_of_a_list_never_replaces_the_ones_a_page_gave(self):
+        """A page is opened once a day. The list names one city all day, and each change back and forth was a false line in the history."""
+        posting = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/jobs/1001', posted='')
+        page = {'text': '', 'place': 'New York, NY; Houston, TX; Chicago, IL'}
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: page):
+            for day in (1, 2):
+                for hour in (6, 7, 8):
+                    watch.run([A], data=self.data, at=T.format(day, hour), sites=object(), every=0)
+                    self.assertEqual(self.programs()[0]['values']['Location'], 'New York, NY; Houston, TX; Chicago, IL')
+            self.assertEqual([a for a in self.store.view()['activity'] if a['field'] == 'Location'], [])
+        def shut(*_):
+            raise boards.Blocked('showed a bot check')
+        posting['location'] = 'Boston, MA'
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', shut):
+            for day, place in ((3, 'New York, NY; Houston, TX; Chicago, IL'), (9, 'New York, NY; Houston, TX; Chicago, IL'), (10, 'Boston, MA')):  # its page has not opened for a week, so the list counts again
+                watch.run([A], data=self.data, at=T.format(day, 6), sites=object(), every=0)
+                self.assertEqual(self.programs()[0]['values']['Location'], place)
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: {'text': ''}):  # and where the page names none
+            posting['location'] = 'Dallas, TX'
+            watch.run([A], data=self.data, at=T.format(11, 6), sites=object(), every=0)
+            self.assertEqual(self.programs()[0]['values']['Location'], 'Dallas, TX')
 
     def test_an_anticipated_last_day_that_passed_is_said_and_closes_nothing(self):
         go, day = self.pages('Anticipated Posting Close Date:\nJan 10, 2027'), lambda v: (v['Status'], v.get('Deadline'), v.get('Announced last day'))
@@ -410,6 +470,20 @@ class Watching(Base):
         self.run_(T.format(1, 0), a=[row(1, due='2027-01-10')])
         self.run_(T.format(11, 0), a=[row(1, due='2027-01-10')])
         self.assertEqual(self.programs()[0]['values']['Status'], 'Closed')
+
+    def test_the_last_day_is_whole_in_new_york(self):
+        """The records' own clock is UTC, where the next day starts at 7 in the evening of New York, or at 8 in summer."""
+        go = self.pages('Application deadline: January 10, 2027.')
+        self.assertEqual([go(at)['Status'] for at in ('2027-01-10T12:00:00+00:00', '2027-01-11T00:05:00+00:00', '2027-01-11T04:59:00+00:00', '2027-01-11T05:00:00+00:00')], ['Opened', 'Opened', 'Opened', 'Closed'])
+        self.assertEqual([watch.day_of(at) for at in ('2027-07-11T03:59:00+00:00', '2027-07-11T04:00:00+00:00')], ['2027-07-10', '2027-07-11'])
+        seen = {}
+        with mock.patch.object(boards, 'read', lambda *_: [dict(role='2028 Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/1', posted='')]), mock.patch.object(boards, 'detail', lambda *_: {'text': 'Application deadline: January 10, 2027.'}):
+            self.assertEqual([watch.read(A, seen, None, at)[0][0]['due'] for at in ('2027-01-11T04:00:00+00:00', '2027-01-11T06:00:00+00:00')], ['2027-01-10', ''])
+        with mock.patch.object(watch, 'about_to_open', return_value=set()) as near:
+            self.run_('2027-01-11T04:00:00+00:00', a=[])
+        self.assertEqual(near.call_args[0][2], '2027-01-10')
+        lead = lambda title: dict(firm='Pell River', title=title, place='New York, NY', link='https://pell.example/found/1', deadline='2027-01-12')
+        self.assertEqual([watch.leads([lead('2028 Restructuring Summer Analyst')], self.data, f'2027-01-13T0{h}:00:00+00:00')[0][1] for h in (5, 4)], ['its deadline has passed', 'left aside'])
 
     def test_a_moved_deadline_keeps_the_old_value(self):
         self.run_(T.format(1, 0), a=[row(1, due='2027-01-10')])
@@ -501,6 +575,38 @@ class Watching(Base):
             self.assertEqual((seen['unread'], [r['due'] for r in rows]), (0, ['2027-01-09'] * 2))
             watch.read(A, seen, None, T.format(1, 6))
             self.assertEqual(len(asked), 3)  # once a day is enough
+
+    def test_a_page_that_always_fails_keeps_no_other_page_unread(self):
+        """Its list still names it. It is asked for again after an hour, after the others, and the one that failed longest ago first."""
+        for code, turns in ((404, ([0, 1, 2], [3, 4, 5], [], [0, 1, 2], [3], [0, 1, 2], [3])), (500, ([0], [1], [2], [3], [4, 5, 0], [1], [2]))):
+            with self.subTest(code=code):
+                found, asked, seen, bad = [dict(role=f'2028 Summer Analyst {n}', url=f'https://pell.example/{n}', location='New York, NY', posted='', deadline='') for n in range(6)], [], {}, [0, 1, 2, 3]
+
+                def detail(src, url, client):
+                    asked.append(int(url[-1]))
+                    if asked[-1] in bad:
+                        raise boards.HTTPError(url, code, 'no', {}, None)
+                    return {'text': 'The application deadline is January 9, 2027.'}
+
+                def look(hour, minute):
+                    asked.clear()
+                    rows, _ = watch.read(A, seen, None, f'2027-01-01T{hour}:{minute}:00+00:00')
+                    self.assertEqual([r['title'][-1] for r in rows], list('012345'))  # in the order of the list
+                    return list(asked)
+                with mock.patch.object(boards, 'read', lambda src, client: found), mock.patch.object(boards, 'detail', detail):
+                    self.assertEqual([look(*at) for at in ((12, '00'), (12, '20'), (12, '40'), (13, 10), (13, 30), (14, 20), (14, 40))], list(turns))
+                    self.assertEqual(seen['unread'], 4)
+                    bad.clear()
+                    look(16, '00')
+                    self.assertEqual((seen['unread'], seen['odd']), (0, {}))
+
+    def test_a_posting_abroad_is_not_asked_about_when_only_its_page_says_so(self):
+        posting, page = dict(role='2028 Investment Banking Summer Analyst', deadline='', location='2 Locations', url='https://pell.example/jobs/1001', posted=''), {'text': '', 'place': 'Singapore; Hong Kong'}
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: page):
+            go = lambda day, hour: (watch.run([A], data=self.data, at=T.format(day, hour), sites=object(), every=0), [r['values']['Region'] for r in self.programs()], self.store.view()['aside'])[1:]
+            self.assertEqual([go(1, hour) for hour in (6, 7, 8)], [([], [])] * 3)  # its page is opened the first time only
+            page['place'] = 'London, UK; Hong Kong'  # and what it says the next day counts from then on
+            self.assertEqual([go(2, hour) for hour in (6, 7)], [(['UK'], [])] * 2)
 
     def test_what_a_posting_says_is_saved_with_its_words(self):
         told = lambda n, visa, **k: row(n, facts={'Visa sponsorship': (visa, f'We say {visa}.'), **k}, page=True, words='', ends=False, maybe=[], form='')
@@ -1739,6 +1845,27 @@ class Kept(unittest.TestCase):
         intake.club_key({'Club': long, 'School': 'Hollis'})
         self.assertEqual([f.cache_info().currsize for f in (intake._link_key, intake._club_key, intake._years_in)], [0, 0, 0])
         self.assertEqual(intake._fold.cache_info().currsize, 1)  # 'Hollis', and none of the long ones
+
+
+class Saving(Base):
+    def test_a_saved_file_has_the_bytes_json_dump_writes(self):
+        value = {'name': 'Zoë Ångström – “Pell” 東京 \u2028', 'nested': {'deep': [[1, {'a': None}], []], 'none': {}}, 'empty': [], 'numbers': [0, -1, 2.5, 1e30, True, False, 10**20]}
+        for name in (store.OWN, PUBLIC):
+            save(self.private, name, value)
+            with open(self.data.parent / 'dumped', 'w', encoding='utf-8') as out:
+                json.dump(value, out, ensure_ascii=False, indent=1)
+                out.write('\n')
+            self.assertEqual((self.private / name).read_bytes(), (self.data.parent / 'dumped').read_bytes())
+
+
+class Places(unittest.TestCase):
+    def test_a_kept_place_is_the_plain_one(self):
+        given = ['New York, NY', 'HOUSTON, Texas, United States of America', 'TX - Houston - 5847 San Felipe St Ste 3800', 'Boston, MA Chicago, IL', 'London, Greater London, England, United Kingdom', 'Remote', '2 Locations', 'Zoë; New York', ' ']
+        watch.tidy.cache_clear()
+        for place in given * 2:  # the second time round it comes from what was kept
+            self.assertEqual(watch.tidy(place), boards.tidy(place), place)
+            self.assertIs(type(watch.tidy(place)), str, place)  # text cannot be changed by the one who gets it
+        self.assertEqual(watch.tidy.cache_info().misses, len(given))
 
 
 if __name__ == '__main__':
