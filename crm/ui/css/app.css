@@ -82,6 +82,7 @@
   --glide: 0.28s; /* a panel, or what slides from one place to another */
   --lift: 0 1px 2px #0000000d; /* under a card that lies on the page */
   --rise: 0 4px 16px #00000008, 0 0 24px #00000008;
+  --veil: 0 0 0 100vmax #0b0d1059; /* what lies behind the phone's menu */
   --float: 0 0 0 1px var(--line-2), 0 8px 24px #0000001f;
   --nav: 224px;
   --nav-ink: light-dark(#4b4e55, #c3c7cd);
@@ -3985,7 +3986,7 @@ dialog.find {
     background: var(--frame);
     box-shadow:
       var(--float),
-      0 0 0 100vmax #0b0d1059;
+      var(--veil);
     z-index: 45;
   }
   .side-mid {

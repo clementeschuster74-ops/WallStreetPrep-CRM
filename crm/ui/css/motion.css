@@ -171,10 +171,14 @@ dialog.find[open]::backdrop {
     pointer-events: none;
     transition:
       translate var(--move) var(--ease),
+      box-shadow var(--move) var(--ease),
       display var(--move) allow-discrete;
   }
   .menu #nav {
     translate: 0 0;
+    box-shadow:
+      var(--float),
+      var(--veil);
     pointer-events: auto;
     transition-duration: var(--glide);
     inset: 0 0 0 auto;
@@ -185,7 +189,9 @@ dialog.find[open]::backdrop {
     padding-bottom: 90px;
     overflow-y: auto;
     background: var(--frame);
-    box-shadow: var(--float);
+    box-shadow:
+      var(--float),
+      0 0 0 100vmax transparent;
     z-index: 45;
   }
   #nav .links > :is(a, button) {
@@ -194,6 +200,9 @@ dialog.find[open]::backdrop {
   @starting-style {
     .menu #nav {
       translate: 100% 0;
+      box-shadow:
+        var(--float),
+        0 0 0 100vmax transparent;
     }
   }
 }

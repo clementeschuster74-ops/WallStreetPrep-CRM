@@ -1385,7 +1385,7 @@
   const { S } = App,
     SWITCH = '.tabs,.seg',
     UNFOLDS = '[data-do=shut],[data-do=bank],[data-do=trackopen]',
-    ROWS = 'tbody > tr:not(.grouphead), .homecard > :not(h3)'
+    ROWS = 'tbody > tr:not(.grouphead)' // a card of Home unfolds in screens/home.js
   const all = (s, of = document) => [...of.querySelectorAll(s)],
     length = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) * 1000
   /* The chosen button of a row of choices, from the start of the row, so a row that scrolled changes nothing. */
