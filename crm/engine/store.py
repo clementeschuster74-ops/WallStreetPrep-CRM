@@ -48,13 +48,19 @@ def load(folder, name):
 def save(folder, name, value):
     """Whole or not at all."""
     folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8') as out:
-        out.write(json.dumps(value, ensure_ascii=False, indent=1))  # json.dump writes the same bytes piece by piece, which takes far longer
-        out.write('\n')
-        out.flush()
-        os.fsync(out.fileno())
-    os.chmod(out.name, 0o600 if folder.name == 'private' else 0o644)
-    os.replace(out.name, folder / name)
+    out = tempfile.NamedTemporaryFile('w', dir=folder, prefix='.', suffix='.tmp', delete=False, encoding='utf-8')
+    try:
+        with out:
+            out.write(json.dumps(value, ensure_ascii=False, indent=1))  # json.dump writes the same bytes piece by piece, which takes far longer
+            out.write('\n')
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(out.name, 0o600 if folder.name == 'private' else 0o644)
+        os.replace(out.name, folder / name)
+    except BaseException:  # half a file is no use, and the updater tries again every minute
+        with contextlib.suppress(OSError):
+            os.unlink(out.name)
+        raise
 
 
 @contextlib.contextmanager
