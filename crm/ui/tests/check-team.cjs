@@ -623,11 +623,25 @@ test('what the first question needs comes when Ask is opened, after what the scr
           path.join(from, 'js/ask/asker.js'),
           `const Asker = (() => {
   window.did = []
-  const get = (path, kind) => fetch(path).then((r) => r[kind]())
-  let loading
+  async function get(path, kind) {
+    for (let left = 2; ; left--)
+      try {
+        const r = await fetch(path)
+        if (r.ok) return await r[kind]()
+        throw new Error(r.status)
+      } catch {
+        if (!left) throw new Error('What Ask needs did not load.')
+      }
+  }
+  let loading = null,
+    known = null
   async function know(step) {
-    loading ||= get('data/ask.json', 'json')
-    return loading
+    if (!loading) {
+      step('Loading the records for Ask, once')
+      loading = get('data/ask.json', 'json')
+      loading.catch(() => (loading = null))
+    }
+    return (known = await loading)
   }
   async function run(k, name, sql) {
     did.push([App.D.late, k.tables, name, sql])
@@ -636,7 +650,7 @@ test('what the first question needs comes when Ask is opened, after what the scr
   return {
     ask: {
       ${load}
-      send: async () => run(await know(), 'seen', 'SELECT 2'),
+      send: async (step = () => {}) => run(await know(step), 'seen', 'SELECT 2'),
     },
   }
 })()
@@ -658,6 +672,36 @@ test('what the first question needs comes when Ask is opened, after what the scr
     A.deepEqual(errors, [])
     await c.close()
   }
+  /* A load that stalls while nobody has asked yet does not hold up the question, which says what it waits for. */
+  const never = new Promise(() => {}),
+    stalled = await open({
+      dir: () => warm,
+      answer: (at, n) => (/ask-/.test(at) && n === 1 ? never : null),
+      init: () => {
+        const wait = setTimeout
+        window.setTimeout = (f, ms, ...a) => wait(f, ms === 15e3 ? 1000 : ms, ...a)
+      },
+    })
+  await whole(stalled.p)
+  await stalled.p.click('#nav a[href="#ask"]')
+  await stalled.p.waitForTimeout(400)
+  const said = await stalled.p.evaluate(async () => {
+    const said = []
+    await Data.ask.send((x) => said.push(x))
+    return [said, did.at(-1)[3]]
+  })
+  A.deepEqual(said, [['Loading the records for Ask, once'], 'SELECT 2'])
+  await stalled.c.close()
+  /* A copy that was renewed is no news to somebody who only opened Ask. */
+  const gone = await open({ dir: () => warm, answer: (at) => (/ask-/.test(at) ? 'gone' : null) })
+  await whole(gone.p)
+  await gone.p.click('#nav a[href="#ask"]')
+  await gone.p.waitForTimeout(800)
+  A.equal(await gone.p.evaluate(() => document.querySelector('#toast').textContent), '')
+  A.match(await gone.p.evaluate(() => Data.ask.send().catch((e) => e.message)), /renewed since you opened it/)
+  A.match(await gone.p.evaluate(() => document.querySelector('#toast').textContent), /renewed since you opened it/)
+  await gone.c.close()
+
   const other = make('other', 'async load() { return { by: "claude", threads: [] } },'),
     { p, asked, errors, c } = await open({ dir: () => other })
   await whole(p)

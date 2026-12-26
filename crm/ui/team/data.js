@@ -320,7 +320,9 @@ const Data = (() => {
       packs[0].state = 'gone' // the page broke off here
     }
   })
-  let scripts, askReady
+  let scripts,
+    askReady,
+    quiet = false // what Ask loads now is for no question yet
   return {
     preview: false,
     can,
@@ -328,12 +330,12 @@ const Data = (() => {
     get,
     gone,
     renewed,
-    /* For Ask, whose file is loaded by its own script (pack.py puts this around it). */
-    forAsk: (path, got) =>
+    /* For Ask, whose file is loaded by its own script (pack.py puts this around it). Nobody who only opened Ask is told of it. */
+    forAsk: (path, got, unasked = quiet) =>
       got.catch(async (e) => {
         if (await gone(path)) {
           e.message = renewed().message
-          App.toast(e.message, 'Load it again', () => location.reload())
+          if (!unasked) App.toast(e.message, 'Load it again', () => location.reload())
         }
         throw e
       }),
@@ -374,7 +376,11 @@ const Data = (() => {
       if (ask.ready)
         askReady ||= (async () => {
           while (!idle) await later(200)
-          if (!navigator.connection?.saveData) await ask.ready()
+          if (navigator.connection?.saveData) return
+          quiet = true
+          const ready = ask.ready()
+          quiet = false
+          await ready
         })().catch(() => {})
       return ask
     },
