@@ -55,7 +55,7 @@ class Asked(unittest.TestCase):
         http = HTTPServer(('127.0.0.1', 0), DeepSeek)
         self.addCleanup(http.server_close)
         self.addCleanup(http.shutdown)
-        threading.Thread(target=http.serve_forever, daemon=True).start()
+        threading.Thread(target=http.serve_forever, args=(0.01,), daemon=True).start()
         self.url = f'http://127.0.0.1:{http.server_address[1]}'
         self.set(f'# Ask\nCRM_ASK=deepseek\nDEEPSEEK_API_KEY=k-invented\nCRM_DEEPSEEK_URL={self.url}\n')
         clean = mock.patch.dict(os.environ, {'NO_PROXY': '127.0.0.1', 'no_proxy': '127.0.0.1'})
