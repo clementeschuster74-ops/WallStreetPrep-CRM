@@ -69,7 +69,7 @@
     if (!J.changes.length && !Object.keys(J.problems).length) {
       S.edit = null
       S.cell = null
-      return render()
+      return App.drawCell()
     }
     if (Object.keys(J.problems).length) {
       render()
@@ -118,7 +118,7 @@
       const n = S.edit?.open[0],
         cell = S.cell
       S.edit = S.cell = null
-      S.peek && cell?.in === 'record' ? App.drawPeek() : render()
+      S.peek && cell?.in === 'record' ? App.drawPeek() : App.drawCell()
       back(n || '', cell)
     },
     /* The same editor, opened under a cell of a list. */
@@ -126,7 +126,7 @@
       edit(App.rec(e.dataset.id), e.dataset.f)
       S.pop = ''
       S.cell = { id: e.dataset.id, f: e.dataset.f, at: e.dataset.at } // `at`: the group, for a row that stands in two
-      render()
+      App.drawCell()
       toField(e.dataset.f)
     },
     rtab: (e) => {

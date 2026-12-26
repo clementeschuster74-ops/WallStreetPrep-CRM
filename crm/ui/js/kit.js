@@ -63,10 +63,9 @@ const Kit = (() => {
     if (from.nodeName === 'SELECT')
       from.value = [...to.options].find((o) => o.hasAttribute('selected'))?.value ?? to.options[0]?.value ?? ''
   }
-  function children(from, to) {
+  function children(from, to, at = from.firstChild) {
     const keyed = new Map()
     for (const c of from.children) if (keyOf(c)) keyed.set(keyOf(c), c)
-    let at = from.firstChild
     for (const n of [...to.childNodes]) {
       const k = keyOf(n),
         hit = k ? keyed.get(k) : at && !keyOf(at) && same(at, n) ? at : null
@@ -82,11 +81,12 @@ const Kit = (() => {
       at = next
     }
   }
-  function draw(el, markup) {
+  /* `at`: a child of it from which on it is drawn, or null for what comes after the last. What stands before stays. */
+  function draw(el, markup, at) {
     const t = document.createElement('template'),
       had = document.activeElement
     t.innerHTML = put(markup)
-    children(el, t.content)
+    children(el, t.content, at)
     if (had && had !== document.activeElement && had.isConnected && el.contains(had)) had.focus({ preventScroll: true })
   }
 

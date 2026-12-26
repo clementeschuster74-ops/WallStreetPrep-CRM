@@ -295,7 +295,7 @@ const Form = (() => {
     if (S.combo && (!c || !c.contains(document.getElementById(S.combo.id)))) {
       const was = document.getElementById(S.combo.id)
       S.combo = null
-      App.redraw(was)
+      if (was) App.redraw(was) // else it went with its form
     }
     if (e.target.dataset?.ref && !e.target.value && S.combo?.id !== e.target.id) {
       S.combo = { id: e.target.id, at: -1 }
