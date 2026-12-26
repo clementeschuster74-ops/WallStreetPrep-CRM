@@ -163,13 +163,8 @@
   })
   on({
     walk: (e) => {
-      const { id, page } = e.dataset,
-        tab = S.tab
-      App.openRecord(id, !!page)
-      if (!page) {
-        S.tab = tab
-        render()
-      }
+      const { id, page } = e.dataset
+      App.openRecord(id, !!page, S.tab) // the next one opens at the same tab
       document
         .querySelector(`#${page ? 'main' : 'peek'} [data-do=walk][aria-label="${e.getAttribute('aria-label')}"]`)
         ?.focus()
