@@ -412,12 +412,13 @@ const Data = (() => {
     async load() {
       const { name } = App.S.at
       /* What the opened screen shows comes before everything else, and Home's logos with it. Where they are not on their way for long
-         they also stand there before the records are read, which would hold them up. */
+         they also stand there before the records are read, which would hold them up, unless somebody goes on meanwhile. */
       if (Copy.kept) Copy.soon('more') // every record is here, so the history follows at once and needs them
       else await part(App.S.at)?.files?.catch(() => {})
       if (name === 'home') {
-        const placed = bring(packs[0])
-        await Promise.race([Copy.kept || quick() ? placed : packs[0].file?.catch(() => {}), later(2000)])
+        const placed = bring(packs[0]),
+          left = new Promise((done) => addEventListener('hashchange', done, { once: true }))
+        await Promise.race([Copy.kept || quick() ? placed : packs[0].file?.catch(() => {}), left, later(2000)])
       }
       if (files.told.includes(name)) getHistory()
       const [all] = await Promise.all([getRecords(), scripts('list')])
