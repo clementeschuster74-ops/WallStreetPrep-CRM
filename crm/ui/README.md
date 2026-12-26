@@ -249,13 +249,14 @@ that opens in steps, with the same screens:
 
 1. `index.html` holds the frame, the scripts Home needs and the few records it shows, and after them their logos. So Home is
    there after one file. It counts from what the copy knew on its day, and stays right on later days.
-2. Every record, and the other scripts. Until then every other screen is its outline.
+2. Every record, and the other scripts. Until then every other screen is its outline. Search opens and keeps what is typed.
 3. The history. Until then so are a record's page, the panel, Updates and the evidence log, because without it a value would look
    as if it came from nowhere (`complete` in `js/app.js`).
 4. The other logos, a few in a file: those a screen draws first, the rest when nothing else is left to do.
 
 Every name has the content in it, and the page names the files, so a browser keeps them (also in IndexedDB) and never shows
-an old one. A page whose copy was renewed while it was open says so. What Home reads of a record stands in `READS` in `pack.py`:
+an old one. A page whose copy was renewed while it was open says so. The packer writes beside `OUT` and
+swaps at the end, so a stop halfway leaves the last copy as it was. What Home reads of a record stands in `READS` in `pack.py`:
 a field Home begins to show goes there too, and `tests/check-team.cjs` fails while its numbers differ.
 
 ## Tests

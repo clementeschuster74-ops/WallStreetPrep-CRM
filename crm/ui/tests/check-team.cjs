@@ -270,6 +270,7 @@ test('Home is there first, with its true numbers, and every other screen is an o
         ].map((e) => e.innerText),
       )
   await until(p, () => document.querySelector('#main a.item b'))
+  await p.waitForSelector('[data-key="hc-due"] a.item img') // the initials that stand in for a logo are text too
   const early = await home()
   A.ok(early.every((x) => x && !/undefined/.test(x)))
   A.match(early[2], /4 Partners|3 Partners/)
@@ -415,7 +416,7 @@ test('what counts as one with a last change is there from the start, and what wa
     }),
     { p, c } = await open({ dir: () => dir, answer: (at) => (/records-|more-/.test(at) ? lists.held : null) }),
     latest = () => p.locator('[data-key="hc-review"]').innerText()
-  await until(p, () => document.querySelector('#main a.item b'))
+  await p.waitForSelector('[data-key="hc-review"] a.item img')
   const early = await latest()
   A.match(early, /Info night/)
   A.match(early, /2 schools/)
@@ -459,6 +460,7 @@ test('a tap that has to wait goes on only for someone who is still there', async
     await whole(p)
     await p.waitForSelector('#main:not([aria-busy]) .grid')
     A.equal(await p.evaluate(() => location.hash), moves ? '#firms' : '#programs')
+    await until(p, () => !document.querySelector('#toast').textContent)
     A.deepEqual(errors, [])
     await c.close()
   }

@@ -5,6 +5,7 @@
     { html } = Kit,
     start = App.start,
     reload = acts.reload,
+    SOON = 'One moment. This is still on its way.',
     outline = (name, type) =>
       html`<div class="list">${type ? App.head({ mark: App.tile(type), title: T[App.kinOf(type)[0]].menu }) : App.place(name)}<div class="viewbar"></div>${App.bones(12)}</div>`
   for (const name of Data.files.screens) App.screen(name, (arg) => outline(name, name === 'list' && arg))
@@ -17,9 +18,13 @@
       const n = ++asked,
         at = S.at,
         same = () => n === asked && S.at === at && !S.dialog,
-        say = () => came || !same() || App.toast(D.trouble || 'One moment. This is still on its way.', ...(D.trouble ? ['Try again', () => acts.reload()] : []))
+        say = () => came || !same() || App.toast(D.trouble || SOON, ...(D.trouble ? ['Try again', () => acts.reload()] : []))
       D.trouble ? say() : setTimeout(say, 300)
-      scripts.then(() => same() && run())
+      scripts.then(() => {
+        const told = document.getElementById('toast')
+        if (told.textContent.startsWith(SOON)) told.querySelector('#toastNo').click()
+        if (same()) run()
+      })
     }
   for (const k of ['savedview', 'add']) acts[k] = (...a) => waits(() => acts[k](...a))
   for (const k of ['openList', 'openView', 'askNow']) App[k] = (...a) => waits(() => App[k](...a))

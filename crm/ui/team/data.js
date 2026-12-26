@@ -217,17 +217,21 @@ const Data = (() => {
       if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p, false)))
     }
   }
+  const bytes = (b64) => (Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
   async function bring(p, shown, had) {
     if (p.state) return
     p.state = 'coming'
     p.shown = shown // or as soon as a drawing asks for it on its way
     busy++
     try {
-      const l = (had || (await json(p.path, (l) => l.slice()))).map(([type, b64]) => {
+      const l = []
+      let since = performance.now()
+      for (const [type, b64] of had || (await json(p.path, (l) => l.slice()))) {
         const i = new Image()
-        i.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type }))
-        return i
-      })
+        i.src = URL.createObjectURL(new Blob([bytes(b64)], { type }))
+        l.push(i)
+        if (performance.now() - since > 8) since = (await later(0), performance.now()) // a tap never waits for a whole pack
+      }
       await Promise.all(l.map((i) => i.decode().catch(() => {})))
       held.push(...l)
       l.forEach((i, n) => p.ids[n].forEach((id) => (logos[id] = i.src)))
