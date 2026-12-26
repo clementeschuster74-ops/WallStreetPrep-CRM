@@ -44,6 +44,7 @@ SEEN = {'at': time.monotonic()}  # when a page last asked for news (server.py): 
 SHARE, LATELY = 10, 7 * 86400  # no site is kept busy for more than a tenth of the time; how long a no is remembered
 AGAIN, EMPTY = 20 * 60, 6 * 3600  # seconds before one missing posting is believed, and a whole empty board
 BACK_OFF, LONGEST = 3 * 3600, 48 * 3600  # after a no
+FINDS, FINDS_AGAIN = 24 * 3600, 3600  # between two looks for what the daily search found, and after a look that failed
 SHARED = 3 * 3600  # between two shares of what this copy read, on a computer where `git config crm.share true` was set
 RETRY, RETRY_LONGEST = 10 * 60, 3600  # after a fault: no internet, or a broken answer
 NO = (401, 403, 429)  # answers that mean: not now, not you
@@ -440,13 +441,18 @@ def keep(store):
     """For as long as the app runs. A run takes the ten boards that have waited longest, so an opening shows as soon as those are in."""
     store.settle_in()
     workbooks.bring_in(store)
-    sources, sites, since, shared = boards.sources(), boards.Sites(), time.monotonic(), time.monotonic()
+    sources, sites, since, shared, finds = boards.sources(), boards.Sites(), time.monotonic(), time.monotonic(), 0
     while True:
         if time.monotonic() - since > 6 * 3600:  # what robots.txt says is looked up again
             sites, since = boards.Sites(), time.monotonic()
         found = {'due': 0}
         with contextlib.suppress(OSError):  # a full disk, say: the next run may do better
             found = run(sources, data=store.data, sites=sites, most=WORKERS, away=time.monotonic() - SEEN['at'] > AWAY)
+        if time.time() >= finds:  # the clock on the wall, which goes on while the computer sleeps
+            finds = time.time() + FINDS_AGAIN
+            with contextlib.suppress(Exception):  # no git, no internet, or a file this version cannot read, which must not stop the updater: next time
+                found_there(store)
+                finds = time.time() + FINDS
         if time.monotonic() - shared > SHARED:
             shared = time.monotonic()
             with contextlib.suppress(OSError, subprocess.CalledProcessError, SystemExit):  # no git, no internet: next time
@@ -561,9 +567,23 @@ def join(there, data=DATA, at=None):
     return len(changed)
 
 
-def git(where, *a, ok=False):
+def found_there(store):
+    """Takes over what the daily search found and pushed to the repository, for this CRM's own "Left out" list. Returns the titles that are new here.
+    Only its finds, and each goes through the same checks as on the computer that found it: `join` would also bring that copy's programs."""
+    origin = git(HERE, 'remote', 'get-url', 'origin').stdout.strip()
+    with tempfile.TemporaryDirectory() as folder:
+        alone = ('-c', 'http.lowSpeedLimit=1', '-c', 'http.lowSpeedTime=60', '-c', 'credential.interactive=false')  # gives up by itself, and opens no sign-in window
+        git(folder, 'clone', '-q', '--depth', '1', '--filter=blob:none', '--no-checkout', *alone, origin, 'repo', wait=120)  # that one file, not the rest
+        there = json.loads(git(Path(folder) / 'repo', 'show', f'HEAD:{HERE.name}/data/{PUBLIC}', wait=120).stdout)
+    rows = [q['row'] | {'quote': q.get('quote', '')} for q in there['queue'] if q.get('how') == 'search' and q.get('kind') == 'new']
+    place = lambda r, said: said if boards.where(said, r.get('Program name', ''))[0] else f"{said}, {r.get('Region', '')}"  # "Remote" names no country
+    said = leads([dict(firm=r.get('Firm'), title=r.get('Program name', ''), place=place(r, r.get('Location', '')), link=r.get('Application link', ''), deadline=r.get('Deadline', ''), opened=r.get('Opened on', ''), quote=r['quote']) for r in rows], store.data)
+    return [title for title, what in said if what == 'left aside']
+
+
+def git(where, *a, ok=False, wait=None):
     who = ('-c', 'user.name=Recruiting CRM', '-c', 'user.email=updater@crm.invalid')  # never the name and address of whoever runs it
-    return subprocess.run(['git', '-C', str(where), *who, *a], capture_output=True, text=True, check=not ok, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+    return subprocess.run(['git', '-C', str(where), *who, *a], capture_output=True, text=True, check=not ok, timeout=wait, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
 
 
 def share(store):

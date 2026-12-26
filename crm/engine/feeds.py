@@ -7,14 +7,18 @@ from html import unescape
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+import gzip
+import io
 import json
 import re
 import time
 import xml.etree.ElementTree as ET
+import zlib
 
 MAX_BODY = 4_000_000
 TIMEOUT = 10  # Seconds for one request.
 MAX_PAGES = 100
+PACKINGS = {'gzip', 'x-gzip', 'deflate', 'compress', 'x-compress', 'br', 'zstd', 'dcb', 'dcz'}  # Only gzip is asked for and read.
 SOURCES_FILE = Path(__file__).resolve().parent / 'feeds.json'
 
 
@@ -41,6 +45,26 @@ class SameHost(HTTPRedirectHandler):
 OPENER = build_opener(SameHost)
 
 
+class Wire(io.RawIOBase):
+    """An answer as it comes in, held to the time and the size at every read, also the ones GzipFile makes by itself."""
+
+    def __init__(self, response, deadline, most):
+        self.response, self.deadline, self.most, self.size = response, deadline, most, 0
+
+    def readable(self):
+        return True
+
+    def readinto(self, room):
+        if time.monotonic() > self.deadline:
+            raise FeedError('The board took too long.')
+        chunk = self.response.read1(len(room))  # What is there now: read() would wait until the room is full, however slowly.
+        self.size += len(chunk)
+        if self.size > self.most:
+            raise FeedError('The board answered with too much data.')
+        room[:len(chunk)] = chunk
+        return len(chunk)
+
+
 class Client:
     """One board's requests: https only, never off the board's host, capped in size and time."""
 
@@ -51,7 +75,7 @@ class Client:
     def raw(self, url, body=None, headers=None):
         if not url.startswith('https://'):
             raise FeedError('Boards are read over https only.')
-        head = {'Accept': '*/*', 'Accept-Language': 'en-US,en;q=0.9', **(headers or {})}
+        head = {'Accept': '*/*', 'Accept-Language': 'en-US,en;q=0.9', 'Accept-Encoding': 'gzip', **(headers or {})}
         data = None
         if body is not None:
             data = json.dumps(body).encode()
@@ -59,16 +83,22 @@ class Client:
         left = self.deadline - time.monotonic()
         if left <= 0:
             raise FeedError('The board took too long.')
-        chunks, size = [], 0
+        got, most = bytearray(), getattr(self, 'most', MAX_BODY)
         with OPENER.open(Request(url, data=data, headers=head), timeout=min(TIMEOUT, left)) as response:
-            while chunk := response.read(65536):
-                size += len(chunk)
-                if size > getattr(self, 'most', MAX_BODY):
-                    raise FeedError('The board answered with too much data.')
-                if time.monotonic() > self.deadline:
-                    raise FeedError('The board took too long.')
-                chunks.append(chunk)
-        return b''.join(chunks)
+            answer = io.BufferedReader(Wire(response, self.deadline, most))  # GzipFile takes half a header for a bad one.
+            packed = ', '.join(response.headers.get_all('Content-Encoding') or []).strip().lower()  # Packed twice may be two headers.
+            if packed in ('gzip', 'x-gzip'):
+                answer = gzip.GzipFile(fileobj=answer, mode='rb')
+            elif PACKINGS & set(re.split(r'[\s,]+', packed)):  # Any other word ("utf-8") packs nothing: the answer is read as it is.
+                raise FeedError(f'The board packed its answer in a way this module does not know: {packed[:40]}.')
+            try:
+                while chunk := answer.read(65536):
+                    got += chunk
+                    if len(got) > most:  # Counted again once unpacked: a small answer can hold a huge one.
+                        raise FeedError('The board answered with too much data.')
+            except (EOFError, gzip.BadGzipFile, zlib.error):
+                raise FeedError('The board sent a damaged answer.') from None
+        return bytes(got)
 
     def json(self, url, body=None, headers=None):
         return json.loads(self.raw(url, body, headers))
