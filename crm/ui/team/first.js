@@ -18,12 +18,17 @@
       const n = ++asked,
         at = S.at,
         same = () => n === asked && S.at === at && !S.dialog,
-        say = () => came || !same() || App.toast(D.trouble || SOON, ...(D.trouble ? ['Try again', () => acts.reload()] : []))
+        say = () => {
+          if (came || !same()) return
+          App.toast(D.trouble || SOON, ...(D.trouble ? ['Try again', () => acts.reload()] : []))
+          document.getElementById('toastNo').addEventListener('click', () => n === asked && asked++) // put away, and with it the press
+        }
       D.trouble ? say() : setTimeout(say, 300)
       scripts.then(() => {
-        const told = document.getElementById('toast')
-        if (told.textContent.startsWith(SOON)) told.querySelector('#toastNo').click()
-        if (same()) run()
+        const told = document.getElementById('toast'),
+          on = same()
+        if (told.textContent.startsWith(SOON)) told.querySelector('#toastNo')?.click()
+        if (on) run()
       })
     }
   for (const k of ['savedview', 'add']) acts[k] = (...a) => waits(() => acts[k](...a))
@@ -38,17 +43,29 @@
     App.screens[name].enter?.(arg, {})
     App.render()
   }
+  /* One that is not here after 45 seconds may still come, and meanwhile the file is fetched beside it: a second tag would only wait for
+     the first one's answer. Whichever is here first starts the page. */
   const add = (left = 2) =>
     new Promise((done, failed) => {
+      let over = false
       const e = document.createElement('script'),
         no = async () => {
-          e.remove()
+          if (over) return
+          over = true
+          clearTimeout(quiet)
           if (left) return setTimeout(() => add(left - 1).then(done, failed), 500)
-          failed((await Data.gone(Data.files.scripts)) ? Data.renewed() : new Error('The CRM did not finish opening. Check your connection and try again.'))
+          failed((await Data.gone(Data.files.scripts)) ? Data.renewed() : new Error('The CRM did not finish opening. ' + Data.AGAIN))
         }
       e.src = Data.files.scripts
-      e.onload = () => (came ? done() : no()) // what came may be a page of the host and not the script
+      e.onload = () => (came ? (clearTimeout(quiet), done()) : no()) // what came may be a page of the host and not the script
       e.onerror = no
+      const quiet = setTimeout(async () => {
+        const file = await Data.get(Data.files.scripts).catch(() => {}),
+          text = await file?.text()
+        if (came) return
+        if (text) document.body.append(Object.assign(document.createElement('script'), { textContent: text }))
+        came ? done() : no()
+      }, 45e3)
       document.body.append(e)
     })
   Data.others(add)

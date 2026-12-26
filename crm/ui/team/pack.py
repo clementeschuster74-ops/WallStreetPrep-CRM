@@ -37,7 +37,7 @@ READS = {
 }
 ROWS = 8  # lines of a card on Home whose logos come with the page. It shows five, and tomorrow the first may be gone
 PACK = 40_000  # bytes of logos in one file
-small = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
+small = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
 inside = lambda x: small(x).replace('<', '\\u003c')  # in the page, where "</script" would end it
 
 
@@ -114,7 +114,7 @@ def for_home(all_, activity, rest, types, logo_of):
     since, day = str(day - dt.timedelta(14)), str(day)
     by_id = {r['id']: r for r in all_}
     of = lambda type_: [r for r in all_ if r['type'] == type_]
-    v = lambda r, f: r['values'].get(f, '')
+    v = lambda r, f: r['values'].get(f) or ''
     programs = [r for r in of('program') if v(r, 'Status') == 'Opened' and (v(r, 'Deadline') >= day or v(r, 'Opened on') >= since)]
     events = [r for r in of('event') if v(r, 'Date') >= day]
     lines, latest = [], []
@@ -172,7 +172,8 @@ def pack(copy, out):
     copy, out = Path(copy).resolve(), Path(out).resolve()
     if copy == out or copy in out.parents or out in copy.parents:
         sys.exit('OUT has to be a folder apart from COPY')
-    if out.exists() and any(out.iterdir()) and (not (out / 'data').is_dir() or (out / 'js/load.js').exists()):
+    page = out / 'index.html'
+    if out.exists() and any(out.iterdir()) and ((out / '.git').exists() or not page.is_file() or 'id="first"' not in page.read_text(encoding='utf-8')):
         sys.exit(f'{out} holds something else')
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f'.{out.name}-', dir=out.parent) as t:
@@ -180,7 +181,12 @@ def pack(copy, out):
         write(copy, new)
         if out.exists():
             out.rename(old)
-        new.rename(out)
+        try:
+            new.rename(out)
+        except BaseException:
+            if old.exists():
+                old.rename(out)
+            raise
 
 
 def write(copy, out):
@@ -189,6 +195,9 @@ def write(copy, out):
     load = lambda n: json.loads(read(n))
     schema, all_, activity, rest = load('schema.json'), load('data/records.json'), load('data/activity.json'), load('data/rest.json')
     types = schema['types']
+    for a in activity:
+        if not a.get('record'):
+            sys.exit(f'The change of {a.get("at")} names no record')
     out.mkdir()
 
     def put(name, text):
