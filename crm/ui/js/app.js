@@ -1214,10 +1214,15 @@ const App = (() => {
     }
   })
   addEventListener('hashchange', arrive)
-  let sized
+  /* What is drawn depends on how wide the window is, never on how high: a phone's browser hides and shows its bars while a list
+     is scrolled, and each time only what stands over the page finds its place again. */
+  let sized,
+    width = innerWidth
   addEventListener('resize', () => {
     cancelAnimationFrame(sized)
     sized = requestAnimationFrame(() => {
+      if (width === innerWidth && D.loaded) return drawn.forEach((f) => f())
+      width = innerWidth
       if (S.chat && !wide()) S.chat = null
       if (S.peek && !wide()) {
         const id = S.peek
