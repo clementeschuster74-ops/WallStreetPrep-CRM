@@ -883,14 +883,14 @@
     },
   })
 
-  const alter = (o, more) => {
-    const L = state()
-    Object.assign(L, o, { most: PAGE })
+  /* The list that is open, or the one of another kind, for an Undo pressed from there. */
+  const alter = (o, type = S.at.arg) => {
+    Object.assign(list(type), o, { most: PAGE })
     S.still.clear()
     S.practice = null
     keep()
     render()
-    toTop()
+    if (type === S.at.arg) toTop()
   }
   /* Another set of rows, or another order, starts at its first row. */
   const toTop = () => document.querySelector('.tablewrap')?.scrollTo({ top: 0 })
@@ -1205,14 +1205,12 @@
   async function say(q) {
     q = (q || '').trim()
     if (!q || S.words?.busy) return
-    const type = S.at.arg,
-      L = state(),
-      was = { where: L.where, sort: L.sort, stars: L.stars, q: L.q }
+    const type = S.at.arg
     let view,
       text = '',
       id = '',
       bad = ''
-    S.words = { text: q, busy: 'Reading your request' }
+    const mine = (S.words = { text: q, busy: 'Reading your request' })
     render()
     try {
       await Data.ask.send({ text: `Show me a filtered list of ${R.many(T[type])}: ${q}` }, (p) => {
@@ -1220,8 +1218,8 @@
         if (p.text) text += p.text
         if (p.view) view = p.view
         if (p.error) bad = p.error
-        if (p.step && S.words) {
-          S.words.busy = p.step
+        if (p.step && S.words === mine) {
+          mine.busy = p.step
           render()
         }
       })
@@ -1229,15 +1227,20 @@
       bad = e.message
     }
     if (id) Data.ask.drop(id).catch(() => {})
+    /* It took seconds, and they went on to another page: what is open there is not touched. */
+    if (S.words !== mine || S.at.name !== 'list' || S.at.arg !== type) {
+      if (view?.type === type) App.toast(`Your list of ${R.many(T[type])} is ready`, 'See it', () => App.openList(type, { where: view.where, sort: view.sort }))
+      return
+    }
     if (!view || view.type !== type) {
       S.words = { text: q, said: bad || text || 'That did not fit a list. Try naming a status, a place or a date.' }
       return render()
     }
     S.words = null
     S.pop = ''
-    Object.assign(L, { q: '' })
-    alter({ where: view.where, sort: view.sort || T[type].sort || '', ...(!view.sort && T[type].latest && { dir: -1 }), stars: false })
-    App.toast(text || 'Filters set.', 'Undo', () => alter(was))
+    const { where, sort, dir, stars, q: found } = state()
+    alter({ q: '', where: view.where, sort: view.sort || T[type].sort || '', ...(!view.sort && T[type].latest && { dir: -1 }), stars: false })
+    App.toast(text || 'Filters set.', 'Undo', () => alter({ where, sort, dir, stars, q: found }, type))
   }
   onInput({
     words: (e) => {
