@@ -24,8 +24,8 @@
           D.records.find((x) => x.type === 'firm' && R.titleOf(x) === r.values.Firm) || { type: 'firm', values: {} },
         )
       : '')
-  function current() {
-    const all = gaps(),
+  function current(every = gaps('')) {
+    const all = B.kind ? every.filter(([r]) => r.type === B.kind) : every,
       now = all[0]
     if (!now) {
       B.draft = null
@@ -46,14 +46,15 @@
     return all
   }
   function draw() {
-    const all = current(),
+    const every = gaps(''), // once for the question and all the tabs
+      all = current(every),
       [r, f] = all[0] || [],
       total = Object.keys(T)
-        .map((k) => [k, gaps(k).length])
+        .map((k) => [k, every.filter(([r]) => r.type === k).length])
         .filter(([k, n]) => n || k === B.kind)
     const top = html`${App.place('blanks')}<div class="viewbar">${App.tabs(
         'Ask about',
-        [['', gaps('').length], ...total].map(([k, n]) => ({
+        [['', every.length], ...total].map(([k, n]) => ({
           name: k ? T[k].menu : 'Everything',
           n,
           do: 'bkind',

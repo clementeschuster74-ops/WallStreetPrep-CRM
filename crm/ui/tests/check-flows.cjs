@@ -1864,4 +1864,42 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('#toastDo')
     A.equal(await state(), before)
   })
+  flow('what is typed and pressed in a window or in a cell of the table draws only that, and the page is as it would be', 'firms', async (p, { toast }) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const { draw } = App.screens.list
+      App.screens.list.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => ['#main', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML).join()
+    })
+    const alone = async (what, does) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), 0, what)
+      A.ok(await p.evaluate(() => [window.page(), App.render(), window.page()].filter(Boolean).every((x, _, l) => x === l[0])), what)
+    }
+    await alone('open Search', () => p.keyboard.press('Control+k'))
+    await p.keyboard.type('a')
+    const first = await p.getAttribute('#findbox', 'aria-activedescendant')
+    await alone('an arrow key in Search', () => p.keyboard.press('ArrowDown'))
+    A.notEqual(await p.getAttribute('#findbox', 'aria-activedescendant'), first)
+    await alone('close Search', () => p.keyboard.press('Escape'))
+    await alone('open Add', () => p.keyboard.press('n'))
+    await alone('type in Add', () => p.keyboard.type('a firm'))
+    await p.evaluate(() => (App.acts.clearadd(), App.hide(), App.openAdd({ type: 'question', raw: {} })))
+    await alone('type in a form', async () => {
+      await p.fill('#add-question', 'Why this firm')
+      await p.waitForSelector('.savebar .btn.main:not([aria-disabled=true])')
+    })
+    await p.evaluate(() => (App.acts.clearadd(), App.hide()))
+    const cell = p.locator('.grid [data-do=cell][data-f=HQ]').first()
+    await cell.evaluate((e) => e.click())
+    await alone('type in a cell', async () => {
+      await p.fill('.cellpop input', 'Boston, MA')
+      A.equal(await p.inputValue('.cellpop input'), 'Boston, MA')
+    })
+    /* What is typed on the page itself while a cell is open still changes the page. */
+    await p.keyboard.press('Control+Enter')
+    await toast('saved')
+    A.ok(await p.evaluate(() => window.draws > 0))
+  })
 })

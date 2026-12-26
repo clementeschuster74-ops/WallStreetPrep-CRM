@@ -293,12 +293,13 @@ const Form = (() => {
   document.addEventListener('focusin', (e) => {
     const c = e.target.closest?.('.combo')
     if (S.combo && (!c || !c.contains(document.getElementById(S.combo.id)))) {
+      const was = document.getElementById(S.combo.id)
       S.combo = null
-      render()
+      App.redraw(was)
     }
     if (e.target.dataset?.ref && !e.target.value && S.combo?.id !== e.target.id) {
       S.combo = { id: e.target.id, at: -1 }
-      render()
+      App.redraw(e.target)
     }
   })
   // The box keeps the cursor while an option is pressed, or the list would close before the click arrives.

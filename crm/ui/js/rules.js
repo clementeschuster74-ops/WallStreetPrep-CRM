@@ -430,13 +430,12 @@ const Rules = ((schema) => {
     }
     return all[from].get(titleOf(r)) || []
   }
-  const brief = (iso) =>
-    new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      timeZone: 'UTC',
-    })
+  /* The shape is made once: that takes far longer than using it. */
+  const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
+    brief = (iso) => {
+      const d = new Date(iso + 'T00:00:00Z')
+      return isNaN(d) ? 'Invalid Date' : DAY.format(d)
+    }
   /* What a program is, by its season: insight days and spring weeks are for finding out, the summers are internships. */
   const programKind = (v) =>
     /^(early insight|spring)/i.test(v.Cycle || '') && v['Program type'] !== 'Off-cycle'

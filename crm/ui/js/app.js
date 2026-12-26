@@ -900,6 +900,15 @@ const App = (() => {
     if (from) Motion.glideMark(here(), from)
   }
   const dialogs = {}
+  /* What is typed or pressed in a window, or in the box of a table's cell, shows nowhere else, so only that is drawn. `e` is where it was. */
+  function redraw(e) {
+    const cell = S.edit && S.cell && S.cell.in !== 'record' && e?.closest('.cellpop'),
+      r = cell && rec(S.cell.id)
+    if (r) K.draw(cell, App.editor(r, R.fieldOf(r.type, S.cell.f)))
+    else if (S.dialog && !S.pop && !S.menu && e?.closest('#dialog')) dialog()
+    else return render()
+    drawn.forEach((f) => f())
+  }
   function dialog() {
     const e = $('#dialog'),
       d = dialogs[S.dialog]
@@ -924,15 +933,16 @@ const App = (() => {
     }
   }
   function show(name) {
+    const over = S.pop || S.menu // it closes them
     S.dialog = name
     S.pop = ''
     S.menu = false
-    render()
+    over ? render() : dialog()
   }
   const hide = () => {
     dialogs[S.dialog]?.close?.()
     S.dialog = ''
-    render()
+    S.pop || S.menu ? render() : dialog()
   }
   /* A star changes nothing on a list or a record but its own buttons and the number on the tab Starred, so only those are drawn
      again. Not where more depends on it: among the starred, on any other screen, beside the assistant, whose first questions
@@ -962,7 +972,7 @@ const App = (() => {
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return true
       if (S.dialog) {
         S.dialog = ''
-        render()
+        dialog()
       }
       openRecord(e.dataset.id)
     },
@@ -1065,7 +1075,7 @@ const App = (() => {
   })
   document.addEventListener('input', (ev) => {
     const f = inputs[ev.target.dataset?.in]
-    if (f && f(ev.target, ev) !== false) render()
+    if (f && f(ev.target, ev) !== false) redraw(ev.target)
   })
   document.addEventListener('submit', (ev) => {
     ev.preventDefault()
@@ -1274,6 +1284,7 @@ const App = (() => {
     may,
     toast,
     render,
+    redraw,
     dialog,
     show,
     hide,
