@@ -1454,6 +1454,26 @@ const flow = (name, hash, run, o = {}) =>
     flow(`an address nobody has, #${hash}, opens Home`, hash, async (p) => {
       A.equal(await p.evaluate(() => App.S.at.name), 'home')
     })
+  flow('a file that got another name keeps it when the save is tried again', 'home', async (p, { toast, saved }) => {
+    await p.evaluate(() => {
+      const add = PreviewData.add
+      window.up = 0
+      PreviewData.file = async (f) => (window.up++, { name: f.name.replace('.pdf', ' (2).pdf') })
+      PreviewData.add = async () => {
+        PreviewData.add = add
+        throw new Error('The CRM is not answering.')
+      }
+      App.openAdd({ type: 'material', raw: {} })
+    })
+    await p.setInputFiles('#dialog input[data-in=pickfile]', { name: 'Primer.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invented') })
+    await p.fill('#add-title', 'A primer of our own')
+    await p.keyboard.press('Control+Enter')
+    await toast('The CRM is not answering.')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForSelector('.done')
+    A.equal((await saved('material', 'A primer of our own')).values.File, 'Primer (2).pdf')
+    A.equal(await p.evaluate(() => window.up), 1)
+  })
 })
   flow('rows copied for a sheet start no formula there, as in the download', 'questions', async (p) => {
     const rows = await p.evaluate(async () => {
