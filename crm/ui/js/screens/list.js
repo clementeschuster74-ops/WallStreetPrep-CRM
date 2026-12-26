@@ -1343,8 +1343,9 @@
   document.addEventListener('click', (e) => {
     const inside = '.cellpop,[data-do=cell],[data-do=edit],[data-do=stage],#toast'
     if (S.cell && !e.composedPath().some((x) => x.matches?.(inside)) && !(S.edit && Form.judge(S.edit).changes?.length)) {
+      const { in: where } = S.cell
       S.cell = S.edit = null
-      App.drawCell()
+      S.peek && where === 'record' ? App.drawPeek() : App.drawCell() // the box that was pressed keeps its tick
     }
   })
   App.onSubmit({

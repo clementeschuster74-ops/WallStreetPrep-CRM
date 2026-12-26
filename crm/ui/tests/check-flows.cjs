@@ -2095,4 +2095,22 @@ const flow = (name, hash, run, o = {}) =>
     await press1('.grid [data-do=cell]')()
     A.deepEqual([await count('.popwrap > .pop'), await count('.cellpop')], [0, 1])
   })
+  flow('a box that is pressed while an editor is open keeps its tick', 'firms', async (p) => {
+    const box = async () => {
+        const at = await p.locator('#main [data-in=choose]').nth(4).locator('..').boundingBox()
+        await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2) // with the mouse: the press closes the editor before the box is read
+      },
+      chosen = () => p.evaluate(() => App.S.lists.firm.chosen.length)
+    for (const editor of ['.grid [data-do=cell][data-f=HQ] >> nth=8', '#peek [data-do=edit] >> nth=1']) {
+      if (editor.startsWith('#peek')) await p.click('#main td.title a >> nth=1')
+      for (const n of [1, 0]) {
+        await p.locator(editor).evaluate((e) => e.click())
+        await p.waitForSelector('.cellpop')
+        await box()
+        A.equal(await p.locator('.cellpop').count(), 0)
+        A.equal(await chosen(), n, editor)
+        A.equal(await p.locator('#main tr.chosen').count(), n)
+      }
+    }
+  })
 })
