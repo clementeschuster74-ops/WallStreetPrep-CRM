@@ -117,6 +117,7 @@ window.PreviewData = (() => {
     if (R.equal(r.type, x.field, x.value, old)) return { result: 'known', record: r.id, why: 'That is already saved.' }
     if (x.value) r.values[x.field] = x.value
     else delete r.values[x.field]
+    D.records = [...D.records] // a new list: what Rules looks up in the old one no longer holds
     ;(r.from ||= {})[x.field] = { url: x.source || '', at: now(), by: x.by, quote: x.quote || '' }
     return { result: 'saved', record: r.id, changes: [log(r, x.field, old, x.value, x.by, x.source, x.quote)] }
   }
@@ -212,6 +213,7 @@ window.PreviewData = (() => {
           if (a.old) r.values[a.field] = a.old
           else delete r.values[a.field]
           delete r.from?.[a.field]
+          D.records = [...D.records]
         }
       }
       return out(l.map((a) => ({ id: a.id, result: 'undone' })))

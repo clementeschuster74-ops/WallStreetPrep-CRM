@@ -355,24 +355,53 @@ const Rules = ((schema) => {
       .sort()
       .join(' ')
   }
+  /* What twin looks things up in, made once for each set of records, as names are above. A pasted sheet asks for every row,
+     and reading every record each time froze the page. The first in the set wins, as with find(). */
+  const twins = new WeakMap()
+  const first = (m, k, r) => m.has(k) || m.set(k, r)
+  const under = (t, values) => (t.parent ? fold(values[t.parent]) : '')
+  const sameKey = (t, values) => JSON.stringify(t.same.map((n) => fold(values[n])))
+  function twinsOf(records, type) {
+    let all = twins.get(records)
+    if (all?.n !== records.length) twins.set(records, (all = { n: records.length, of: Object.create(null) }))
+    let x = all.of[type]
+    if (x) return x
+    const t = T[type]
+    x = all.of[type] = { link: new Map(), site: new Map(), at: new Map() }
+    for (const r of records) {
+      if (r.type !== type) continue
+      if (r.values[t.link]) first(x.link, linkKey(r.values[t.link]), r)
+      first(x.site, r.values['Website domain'], r)
+      const up = under(t, r.values)
+      if (!x.at.has(up)) x.at.set(up, { own: [], same: new Map(), club: null })
+      const g = x.at.get(up)
+      g.own.push(r)
+      first(g.same, sameKey(t, r.values), r)
+    }
+    return x
+  }
   /* A record that is already saved, or one that is close enough to ask about. */
   function twin(type, values, records) {
     const t = T[type],
-      own = records.filter((r) => r.type === type && (!t.parent || fold(r.values[t.parent]) === fold(values[t.parent])))
+      x = twinsOf(records, type),
+      g = x.at.get(under(t, values)),
+      own = g?.own || []
     const key = values[t.link] && linkKey(values[t.link])
-    const link = key && records.find((r) => r.type === type && r.values[t.link] && linkKey(r.values[t.link]) === key)
+    const link = key && x.link.get(key)
     if (link && (type === 'program' || type === 'material'))
       return { record: link, sure: true, why: 'It has the same link.' }
-    const same = own.find((r) => t.same.every((n) => fold(r.values[n]) === fold(values[n])))
+    const same = g?.same.get(sameKey(t, values))
     if (same) return { record: same, sure: true, why: 'It has the same name.' }
     if (type === 'firm' || type === 'school') {
-      const d =
-        values['Website domain'] &&
-        records.find((r) => r.type === type && r.values['Website domain'] === values['Website domain'])
+      const d = values['Website domain'] && x.site.get(values['Website domain'])
       if (d) return { record: d, sure: true, why: 'It has the same website.' }
     }
-    const key2 = type === 'club' && clubKey(values),
-      again = key2 && own.find((r) => clubKey(r.values) === key2)
+    const key2 = type === 'club' && clubKey(values)
+    if (key2 && g && !g.club) {
+      g.club = new Map()
+      for (const r of own) first(g.club, clubKey(r.values), r)
+    }
+    const again = key2 && g?.club.get(key2)
     if (again) return { record: again, sure: false, why: 'It may be the same club under another name.' }
     const near = own
       .filter((r) => t.same.every((n) => n === t.title || fold(r.values[n]) === fold(values[n])))

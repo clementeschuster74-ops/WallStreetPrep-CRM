@@ -1401,6 +1401,112 @@ class People(Base):
         self.assertEqual((self.private / 'own.json').read_text(), '{"version": 1, "act')
 
 
+class Noticing(Base):
+    """What is asked all the time is read again only when a file was written again, so no writing of one may pass unseen."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_(T.format(1, 0), a=[row(1)])
+        for patch in (mock.patch.object(store, 'SETTLED', 0), mock.patch.dict(store._glanced, clear=True)):  # remember at once
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def later(self):
+        time.sleep(0.02)  # past one tick of the file's clock
+
+    def checked(self, at):
+        save(self.data, SOURCES, {'checkedAt': at, 'sources': {}})
+
+    def test_a_file_that_has_not_changed_is_not_read_again(self):
+        save(self.private / 'data', SOURCES, {'checkedAt': T.format(1, 0), 'sources': {}, 'own': True})
+        self.later()
+        self.store.checked()
+        with mock.patch.object(store, 'load', side_effect=AssertionError('read again')):
+            self.assertEqual(self.store.checked(), T.format(1, 0))
+
+    def test_a_save_a_removal_and_a_new_file_are_noticed(self):
+        seen = [self.store.version()]
+        for name in (PUBLIC, 'openings.json', 'own.json', 'schema.json'):
+            folder = self.private if name in ('own.json', 'schema.json') else self.data
+            save(folder, name, store.EMPTY[name])
+            seen.append(self.store.version())
+        (self.private / 'own.json').unlink()
+        seen.append(self.store.version())
+        self.assertEqual(len(set(seen)), len(seen))
+        self.later()
+        self.assertEqual(self.store.checked(), T.format(1, 0))
+        (self.data / SOURCES).unlink()
+        self.assertEqual(self.store.checked(), '')
+        self.checked('again')
+        self.assertEqual(self.store.checked(), 'again')
+
+    def test_what_another_program_writes_is_noticed(self):
+        self.later()
+        before = self.store.version(), self.store.checked()
+        code = 'import sys; from pathlib import Path; from store import save\nd = Path(sys.argv[1])\nsave(d, "sources.json", {"checkedAt": "theirs", "sources": {}}); save(d, "crm.json", {})'
+        subprocess.run([sys.executable, '-B', '-c', code, str(self.data)], cwd=Path(store.__file__).parent, check=True)
+        self.assertNotEqual(self.store.version(), before[0])
+        self.assertEqual(self.store.checked(), 'theirs')
+
+    def test_the_same_file_written_again_with_the_same_size_and_time_is_noticed(self):
+        path = self.data / SOURCES
+        self.checked('one')
+        self.later()
+        was, version = path.stat(), store.stamp(path)
+        self.assertEqual(self.store.checked(), 'one')
+        self.later()
+        path.write_text(path.read_text().replace('one', 'two'))  # in place: the same inode
+        os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+        self.assertEqual((path.stat().st_ino, path.stat().st_size, path.stat().st_mtime_ns), (was.st_ino, was.st_size, was.st_mtime_ns))
+        self.assertNotEqual(store.stamp(path), version)
+        self.assertEqual(self.store.checked(), 'two')
+
+    def test_a_file_written_a_moment_ago_is_read_every_time(self):
+        with mock.patch.object(store, 'SETTLED', 10**18), mock.patch.object(store, 'stamp', return_value=(1, time.time_ns(), 1, 1)):  # a stamp that never moves
+            for at in ('one', 'two'):
+                self.checked(at)
+                self.assertEqual(self.store.checked(), at)
+
+    def test_the_updater_taking_over_is_noticed(self):
+        self.later()
+        self.assertEqual(self.store.data, self.data)
+        self.store.settle_in()
+        self.assertEqual(self.store.data, self.private / 'data')
+
+    def test_a_page_file_changed_added_or_removed_in_any_folder_is_another_edition(self):
+        ui = self.private / 'ui'
+        shutil.copytree(server.UI, ui, ignore=shutil.ignore_patterns('tests', 'fonts', 'preview*'))
+        with mock.patch.object(server, 'UI', ui):
+            seen = [server.edition()]
+            self.assertEqual(server.edition(), seen[0])
+
+            def another():
+                self.assertNotIn(server.edition(), seen)
+                seen.append(server.edition())
+
+            for name in ('index.html', 'js/app.js', 'js/screens/add.js', 'css/app.css'):
+                folder = (ui / name).parent
+                was = folder.stat().st_mtime_ns
+                with open(ui / name, 'a') as f:  # in place: the folder keeps its time
+                    f.write(' ')
+                self.assertEqual(folder.stat().st_mtime_ns, was)
+                another()
+            (ui / 'js/screens/more').mkdir()
+            for name in ('js/new.js', 'js/screens/new.js', 'js/screens/more/new.js', 'css/new.css'):
+                (ui / name).write_text('1')
+                another()
+                (ui / name).write_text('22')
+                another()
+            for name in ('js/screens/more/new.js', 'js/screens/add.js', 'css/app.css', 'index.html'):
+                (ui / name).unlink()
+                self.later()
+                now = server.edition()
+                self.assertNotEqual(now, seen[-1])
+                seen.append(now)
+            shutil.rmtree(ui / 'js/screens')
+            self.assertNotEqual(server.edition(), seen[-1])
+
+
 class Serving(Base):
     def setUp(self):
         super().setUp()
@@ -1430,6 +1536,14 @@ class Serving(Base):
             self.assertEqual(server.watch.SEEN['at'], 0)
             self.ask('/api/changed')
             self.assertGreater(server.watch.SEEN['at'], 0)
+
+    def test_news_is_what_was_saved_last(self):
+        before = self.ask('/api/changed')[1]
+        save(self.private, 'campus.json', {'seen': {}, 'read': {}, 'at': 'later'})
+        self.ask('/api/add', {'items': [dict(id='n1', kind='new', type='question', values={'Question': 'Why sales?'}, source='', by='AB', at=self.at)], 'approve': True})
+        after = self.ask('/api/changed')[1]
+        self.assertEqual((before['campusAt'], after['campusAt'], after['page']), ('', 'later', before['page']))
+        self.assertNotEqual(after['version'], before['version'])
 
     def test_add_through_the_page(self):
         item = dict(id='q1', kind='new', type='question', values={'Question': 'Why banking?'}, source='', by='AB', at=self.at)
