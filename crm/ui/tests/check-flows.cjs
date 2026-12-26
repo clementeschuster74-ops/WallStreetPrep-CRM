@@ -1450,4 +1450,50 @@ const flow = (name, hash, run, o = {}) =>
     A.match(await row('Pell River Capital'), /No deadline given/)
     A.doesNotMatch(await row('Stonevale Bank'), /No deadline given/)
   })
+  /* data/openings.json holds a firm, a day and a page, and names no program. */
+  flow('an announced opening of next summer in the US shows only in lists it belongs to', 'programs', async (p) => {
+    const firm = 'Test Firm 8'
+    await p.evaluate((firm) => {
+      App.take({
+        ...App.D,
+        records: [
+          ...App.D.records,
+          { id: 'FIR-908', type: 'firm', values: { Firm: firm, 'Firm type': 'Bulge bracket' } },
+          { id: 'PRG-9801', type: 'program', values: { Firm: firm, 'Program name': 'Analyst', Cycle: 'Full-time 2027', Region: 'US', Status: 'Closed' } },
+          { id: 'PRG-9802', type: 'program', values: { Firm: firm, 'Program name': 'London analyst', Cycle: 'Summer 2027', Region: 'UK', Status: 'Closed' } },
+        ],
+        openings: [{ firm, on: Kit.plus(Kit.today(), 9), url: '' }],
+      })
+    }, firm)
+    const days = async (where) => {
+        await p.evaluate((where) => {
+          App.openList('program', { where, look: 'calendar' })
+          App.S.lists.program.month = Kit.plus(Kit.today(), 9).slice(0, 7)
+          App.render()
+        }, where)
+        await p.waitForSelector('.cal')
+        return p.locator('.cal li.opens').count()
+      },
+      told = async (where) => {
+        await p.evaluate((where) => App.openList('program', { where, look: 'tracker' }), where)
+        await p.waitForSelector('.tracker')
+        return p.locator(`.tracker tbody tr:has-text("${firm}") .pill:has-text("Opens")`).count()
+      },
+      lists = {
+        ours: { Kind: ['Internship'], 'Recruiting region': ['US and Canada'] },
+        season: { Cycle: ['Summer 2028'], 'Program type': ['Summer analyst'] },
+        firm: { Firm: [firm] },
+        type: { 'Firm type': ['Bulge bracket'] },
+        jobs: { Kind: ['Full-time'], 'Recruiting region': ['US and Canada'] },
+        europe: { Kind: ['Internship'], 'Recruiting region': ['Europe'] },
+        other: { Firm: ['Northgate Securities'] },
+      },
+      got = {}
+    for (const [k, where] of Object.entries(lists)) got[k] = await days(where)
+    A.deepEqual(got, { ours: 1, season: 1, firm: 1, type: 1, jobs: 0, europe: 0, other: 0 }, 'the calendar')
+    A.deepEqual([await told(lists.ours), await told(lists.jobs), await told(lists.europe)], [1, 0, 0], 'the tracker')
+    await days(lists.ours)
+    await p.fill('#q', 'northgate')
+    await p.waitForFunction(() => !document.querySelector('.cal li.opens'))
+  })
 })

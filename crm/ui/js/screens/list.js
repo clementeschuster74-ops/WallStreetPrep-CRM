@@ -46,6 +46,13 @@
     )
   /* Under each school's name, an event shows at every school that lists it. */
   const query = (type, L) => ({ apart: L.look === 'table' && L.by, type, where: L.where, sort: L.sort, dir: L.dir, q: L.q, stars: L.stars && S.stars })
+  /* The announced opening days that belong in a list. One that names no saved program stands for the firm's summer analyst program in the
+     US this season, as every one written down does, so a list of full-time jobs, of Europe or of another firm leaves it out. */
+  App.announced = (L) =>
+    D.openings.filter((o) => {
+      const r = App.rec(o.record) || { id: '', type: 'program', values: { Firm: o.firm, Cycle: T.program.now, Region: 'US', 'Program type': 'Summer analyst', Status: 'Expected' } }
+      return Query.matches(r, L.where, '', D.records) && (!L.q.trim() || Query.says(r, L.q)) && (!L.stars || S.stars.includes(r.id))
+    })
   /* For a sheet, every school's own record of an event. */
   const each = (type, L) => Query.run(D.records, { ...query(type, L), apart: true })
   /* A table keeps a row where it is after a change to it, until the list is sorted, filtered or opened again: see App.was. */
@@ -700,7 +707,7 @@
       if (r.values.Deadline && r.values.Status !== 'Closed') put(r.values.Deadline, r, 'closes')
       if (r.values['Opened on'] && r.values.Status !== 'Closed') put(r.values['Opened on'], r, 'opened')
     }
-    for (const o of D.openings) {
+    for (const o of App.announced(L)) {
       const r = App.rec(o.record)
       if (!r || rows.includes(r)) put(o.on, r || { id: '', values: {}, firm: o.firm }, 'opens')
     }
