@@ -585,6 +585,7 @@
         ? whole(App.rec(id))
         : html`<div class="page"><h1 tabindex="-1">Not saved any more</h1>${App.empty('That record is gone', 'It was taken out, or the link is wrong.', html`<a class="btn" href="#home">Go to Home</a>`)}</div>`,
     {
+      history: true,
       enter: () => {
         S.tab = ''
       },
