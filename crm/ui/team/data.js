@@ -320,7 +320,7 @@ const Data = (() => {
       packs[0].state = 'gone' // the page broke off here
     }
   })
-  let scripts
+  let scripts, askReady
   return {
     preview: false,
     can,
@@ -366,8 +366,17 @@ const Data = (() => {
     fileUrl: () => '',
     mine: async () => ({}),
     check: async () => null,
+    /* The first question needs the records and the database of Ask, which take seconds on a slow phone. They come as soon as Ask is
+       opened, and so while it is typed, but never before what the screen shows. Whatever goes wrong here goes wrong again for the
+       question, which says so. */
     get ask() {
-      return Asker.ask
+      const { ask } = Asker
+      if (ask.ready)
+        askReady ||= (async () => {
+          while (!idle) await later(200)
+          if (!navigator.connection?.saveData) await ask.ready()
+        })().catch(() => {})
+      return ask
     },
     NO,
     AGAIN,

@@ -613,6 +613,61 @@ test('a host that answers a missing file with a page has a renewed copy too, and
   await c.close()
 })
 
+test('what the first question needs comes when Ask is opened, after what the screen shows, and an asker.js of another shape is left alone', async () => {
+  const make = (name, load) =>
+      copy(name, undefined, (from) => {
+        const js = path.join(from, 'js/load.js')
+        fs.writeFileSync(js, fs.readFileSync(js, 'utf8').replace("  'start',", "  'ask/asker',\n  'start',"))
+        fs.mkdirSync(path.join(from, 'js/ask'))
+        fs.writeFileSync(
+          path.join(from, 'js/ask/asker.js'),
+          `const Asker = (() => {
+  window.did = []
+  const get = (path, kind) => fetch(path).then((r) => r[kind]())
+  let loading
+  async function know(step) {
+    loading ||= get('data/ask.json', 'json')
+    return loading
+  }
+  async function run(k, name, sql) {
+    did.push([App.D.late, k.tables, name, sql])
+    if (window.broken) throw new Error('no database')
+  }
+  return {
+    ask: {
+      ${load}
+      send: async () => run(await know(), 'seen', 'SELECT 2'),
+    },
+  }
+})()
+`,
+        )
+        fs.writeFileSync(path.join(from, 'data/ask.json'), '{"tables":1}')
+      }),
+    warm = make('warm', 'load: async () => ({ by: "claude", threads: [] }),')
+  for (const broken of [false, true]) {
+    const history = gate(),
+      { p, asked, errors, c } = await open({ dir: () => warm, init: broken ? () => (window.broken = true) : undefined, answer: (at) => (/history-/.test(at) ? history.held : null) })
+    await until(p, () => App.D.loaded)
+    await p.click('#nav a[href="#ask"]')
+    await p.waitForTimeout(500)
+    A.ok(!Object.keys(asked).some((at) => /ask-/.test(at)))
+    history.open()
+    await until(p, () => did.length)
+    A.deepEqual(await p.evaluate(() => did), [[false, 1, 'seen', 'SELECT 1']])
+    A.deepEqual(errors, [])
+    await c.close()
+  }
+  const other = make('other', 'async load() { return { by: "claude", threads: [] } },'),
+    { p, asked, errors, c } = await open({ dir: () => other })
+  await whole(p)
+  await p.click('#nav a[href="#ask"]')
+  await p.waitForTimeout(500)
+  A.ok(!Object.keys(asked).some((at) => /ask-/.test(at)))
+  A.deepEqual(errors, [])
+  await c.close()
+})
+
 test('the packer never touches the copy it reads, and leaves the last one alone when it cannot finish', () => {
   const from = path.join(tmp, 'one'),
     all = (d) => fs.readdirSync(d, { recursive: true }).sort().join(),
