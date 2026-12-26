@@ -29,7 +29,7 @@ Every size, corner and color is a value at the top of `css/app.css`. Nothing els
 
 | Value                                                        | What it is for                                                                                                                          |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--r` 6px, `--R` 10px                                        | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in and `--R-menu` for its menus, and nothing else |
+| `--r` 6px, `--R` 12px                                        | Corners: controls and tags, then panels. `--R-bar` is for the bar to write a question in and `--R-menu` for its menus, and nothing else |
 | `--h` 32px (44px on touch), `--bar` 52px, `--row` 40px       | Height of every control, of the bar at the top of a screen, and of a row of a table                                                     |
 | `--t` 13px, `--t-read` 15px, `--t-big` 20px, `--t-s` 11px    | Type: the app, text to read, one headline, the small print of the menu                                                                  |
 | `--ink`, `--strong`, `--muted`, `--line`, `--page`, `--soft` | Text, lines and surfaces, light and dark together                                                                                       |

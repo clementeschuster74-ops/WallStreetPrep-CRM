@@ -8,11 +8,11 @@
 }
 :root {
   color-scheme: light dark;
-  /* Corners. --r is every control, tag, chip and mark. --R is every box that holds them: 4px of padding keeps the two concentric. */
+  /* Corners. --r is every control, tag, chip and mark. --R is every box that holds them: 6px of padding keeps the two concentric. */
   --r: 6px;
-  --R: 10px;
+  --R: 12px;
   --R-bar: 28px; /* the bar to write a question in, and nothing else */
-  --R-menu: 16px; /* the menus of that bar: --R around their lines, and the 8px between */
+  --R-menu: 20px; /* the menus of that bar: --R around their lines, and the 8px between */
   /* Heights. --h is every control; --bar is every header bar. */
   --h: 32px;
   --bar: 52px;
@@ -77,6 +77,7 @@
   --c9: light-dark(#55585f, #b9bdc4);
   --b9: light-dark(#ededef, #2c2f34);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --lift: 0 1px 2px #0000000d; /* under a card that lies on the page */
   --rise: 0 4px 16px #00000008, 0 0 24px #00000008;
   --float: 0 0 0 1px var(--line-2), 0 8px 24px #0000001f;
   --nav: 224px;
@@ -717,11 +718,15 @@ span.when,
   display: block;
   width: 80px;
   height: 4px;
+  flex: none;
+  border-radius: var(--r);
+  overflow: hidden;
   background: var(--press);
 }
 .meter i {
   display: block;
   height: 100%;
+  border-radius: var(--r);
   background: var(--chart);
 }
 
@@ -741,7 +746,7 @@ span.when,
   max-height: min(440px, 64vh);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 4px;
+  padding: 6px;
   border: 0;
   border-radius: var(--R);
   background: var(--page);
@@ -820,6 +825,17 @@ span.when,
 }
 .checks .on :is(.count, .icon) {
   color: inherit;
+}
+/* Where many can be ticked, the tick says it: a tint behind each made one heavy block of them. */
+.checks label.on:has(input[type='checkbox']) {
+  background: none;
+  color: var(--strong);
+}
+.checks label.on:has(input[type='checkbox']):hover {
+  background: var(--hover);
+}
+.checks label.on:has(input[type='checkbox']) .count {
+  color: var(--muted);
 }
 .pop .mini {
   margin: 6px;
@@ -919,7 +935,7 @@ span.when,
   align-items: center;
   gap: 8px;
   min-height: var(--bar);
-  padding: 9px 12px 9px var(--side);
+  padding: 9px var(--side);
   background: var(--page);
   border-bottom: 1px solid var(--line);
 }
@@ -934,6 +950,12 @@ span.when,
 .head .here {
   font-weight: 600;
   color: var(--strong);
+}
+/* One line, however long the name: the page says it in full right under this. */
+.head .crumb ~ .here {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .head .crumb {
   flex: none;
@@ -992,9 +1014,6 @@ span.when,
   gap: 12px 4px;
   margin-bottom: 12px;
 }
-.side-top .find {
-  grid-column: 1 / -1;
-}
 .side-top .brand {
   padding: 0 8px;
 }
@@ -1002,7 +1021,9 @@ span.when,
   width: 18px;
   height: 18px;
 }
-.find {
+/* Not the search window, whose class is the same. */
+.side-top .find {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1013,10 +1034,10 @@ span.when,
   background: var(--page);
   color: var(--muted);
 }
-.find:hover {
+.side-top .find:hover {
   border-color: var(--edge);
 }
-.find kbd {
+.side-top .find kbd {
   margin-left: auto;
   padding: 0 4px;
   border: 1px solid var(--line-2);
@@ -1361,6 +1382,10 @@ button.row:hover {
   justify-items: start;
   color: var(--muted);
 }
+/* Where the page or the row has made the room already. */
+:is(.page, .grid td) > .empty {
+  padding-inline: 0;
+}
 .empty b {
   font-size: var(--t-read);
   color: var(--strong);
@@ -1499,7 +1524,7 @@ button.row:hover {
 }
 .season {
   container-type: inline-size;
-  padding: 12px 16px 24px;
+  padding: 12px var(--side) 24px;
 }
 .season > header {
   flex-wrap: wrap;
@@ -1645,7 +1670,7 @@ button.row:hover {
   display: flex;
   align-items: center;
   height: calc(var(--h) + 13px);
-  padding: 0 12px 0 var(--side);
+  padding: 0 var(--side);
   border-bottom: 1px solid var(--line);
 }
 .viewbar {
@@ -1785,7 +1810,7 @@ button.row:hover {
   align-items: center;
   gap: 8px;
   height: calc(var(--h) + 13px);
-  padding: 0 12px 0 var(--side);
+  padding: 0 var(--side);
   border-bottom: 1px solid var(--line);
 }
 .filterbar .btn {
@@ -2020,8 +2045,9 @@ button.row:hover {
 .grid th:first-child {
   padding-left: 8px;
 }
-.grid .tick {
-  padding: 0 0 0 8px;
+/* These 12px and the 8 of its box put the star where the bar, the tabs and the filters begin. */
+.grid :is(td, th).tick {
+  padding: 0 0 0 12px;
   white-space: nowrap;
 }
 :is(.tick label, .pickbox) {
@@ -2058,7 +2084,7 @@ button.row:hover {
 }
 .grid .grouphead td {
   height: 40px;
-  padding: 4px 8px 4px 10px;
+  padding: 4px 8px 4px var(--side);
   background: var(--page) !important;
 }
 .grouphead button {
@@ -2076,7 +2102,7 @@ button.row:hover {
   margin-left: 8px;
 }
 .grid .more td {
-  padding: 0 8px 0 36px;
+  padding: 0 8px 0 42px;
   background: var(--page) !important;
 }
 /* A firm with several programs: its row is one button, in two cells, and its programs stand under it. */
@@ -2169,6 +2195,13 @@ button.row:hover {
 .share small {
   flex: none;
 }
+.share > .fit {
+  flex: 0 1 auto;
+  white-space: normal; /* so that it ends in dots, not in the middle of a letter */
+}
+.grid td[data-l='Opened last year'] > span {
+  white-space: nowrap;
+}
 .share .pill {
   flex: none;
   white-space: nowrap;
@@ -2202,7 +2235,7 @@ button.row:hover {
 }
 .cellpop.reachpop {
   width: 280px;
-  padding: 4px;
+  padding: 6px;
 }
 .reachpop a.line {
   color: var(--strong) !important;
@@ -2244,19 +2277,19 @@ a.refchip:hover {
 }
 .grouphead button {
   position: sticky;
-  left: 10px;
+  left: var(--side);
 }
 /* The box of a group stands above those of its rows. */
 .grid .grouphead td:has(.pickbox) {
-  padding-left: 8px;
+  padding-left: 12px;
 }
 .grouphead .pickbox {
   position: sticky;
-  left: 8px;
+  left: 12px;
   margin-right: 4px;
 }
 .grouphead .pickbox + button {
-  left: 44px;
+  left: 48px;
   vertical-align: middle;
 }
 .title a:hover {
@@ -2277,7 +2310,7 @@ a.refchip:hover {
   padding: 2px 0;
 }
 :is(.grid tfoot, .grid .ends) td .btn {
-  margin: 4px 0 4px 36px;
+  margin: 4px 0 4px 42px;
 }
 .incell {
   position: absolute;
@@ -2342,7 +2375,7 @@ td:hover .incell,
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 7px 16px;
+  padding: 7px var(--side);
   color: var(--muted);
 }
 .board {
@@ -2405,7 +2438,7 @@ td:hover .incell,
 /* Home: cards of one size, three beside each other. Their height fills the window, within limits, and never depends on what
    is in them. A folded card is its name alone; the others stay where they are. */
 .home .body {
-  padding: 16px;
+  padding: 16px var(--side) var(--side);
   background: var(--frame);
 }
 .welcome {
@@ -2435,10 +2468,11 @@ td:hover .incell,
 .homecard {
   display: flex;
   flex-direction: column;
-  height: clamp(316px, calc((100dvh - 177px) / 2), 376px);
+  height: clamp(316px, calc((100dvh - 181px) / 2), 376px);
   border: 1px solid var(--line-2);
   border-radius: var(--R);
   background: var(--page);
+  box-shadow: var(--lift);
 }
 .homecard.shut {
   height: auto;
@@ -2446,7 +2480,7 @@ td:hover .incell,
 .homecard .foldhead {
   width: 100%;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 16px;
   border-radius: var(--R);
   color: var(--strong);
 }
@@ -2476,7 +2510,11 @@ td:hover .incell,
   align-items: center;
   gap: 12px;
   height: 100%;
-  padding: 0 12px;
+  padding: 0 16px;
+}
+.item:focus-visible,
+.homecard .foldhead:focus-visible {
+  outline-offset: -2px;
 }
 .item:hover {
   background: var(--hover);
@@ -2566,7 +2604,7 @@ td:hover .incell,
   flex: none;
 }
 .sect {
-  padding: 12px 16px;
+  padding: 12px var(--side);
 }
 .sect > header {
   display: flex;
@@ -2576,7 +2614,7 @@ td:hover .incell,
 }
 .look-calendar .body,
 .look-cards .body {
-  padding: 16px;
+  padding: 16px var(--side);
 }
 .calhead {
   display: flex;
@@ -2740,6 +2778,26 @@ td:hover .incell,
 .top .sub {
   margin-top: 2px;
 }
+/* What goes to a second line leaves its dot behind: every line begins a dot further left, and that much of it is cut. */
+.top .sub {
+  gap: 4px 0;
+  margin-left: -19px;
+  clip-path: inset(-4px -4px -4px 15px);
+}
+.top .sub > * {
+  margin-left: 19px;
+}
+.top .sub > :is(a, span) + span {
+  position: relative;
+  margin-left: 0;
+  padding-left: 19px;
+}
+.top .sub > :is(a, span) + span::before {
+  position: absolute;
+  top: 9px;
+  left: 8px;
+  margin: 0;
+}
 .sub > span + span::before,
 .sub > a + span::before {
   content: '';
@@ -2877,8 +2935,11 @@ td:hover .incell,
     display: none;
   }
 }
-.tabbed .grid :is(td, th):first-child {
-  padding-left: 12px;
+.tabbed .grid td:first-child {
+  padding-left: 20px;
+}
+.tabbed .grid th:first-child {
+  padding-left: 12px; /* and the 8px of its words */
 }
 .more-of {
   padding: 8px 20px 16px;
@@ -3031,6 +3092,10 @@ a.origin:hover {
 }
 .later {
   color: var(--good);
+}
+/* Two lines in a row, with the air around them that one has. */
+.grid.compare tbody tr:not(.grouphead, .more) td {
+  height: 52px;
 }
 .compare .span-of {
   display: grid;
@@ -3576,7 +3641,7 @@ dialog.find {
 }
 .finder ul {
   overflow-y: auto;
-  padding: 4px;
+  padding: 6px;
 }
 .finder li {
   display: flex;
@@ -3595,6 +3660,7 @@ dialog.find {
   padding: 8px 8px 0;
 }
 .finder li b {
+  color: var(--strong);
   font-weight: 500;
 }
 .finder li small {
@@ -3804,7 +3870,7 @@ dialog.find {
 }
 .fieldrow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 170px 118px;
+  grid-template-columns: minmax(0, 1fr) 184px 118px;
   align-items: center;
   gap: 12px;
   min-height: 52px;
@@ -3895,7 +3961,7 @@ dialog.find {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: calc(4px + env(safe-area-inset-top)) 8px 4px;
+    padding: calc(4px + env(safe-area-inset-top)) calc(var(--side) - 12px) 4px calc(var(--side) - 4px);
   }
   #top .brand {
     min-height: 44px;
@@ -3920,7 +3986,9 @@ dialog.find {
     padding-bottom: 90px;
     overflow-y: auto;
     background: var(--frame);
-    box-shadow: var(--float);
+    box-shadow:
+      var(--float),
+      0 0 0 100vmax #0b0d1059;
     z-index: 45;
   }
   .side-mid {
@@ -4011,6 +4079,14 @@ dialog.find {
     margin-top: 16px;
   }
 }
+/* Beside the next steps there is room for one column of details, not two. */
+@media (min-width: 900px) {
+  @container main (max-width: 1040px) {
+    .what-it-is .facts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
 @media (max-width: 899px) {
   .record {
     grid-template: none / minmax(0, 1fr);
@@ -4026,6 +4102,7 @@ dialog.find {
 @media (max-width: 759px) {
   :root {
     --h: 44px;
+    --side: 16px;
   }
   input:not([type='checkbox'], [type='radio'], [type='file']),
   select,
@@ -4036,7 +4113,7 @@ dialog.find {
     padding-inline: 12px;
   }
   .page {
-    padding: 12px 16px 32px;
+    padding: 12px var(--side) 32px;
   }
   .row .grow > a,
   .decide h3 a {
@@ -4057,8 +4134,16 @@ dialog.find {
     min-height: 44px;
   }
   .head {
-    padding-left: 12px;
+    padding-block: 4px;
     flex-wrap: wrap;
+  }
+  .head:has(.searchbox) {
+    padding-block: 8px;
+  }
+  /* The name of a record stands in full right under this bar. */
+  .head:has(+ .record) :is(.slash, .here),
+  .head:has(+ .record):has(.walk) > .tile-icon {
+    display: none;
   }
   /* The bar at the foot has Add, so here the find box takes the room that is left. */
   .head .acts:has(.searchbox) {
@@ -4068,9 +4153,6 @@ dialog.find {
     flex: 1 1 0;
     width: auto;
     min-width: 0;
-  }
-  .filterbar {
-    padding-left: 12px;
   }
   .head .hint {
     flex: 1 1 100%;
@@ -4117,13 +4199,13 @@ dialog.find {
     display: none;
   }
   .viewbar {
-    padding: 4px 12px;
+    padding: 4px var(--side);
   }
   .viewbar .btn {
     padding-inline: 10px;
   }
   .filters {
-    padding: 4px 12px;
+    padding: 4px var(--side);
   }
   .chip .iconbtn {
     width: 44px;
@@ -4148,7 +4230,7 @@ dialog.find {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
-    padding: 10px 52px 10px 16px;
+    padding: 10px 52px 10px var(--side);
     border-bottom: 1px solid var(--line);
   }
   .grid tbody tr:is(.here, .chosen) {
@@ -4175,6 +4257,23 @@ dialog.find {
   .grid td.num::before {
     content: attr(data-l) ': ';
     color: var(--muted);
+  }
+  /* A day or a season says which it is, now that no heading does. Its name and its value share a line. */
+  .grid:not(.tracker, .compare)
+    td:is([data-l='Deadline'], [data-l='Next deadline'], [data-l='Ends'], [data-l^='Summer ']):not(.blankcell) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .grid:not(.tracker, .compare)
+    td:is([data-l='Deadline'], [data-l='Next deadline'], [data-l='Ends'], [data-l^='Summer '])::before {
+    content: attr(data-l);
+    flex: none;
+    color: var(--muted);
+  }
+  .grid.tracker td:is([data-l='Sponsors'], [data-l='Class year']):not(.blankcell) {
+    display: flex;
+    gap: 4px;
   }
   .grid td.title:has(.lock) {
     padding-right: 24px !important;
@@ -4220,6 +4319,9 @@ dialog.find {
   .grid.tracker tbody tr {
     align-items: baseline;
   }
+  .grid.compare tbody tr:not(.grouphead, .more) td {
+    height: auto;
+  }
   .grid.compare td[data-l] {
     display: grid;
     grid-template-columns: 112px 1fr;
@@ -4261,7 +4363,7 @@ dialog.find {
     display: none;
   }
   .grouphead .pickbox + button {
-    left: 10px;
+    left: var(--side);
   }
   .tick .star {
     height: 44px;
@@ -4348,17 +4450,19 @@ dialog.find {
     margin: 0;
   }
   .record {
-    padding: 12px;
+    padding: 16px var(--side);
+  }
+  .hero .top {
+    align-items: flex-start;
+  }
+  .hero .star {
+    margin-top: -8px;
   }
   .what-it-is .facts {
     grid-template-columns: minmax(0, 1fr);
   }
   .what-it-is .what {
-    max-width: none;
     white-space: normal;
-  }
-  .fact {
-    padding-right: 48px;
   }
   .fact dt,
   .fact dd {
@@ -4442,7 +4546,7 @@ dialog.find {
   }
 }
 @media (pointer: coarse), (max-width: 759px) {
-  .fact {
+  .fact:has(> .iconbtn) {
     padding-right: 48px;
   }
   .fact > .iconbtn {
