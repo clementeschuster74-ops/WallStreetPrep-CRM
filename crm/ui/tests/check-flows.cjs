@@ -1908,4 +1908,24 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.locator('#main .pop').count(), 0)
     A.equal(await p.getAttribute('#f-more', 'aria-expanded'), 'false')
   })
+  flow('a window that only gets higher or lower draws no list, and one that gets wider does', 'programs', async (p) => {
+    await p.setViewportSize({ width: 390, height: 844 })
+    await p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))))
+    await p.evaluate(() => {
+      window.draws = window.sizes = 0
+      const { draw } = App.screens.list
+      App.screens.list.draw = (...a) => (window.draws++, draw(...a))
+      addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(() => window.sizes++)))
+    })
+    const to = async (width, height) => {
+      const n = await p.evaluate(() => window.sizes)
+      await p.setViewportSize({ width, height })
+      await p.waitForFunction((n) => window.sizes > n, n)
+      return p.evaluate(() => window.draws)
+    }
+    A.equal(await to(390, 900), 0)
+    A.equal(await to(390, 844), 0)
+    A.ok(await p.evaluate(() => { const was = document.body.innerHTML; App.render(); window.draws = 0; return was === document.body.innerHTML }))
+    A.ok((await to(844, 390)) > 0)
+  })
 })
