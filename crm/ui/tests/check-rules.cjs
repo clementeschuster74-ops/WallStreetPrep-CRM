@@ -749,3 +749,13 @@ test('one event at several schools is one row, and says whose it is', () => {
   A.equal(says(10), 'Multiple: North,East,South')
   for (const i of [4, 5, 6, 7, 8]) A.equal(says(i), null)
 })
+test('a day is written the same, whichever was written before it', () => {
+  const says = (window) =>
+    new Function('window', 'document', 'matchMedia', 'addEventListener', `${src('../js/kit.js')};return Kit`)(window, { addEventListener() {}, documentElement: {} }, () => ({ matches: false, addEventListener() {} }), () => {})
+  const w = {},
+    K = says(w),
+    plain = (iso, o) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }),
+    shapes = [undefined, { month: 'short', day: 'numeric' }, { weekday: 'long', month: 'long', day: 'numeric' }, { month: 'long', year: 'numeric' }, { month: 'short', day: 'numeric', year: '2-digit' }]
+  for (const day of ['2026-12-31', '2027-01-01', '2026-12-31', '2028-02-29', '2027-02-30', 'soon', ''])
+    for (const o of [...shapes, ...shapes]) A.equal(K.show(day, o), plain(day, o))
+})
