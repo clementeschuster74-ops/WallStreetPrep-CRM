@@ -14,11 +14,12 @@ def schema(changes, kept):
     """The fields and choices: those that ship with the CRM, and those that people added and signed."""
     shipped, signed = SHIPPED, [c for c in changes if c.get('by') and not kept(c)]
     types = {c['type'] for c in signed if 'make' in c} | set(shipped['types'])
-    fields = {(c['type'], c['field']['name']) for c in signed if 'field' in c}
+    fields = {(c['type'], c['field']['name']) for c in signed if 'field' in c} | {(c['type'], f['name']) for c in signed if 'make' in c for f in c['make'].get('fields') or []}
     terms = {(c['list'], t) for c in signed if 'list' in c for t in (c.get('terms') or [c.get('term')])}
-    ours = lambda k, f: k not in shipped['types'] or (k, f['name']) in fields or any(f['name'] == x['name'] for x in shipped['types'][k]['fields'])
-    return dict(lists={k: [t for t in l if t in shipped['lists'].get(k, ()) or (k, t) in terms] for k, l in SCHEMA['lists'].items()},
-                types={k: {**t, 'fields': [f for f in t['fields'] if ours(k, f)]} for k, t in TYPES.items() if k in types})
+    lists = {*shipped['lists'], *(name for name, _ in terms)}
+    ours = lambda k, f: (k, f['name']) in fields or k in shipped['types'] and any(f['name'] == x['name'] for x in shipped['types'][k]['fields'])
+    return dict(lists={k: [t for t in l if t in shipped['lists'].get(k, ()) or (k, t) in terms] for k, l in SCHEMA['lists'].items() if k in lists},
+                types={k: {**t, 'fields': [f for f in t['fields'] if ours(k, f) and f.get('list', next(iter(lists))) in lists and f.get('to', k) in types]} for k, t in TYPES.items() if k in types})
 
 
 class Clean:
@@ -29,6 +30,7 @@ class Clean:
         self.type_of = {r['id']: r['type'] for r in public['records']}
         self.seen = {}  # {(record, field): every value it is known to have had, free of the kept records}
         self.links = set()  # the updater's own
+        self.typed = {}  # {(record, field): the choices people added there}
         self.saved = intake.Saved(public['records'])
         self.same = {}  # a person's record the updater found later: its ID there
         for r in public['records']:
@@ -72,6 +74,11 @@ class Clean:
         """(old, new) of an edit, or None when it was made on top of a kept value and may still hold part of it."""
         f, known = self.field(type_, field), self.seen.get((self.same.get(record, record), field), {''})
         good = all(b in known for b in before)
+        if f and f.get('many') and new:  # of several choices, those a person put there are free. An edit that still holds another one of a kept value is not
+            typed, stood = self.typed.setdefault((self.same.get(record, record), field), set()), {c for b in before for c in several(f, b)}
+            typed |= set(several(f, new)) - stood
+            if {c for b in before if b not in known for c in several(f, b) if c in several(f, new)} - typed:
+                return None
         if not f or not good and new and f['kind'] in WRITTEN:
             return None
         value = self.value(type_, field, new)
