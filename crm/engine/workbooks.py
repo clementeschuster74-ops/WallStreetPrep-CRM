@@ -4,7 +4,7 @@
 
 A copy that starts brings in what it does not have yet (bring_in), still signed XLSX, so Ask stays shut out of it. Two copies
 number their records differently, so nothing here goes by number: a record is named by the fields that tell it from others.
-What people added, their corrections, chats and sign-ins are never written out.
+What people added, their corrections, chats and sign-ins are never written out, nor what is Wall Street Prep's own (OURS).
 """
 import contextlib
 import json
@@ -48,6 +48,10 @@ def pictures(page, folder):
 # ---- Out
 ELSEWHERE = re.compile(r'\btrackr\b', re.I)  # another service's own listing: what only it said is not made public
 
+# Wall Street Prep's own: its relationships with schools and clubs, and its club list. The repository is public, so a field with
+# such a name and a text that mentions it stay here. Who may see a record is a rule for its readers, and goes along.
+OURS = re.compile(r'\bWSP\b|\bWall Street Prep\b|^Club list tier$', re.I)
+
 
 def published(record, values):
     """The values as they are written out. A program that only another service reported goes without that service's name and dates."""
@@ -77,7 +81,7 @@ def export(store, out=DATA):
     Of two records that became one, each value still belongs to the record it was given for: what a person wrote on either stays here."""
     own, public, seen = load(store.private, OWN), {r['id']: r for r in load(store.data, PUBLIC)['records']}, store.view()
     page, at = {r['id']: r for r in seen['records']}, {x['id']: x['record'] for x in seen['activity']}  # at: where a line's record is by now
-    left, made, sets, theirs, gave, followed = dict(names_and_contacts=0, added_by_people=0), {}, {}, set(), {}, set()
+    left, made, sets, theirs, gave, followed = dict(names_and_contacts=0, wall_street_prep=0, added_by_people=0), {}, {}, set(), {}, set()
     was = {x['id']: x['was'] for x in seen['activity'] if x.get('was')}  # the record a line was for, when that became part of another
     joins = [x for x in own['activity'] if x.get('into') and not x.get('undone')]
     named_anew, parts = {y['id'] for x in joins for y in renames(x, own)}, {}
@@ -108,8 +112,10 @@ def export(store, out=DATA):
             kept[x['record']] = kept[r['type'], fold(r['values'].get(up)) if up else '', fold(x['old'])] = r
 
     def private(text):
-        left['names_and_contacts'] += (bad := bool(text and intake.person(text)))
-        return bad
+        why = '' if not text else 'names_and_contacts' if intake.person(text) else 'wall_street_prep' if OURS.search(text) else ''
+        if why:
+            left[why] += 1
+        return bool(why)
 
     def clean(type_, values, of):
         """Without a value that reaches someone, or names what only people added. None when the record makes no sense without it."""
@@ -123,12 +129,13 @@ def export(store, out=DATA):
                 up = TYPES[f['to']].get('parent')
                 stayed = kept.get((f['to'], fold(named_by.get(up)) if up else '', fold(v)))
                 v = intake.title_of(stayed) if stayed else v
-            if private(v) or f['kind'] == 'ref' and not r and (v in page or (f['to'], fold(v)) in only_theirs):
+            if private(k) or k != 'Who may see' and private(intake.title_of(r) if r else v) or f['kind'] == 'ref' and not r and (v in page or (f['to'], fold(v)) in only_theirs):
                 if f.get('need') or k in TYPES[type_]['same'][:2]:
                     return None
                 continue
             out[k] = {'of': name_of(r['type'], r['values'])} if r else v  # a record that is named by its number is written out by name
-        return out
+        one = TYPES[type_].get('needsOneOf', ())
+        return None if not of and any(values.get(n) for n in one) and not any(out.get(n) for n in one) else out
     made = {}
     for x, r, i in lines:
         if BY not in x['by'].split(', '):
@@ -170,7 +177,8 @@ def export(store, out=DATA):
             terms = {fold(t) for t in c.get('terms') or [c.get('term')]}
             return any(fold(v) in terms for r in rows for k, v in r['values'].items() if isinstance(v, str) and intake.field_of(r['type'], k).get('list') == c['list'])
         return any(r['type'] == c['type'] and ('field' not in c or c['field']['name'] in r['values']) for r in rows)
-    fields = [{k: v for k, v in c.items() if k != 'by'} for c in load(store.private, FIELDS)['changes'] if used(c)]
+    inside = lambda c: any(OURS.search(x) for x in (c.get('list', ''), c.get('term', ''), c.get('field', {}).get('name', '')))
+    fields = [{k: [t for t in v if not OURS.search(t)] if k == 'terms' else v for k, v in c.items() if k != 'by'} for c in load(store.private, FIELDS)['changes'] if used(c) and not inside(c)]
     line = lambda x: '  ' + json.dumps(x, ensure_ascii=False)
     (out / FILE).write_text('{\n "fields": [\n' + ',\n'.join(map(line, fields)) + '\n ],\n "records": [\n' + ',\n'.join(map(line, rows)) + '\n ]\n}\n', encoding='utf-8')
     (out / 'logos').mkdir(exist_ok=True)

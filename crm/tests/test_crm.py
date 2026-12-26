@@ -719,6 +719,36 @@ class People(Base):
             page = {(r['type'], store.title_of(r)): r['values'] for r in copy_.view()['records']}
             self.assertEqual((page['firm', 'Pell River']['HQ'], page['club', 'Lake Capital']['What it runs']), ('Rome', 'Words later'))
 
+    def test_what_is_wall_street_preps_own_is_not_made_public(self):
+        """Its relationships and club tiers stay here, whether they are a field, a text, a source or a choice. The rest of the record goes."""
+        change = lambda type_, record, field, value: dict(id=f'p{field[:3]}{record}', kind='change', type=type_, record=record, label='x', field=field, old='', value=value, source='', by='XLSX', at=self.at)
+        with own_schema():
+            for c in ({'list': 'Club list tier', 'terms': ['Tier 7', 'Tier 8']}, {'type': 'club', 'field': {'name': 'Club list tier', 'kind': 'list', 'list': 'Club list tier'}},
+                      {'type': 'school', 'field': {'name': 'Wall Street Prep relationship', 'kind': 'text'}}, {'type': 'school', 'field': {'name': 'Career office', 'kind': 'text'}},
+                      {'list': 'Evidence type', 'terms': ['Employment report', 'Wall Street Prep data']}, {'list': 'Evidence type', 'term': 'WSP survey'},
+                      {'type': 'hiring', 'field': {'name': 'Evidence', 'kind': 'list', 'list': 'Evidence type'}}):
+                self.store.alter(dict(c, by='XLSX'))
+            add = lambda type_, values, **k: self.store.add([self.item(type_, values, by='XLSX', **k)], approve=True)[0]
+            said = [add('school', {'School': 'Lake University', 'Country': 'United States', 'Website domain': 'lake.example', 'Career office': 'Lake Careers', 'Wall Street Prep relationship': 'Secret licence'}),
+                    add('club', {'Club': 'Lake Capital', 'School': 'Lake University', 'Club list tier': 'Tier 7', 'Notes': 'Secret: a WSP partner.'}),
+                    add('hiring', {'What it shows': 'Members placed', 'School': 'Lake University', 'Firm': 'Pell River', 'Evidence': 'Employment report', 'Who may see': 'Wall Street Prep only'}),
+                    add('material', {'Title': 'Lake plan', 'What it covers': 'Secret, by Wall Street Prep.'}), add('material', {'Title': 'Lake network', 'Link': 'https://network.example', 'What it covers': 'Secret, from the Wall Street Prep club list.'}),
+                    add('material', {'Title': 'WSP secret plan', 'Link': 'https://plan.example'}),
+                    add('question', {'Question': 'Why lakes?'}, quote='Secret, says WSP.')]
+            self.assertEqual({x['result'] for x in said}, {'saved'}, said)
+            firm = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
+            self.assertEqual(self.store.add([change('firm', firm, 'Notes', 'Secret, says WSP.')], approve=True)[0]['result'], 'saved')
+            told = workbooks.export(self.store, self.data)
+            text = (self.data / 'workbooks.json').read_text()
+        self.assertNotRegex(text, r'Secret|secret|plan|WSP|Tier|tier|Wall Street Prep (?!only)')
+        wrote = {r['type']: r['values'] for r in json.loads(text)['records']}
+        self.assertEqual(wrote['school'], {'School': 'Lake University', 'Country': 'United States', 'Website domain': 'lake.example', 'Career office': 'Lake Careers'})
+        self.assertEqual(wrote['club'], {'Club': 'Lake Capital', 'School': 'Lake University'})
+        self.assertEqual((wrote['hiring']['Evidence'], wrote['hiring']['Who may see']), ('Employment report', 'Wall Street Prep only'))  # who may see it is a rule for readers, not a secret
+        self.assertEqual((wrote['material'], wrote['question']), ({'Title': 'Lake network', 'Link': 'https://network.example'}, {'Question': 'Why lakes?'}))
+        self.assertIn({'list': 'Evidence type', 'terms': ['Employment report']}, json.loads(text)['fields'])
+        self.assertEqual(told['left_out']['wall_street_prep'], 8)
+
     def test_what_people_said_stays_with_them(self):
         """Out: nothing that only people added, under the workbook's names. In: a workbook row never replaces what a person typed."""
         add = lambda by, item, to=None: (to or self.store).add([dict(item, by=by)], approve=True)[0].get('record')
