@@ -1013,6 +1013,41 @@ const flow = (name, hash, run, o = {}) =>
     })
     A.deepEqual(bad, [])
   })
+  flow('a letter of a question draws its box and Send, and the page is as it would be', 'ask', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const s = App.screens[App.S.at.name],
+        { draw } = s
+      s.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart, value } = document.activeElement
+        return JSON.stringify([...['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML), [...document.querySelectorAll('#main input, #main textarea')].map((e) => (e.type === 'checkbox' ? e.checked : e.value)), document.body.className, [id, { ...dataset }, selectionStart, value], scrollY])
+      }
+    })
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const send = () => p.getAttribute('.composer .send', 'aria-disabled'),
+      key = (k) => () => p.keyboard.press(k)
+    await p.locator('#askbox').focus()
+    A.equal(await send(), 'true')
+    for (const k of ['Space', 'W', 'h', 'ArrowLeft', 'o', 'Backspace', 'Shift+Enter', 'End']) await press('type ' + k, key(k))
+    A.equal(await send(), 'false')
+    await press('nothing left', () => p.fill('#askbox', ''))
+    A.equal(await send(), 'true')
+    /* What opens a menu, narrows it or closes it draws the page. */
+    for (const [k, menu] of [['@', 1], ['a', 1], ['Backspace', 1], ['Backspace', 0], ['/', 1], ['Backspace', 0]]) {
+      await key(k)()
+      await p.waitForTimeout(50)
+      A.equal(await p.locator('.composer-menu').count(), menu, k)
+      await press('after ' + k, () => {})
+    }
+    await press('and on', key('x'))
+  })
   flow('a star closes an open menu, plays once, shows on Home, and stays when the server refuses it or the page is read again', 'firms', async (p, { toast }) => {
     await p.emulateMedia({ reducedMotion: 'no-preference' })
     const star = p.locator('tbody [data-do=star]').first(),

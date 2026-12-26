@@ -142,6 +142,8 @@
     use: (x) => (from = x),
     bar,
     track,
+    openIn: (e) => M?.id === e.id,
+    ready: (e) => e.form.querySelector('[data-key=send]')?.setAttribute('aria-disabled', !e.value.trim()),
   }
   App.on({
     composermenu: (e) => open(e.closest('form').querySelector('textarea').id),
