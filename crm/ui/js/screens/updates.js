@@ -171,7 +171,12 @@
     { peeks: true },
   )
 
-  const answer = (ids, a, say) =>
+  /* The cards, and the answers within one, that close up after an answer and open again when it is taken back. */
+  const settle = () => Motion.settle('.decides > li, .choices > li')
+  const answer = (ids, a, say) => {
+    /* The card that takes the answered one's place gets the cursor, so nothing scrolls under the pointer. */
+    const mine = `[data-id="${ids[0]}"], [data-ids~="${ids[0]}"]`,
+      at = [...document.querySelectorAll('.decide')].findIndex((li) => li.querySelector(mine))
     App.save(
       async () => {
         let last
@@ -183,12 +188,22 @@
         return { ...last, results }
       },
       (results) => {
+        queueMicrotask(settle()) // the next drawing follows at once
         const back = results.flatMap((r) => r.changes || [])
         const kept = results.find((r) => r.result === 'known')
-        App.toast(kept?.why || say, back.length ? 'Undo' : '', () => App.undo(back, 'Undone.'))
-        setTimeout(() => (document.querySelector('.decide .btn.main, .decide .btn') || App.$('#main h1'))?.focus(), 0)
+        App.toast(kept?.why || say, back.length ? 'Undo' : '', async () => {
+          const open = settle()
+          await App.undo(back, 'Undone.')
+          open()
+        })
+        setTimeout(() => {
+          const l = document.querySelectorAll('.decide'),
+            li = l[Math.min(Math.max(at, 0), l.length - 1)]
+          ;(li?.querySelector('.btn.main') || li?.querySelector('.btn') || App.$('#main h1'))?.focus({ preventScroll: true })
+        }, 0)
       },
     )
+  }
   on({
     utab: (e) => {
       U.tab = e.dataset.name
@@ -217,7 +232,9 @@
         l = R.readLink(f.querySelector('input').value)
       if (l.problem) return App.toast(l.problem)
       U.links[q.id] = l.value
+      const close = settle()
       render()
+      close()
       document.querySelector(`[data-do="yes"][data-id="${q.id}"]`)?.focus()
     },
   })

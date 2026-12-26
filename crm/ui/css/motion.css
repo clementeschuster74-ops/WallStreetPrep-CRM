@@ -4,11 +4,208 @@
 
 /* ==== Lists: the tabs, the seasons, rows that unfold, the Tracker, the timeline ==== */
 
+/* The line under the chosen tab and the raised face of the chosen season are pieces of their own, so that they can glide
+   from the old choice to the new one (the end of screens/list.js). They look as they did. */
+.tabs [aria-pressed='true'],
+.viewbar .tabs [aria-pressed='true'] {
+  position: relative;
+  border-color: transparent;
+  box-shadow: none;
+}
+.tabs [aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  background: var(--brand);
+  transform-origin: left;
+}
+.viewbar .tabs [aria-pressed='true']::after {
+  bottom: 0;
+}
+.seg {
+  isolation: isolate;
+}
+.seg [aria-pressed='true'] {
+  position: relative;
+  background: none;
+  border-color: transparent;
+}
+.seg [aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--page);
+  transform-origin: left;
+}
+
 /* ==== end of lists ==== */
 
 
 
 /* ==== The frame: the menu, an open record, menus and windows, messages, Home, what loads ==== */
+/* An open record slides in from the right and out again. The panel keeps its place and looks while it leaves, so what app.css
+   gives it under .peeking is said here for it alone. */
+#peek {
+  position: fixed;
+  inset: calc(var(--gap) + var(--bar)) var(--gap) var(--gap) auto;
+  width: var(--peek);
+  z-index: 25;
+  flex-direction: column;
+  border-radius: 0 0 var(--R) 0;
+  background: var(--page);
+  box-shadow: var(--float);
+  translate: calc(100% + var(--gap)) 0;
+  pointer-events: none;
+  transition:
+    translate var(--move) var(--ease),
+    display var(--move) allow-discrete;
+}
+.peeking #peek {
+  translate: 0 0;
+  pointer-events: auto;
+  transition-duration: var(--glide);
+}
+#peek:empty {
+  display: none; /* emptied: it has nothing to show on its way out */
+}
+@starting-style {
+  .peeking #peek {
+    translate: calc(100% + var(--gap)) 0;
+  }
+}
+
+/* A menu grows out of its button. It goes at once. On a phone it only fades in: it is as wide as the page there, and it can
+   reach below the screen, where the page has to be scrolled to its true end. */
+.popwrap > .pop:not(.cellpop, .composer .pop) {
+  animation: none;
+  transition:
+    opacity var(--quick) var(--ease),
+    scale var(--quick) var(--ease);
+}
+@starting-style {
+  .popwrap > .pop:not(.cellpop, .composer .pop) {
+    opacity: 0;
+  }
+}
+@media (min-width: 1024px) {
+  @starting-style {
+    .popwrap > .pop:not(.cellpop, .composer .pop) {
+      scale: 0.96;
+    }
+  }
+}
+
+/* A window and the veil behind it. Leaving is the shorter way, and takes no clicks. */
+dialog,
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--quick) var(--ease),
+    scale var(--quick) var(--ease),
+    display var(--quick) allow-discrete,
+    overlay var(--quick) allow-discrete;
+}
+dialog:not([open]) {
+  display: none; /* also when its class is one that other rules show, such as .find */
+  pointer-events: none;
+}
+dialog[open],
+dialog[open]::backdrop {
+  opacity: 1;
+  transition-duration: var(--move);
+}
+dialog.find[open],
+dialog.find[open]::backdrop {
+  transition-duration: var(--quick); /* opened from the keys, many times a day */
+}
+@starting-style {
+  dialog[open],
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+  dialog[open]:not(.find) {
+    scale: 0.98;
+  }
+}
+
+.toast {
+  animation: toast-in var(--move) var(--ease);
+}
+.links > .fresh {
+  transition: opacity var(--move) var(--ease); /* new finds came in */
+}
+@starting-style {
+  .links > .fresh {
+    opacity: 0;
+  }
+}
+
+/* The highlight of the chosen page is a layer of its own, so it can glide (motion.js). The other names stand over it. */
+#nav .links > :is(a, button) {
+  z-index: 1;
+}
+#nav .links > [aria-current='page'] {
+  z-index: 0;
+  isolation: isolate;
+  background: none !important;
+  box-shadow: none;
+}
+#nav .links > [aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--r);
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+
+/* On a phone the menu comes from the side that More is on, and goes back there. */
+@media (max-width: 1023px) {
+  #nav {
+    translate: 100% 0;
+    pointer-events: none;
+    transition:
+      translate var(--move) var(--ease),
+      box-shadow var(--move) var(--ease),
+      display var(--move) allow-discrete;
+  }
+  .menu #nav {
+    translate: 0 0;
+    box-shadow:
+      var(--float),
+      var(--veil);
+    pointer-events: auto;
+    transition-duration: var(--glide);
+    inset: 0 0 0 auto;
+  }
+  #nav {
+    inset: 0 0 0 auto;
+    width: min(320px, 86vw);
+    padding-bottom: 90px;
+    overflow-y: auto;
+    background: var(--frame);
+    box-shadow:
+      var(--float),
+      0 0 0 100vmax transparent;
+    z-index: 45;
+  }
+  #nav .links > :is(a, button) {
+    min-height: 44px; /* also on its way out */
+  }
+  @starting-style {
+    .menu #nav {
+      translate: 100% 0;
+      box-shadow:
+        var(--float),
+        0 0 0 100vmax transparent;
+    }
+  }
+}
 
 /* ==== end of the frame ==== */
 
@@ -16,10 +213,84 @@
 
 /* ==== Ask: a question, its steps, its answer, past conversations ==== */
 
+/* The line of steps and what it did keep one wrapper, so that finishing draws nothing under them again. The wrapper is not
+   there to the layout. How an answer comes in is in js/screens/ask.js, which plays each part once, as it arrives. */
+.worked {
+  display: contents;
+}
+/* Send fills in as the first letter is typed. */
+.composer-round.send {
+  transition:
+    opacity var(--quick) var(--ease),
+    background-color var(--quick) var(--ease);
+}
+
 /* ==== end of Ask ==== */
 
 
 
 /* ==== Work: adding, editing, saving, deciding, the search window, Fields ==== */
+/* The search window opens downward from the top. */
+dialog.find[open] > .sheet {
+  transform-origin: 50% 0;
+  animation: work-open var(--quick) var(--ease) backwards;
+}
+@keyframes work-open {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 -8px;
+  }
+}
+/* The chosen line's ground is a layer of its own, so that the arrow keys can slide it (Motion.slide). */
+.finder ul {
+  isolation: isolate;
+}
+.finder li[aria-selected='true'] {
+  position: relative;
+  background: none;
+}
+.finder li[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--r);
+  background: var(--brand-soft);
+  transform-origin: 50% 0;
+}
+/* The ring round a row of choices has the corners of every control. */
+.field .pick {
+  border-radius: var(--r);
+}
+/* Saved: the tick is drawn once. */
+.done .tick {
+  animation: work-tick var(--move) var(--ease) backwards;
+}
+.done .tick .icon {
+  animation: work-draw var(--glide) var(--ease) backwards;
+}
+@keyframes work-tick {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+@keyframes work-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+/* Files held over the window. */
+.dropping::after {
+  animation: show var(--quick) var(--ease);
+}
+/* The names under a box open and narrow as it is typed in, so they never fade. */
+.combo .pop {
+  animation: none;
+}
+.fieldrow .btn .icon {
+  transition: rotate var(--move) var(--ease);
+}
 
 /* ==== end of work ==== */

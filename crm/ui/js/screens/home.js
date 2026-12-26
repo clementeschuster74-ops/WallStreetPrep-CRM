@@ -208,6 +208,24 @@
           : 'No program closes in the next seven days'
     }.</span>`
   }
+  /* A card that was just unfolded grows down from its heading. Folding is at once. */
+  let folded = new Set()
+  App.after(() => {
+    if (S.at.name !== 'home') return
+    const now = new Set()
+    for (const c of document.querySelectorAll('#main .homecard')) {
+      const key = c.dataset.key
+      if (c.classList.contains('shut')) now.add(key)
+      else if (folded.has(key)) {
+        const rest = c.offsetHeight - c.querySelector('h3').offsetHeight
+        Motion.play(c, [
+          { clipPath: `inset(-1px -1px ${rest}px -1px round var(--R))` },
+          { clipPath: 'inset(-1px -1px -1px -1px round var(--R))' },
+        ])
+      }
+    }
+    folded = now
+  })
   screen('home', () => {
     App.order = []
     const cards = html`<div class="homecards">${CARDS.filter((c) => c.key !== 'campus' || T.event).map(card)}</div>`

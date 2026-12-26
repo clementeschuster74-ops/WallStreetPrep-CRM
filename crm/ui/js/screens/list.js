@@ -520,7 +520,7 @@
     const s = R.sponsors(r, D.records)
     if (!s.value) return html`<span class="none" title="No posting read yet" aria-label="Not known yet">–</span>`
     return s.firm
-      ? html`<span class="share" title="${App.visaFrom(s)}">${s.value}<small>firm</small></span>`
+      ? html`<span class="share" title="${App.visaFrom(s)}">${fit(s.value)}<small>firm</small></span>`
       : html`<span class="${s.by === 'silence' ? 'silent' : 'fit'}" title="${s.by === 'silence' ? 'The posting says nothing about visas' : s.value}">${s.value}</span>`
   }
   /* One cell: a firm or school as its mark and name, a choice as a colored tag, a number to the right, a dash for nothing. */
@@ -555,7 +555,7 @@
       chosen = new Set(L.chosen),
       span = cols.length + 1,
       left = groups.reduce((n, g) => n + (g.shut ? 0 : g.n - g.shown.length), 0),
-      W = columns(type, cols, [72])
+      W = columns(type, cols, [D.readOnly ? 44 : 76]) // the star, and a box to choose the row
     /* A box that picks many rows at once: checked when all of them are, a dash when some are. */
     const pick = (attrs, rows, words) => {
       if (D.readOnly) return ''
@@ -639,7 +639,7 @@
       cols = [...(bare ? [] : [t.title]), ...t.columns.filter((n) => n !== t.title && !skip?.includes(n))]
         .map((n) => Query.column(type, n))
         .filter(Boolean),
-      W = columns(type, cols, stars ? [40] : [])
+      W = columns(type, cols, stars ? [44] : [])
     return html`<div class="boxed-grid"><table class="grid">${W.cols}<thead><tr>${stars ? html`<th class="tick"><span class="sr">Star</span></th>` : ''}${cols.map((f) => html`<th scope="col" class="${f.name === (bare || t.title) ? 'title' : isNumber(f) ? 'num' : ''}"><span>${App.fieldIcon(f)}<span class="lbl" title="${R.label(f)}">${R.label(f)}</span></span></th>`)}</tr></thead>${Groups.make(type, by, rows, D.records).map((g) => html`<tbody data-g="${g.key ?? ''}">${g.label ? html`<tr class="grouphead"><td colspan="${cols.length + !!stars}">${App.foldHead(['grid', type, g.key].join('|'), html`<b class="pill h${g.tint ?? 6}">${g.label}</b><small>${plural(g.rows.length, t.one, R.many(t))}</small>`)}</td></tr>` : ''}${(g.label && App.isShut(['grid', type, g.key].join('|')) ? [] : g.rows).map((r) => html`<tr data-key="gr-${r.id}" class="${S.peek === r.id ? 'here' : ''}">${stars ? html`<td class="tick">${App.star(r)}</td>` : ''}${cols.map((f) => (f.name === (bare || t.title) && bare ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${r.values[bare] ? html`${App.markOf(f.to, r.values[bare])}${App.fit(r.values[bare])}` : App.fit(r.values['Club or channel'] || 'No university')}</a></td>` : f.name === t.title ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${t.parent && skip?.includes(t.parent) ? '' : App.mark(r)}${App.fit(R.titleOf(r))}${App.jobTag([r])}</a>${App.lock(r)}</td>` : html`<td data-l="${R.label(f)}" class="${isNumber(f) ? 'num' : ''} ${Query.text(r, f.name, D.records) ? (f.kind === 'date' || shown(f, r).length < 24 ? 'term' : '') : f.name === 'Deadline' && App.mayClose(r) ? 'term' : 'blankcell'}">${cell(type, f, r)}</td>`))}</tr>`)}</tbody>`)}</table></div>`
   }
   function board(type, L, rows) {
@@ -754,7 +754,7 @@
     const t = T[type],
       L = list(type),
       cols = [...(L.cols.includes(t.title) ? [] : [t.title]), ...L.cols].map((n) => Query.column(type, n)).filter((f) => f && !headed(f, L)),
-      W = columns(type, cols, [72]),
+      W = columns(type, cols, [D.readOnly ? 44 : 76]),
       now = viewOf(type, L),
       line = (f, i) => {
         const w = f.name === t.title ? [208, 168, 232, 184, 152][i % 5] : f.kind === 'date' ? 104 : isNumber(f) ? 16 : f.kind === 'ref' ? [88, 120, 104][i % 3] : [72, 96, 56, 84][i % 4]
@@ -1377,5 +1377,139 @@
       render()
     }
     return true
+  })
+}
+/* Motion of the lists: what was pressed says where things come from. A press notes what stands on the page; after the
+   drawing, only what that press changed moves. Typing, sorting and filtering leave the rows alone. */
+{
+  const { S } = App,
+    SWITCH = '.tabs,.seg',
+    UNFOLDS = '[data-do=shut],[data-do=bank],[data-do=trackopen]',
+    ROWS = 'tbody > tr:not(.grouphead)' // a card of Home unfolds in screens/home.js
+  const all = (s, of = document) => [...of.querySelectorAll(s)],
+    length = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) * 1000
+  /* The chosen button of a row of choices, from the start of the row, so a row that scrolled changes nothing. */
+  const spot = (b, row, face) => {
+    const r = b.getBoundingClientRect(),
+      o = row.getBoundingClientRect(),
+      now = getComputedStyle(b, face).transform, // still on its way: it goes on from there
+      m = new DOMMatrix(now === 'none' ? '' : now)
+    return { x: r.left - o.left + row.scrollLeft + m.e, y: r.top - o.top + row.scrollTop + m.f, w: r.width * m.a }
+  }
+  const faceOf = (row) => (row.matches('.seg') ? '::before' : '::after'),
+    rowOf = (p) => document.querySelector(`#${p.root} [aria-label="${CSS.escape(p.label)}"]:is(${SWITCH})`)
+  let press = null
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const e = ev.target.closest('[data-do]')
+      if (!e || e.getAttribute('aria-disabled') === 'true') return
+      press = { at: Date.now(), do: e.dataset.do, e }
+      const row = e.closest(SWITCH),
+        on = row?.querySelector('[aria-pressed="true"]')
+      if (on)
+        press.glide = {
+          root: row.closest('#main,#peek,#dialog')?.id || 'main',
+          label: row.getAttribute('aria-label'),
+          name: on.textContent,
+          ...spot(on, row, faceOf(row)),
+        }
+      if (e.matches(`${UNFOLDS},[data-do=shutall]`))
+        Object.assign(press, {
+          rows: new Set(all(ROWS)),
+          open: new Map(all(UNFOLDS).map((b) => [b, b.getAttribute('aria-expanded')])),
+          within: e.dataset.do !== 'shutall' && e.closest('tbody, section'),
+        })
+    },
+    true,
+  )
+  /* The line or the face goes from the old choice to the new one. */
+  function glide(p) {
+    const row = rowOf(p),
+      on = row?.querySelector('[aria-pressed="true"]')
+    if (!on || on.textContent === p.name) return false
+    const face = faceOf(row),
+      to = spot(on, row, 'none')
+    on.animate(
+      [{ transform: `translate(${p.x - to.x}px, ${p.y - to.y}px) scaleX(${p.w / to.w})` }, { transform: 'none' }],
+      {
+        duration: length('--glide'),
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        pseudoElement: face,
+      },
+    )
+    return true
+  }
+  /* The arrow turns, and what the press brought out comes down from under the row above it: the first dozen, together. */
+  function unfold({ rows, open, within }) {
+    for (const [b, was] of open) {
+      const is = b.getAttribute('aria-expanded'),
+        arrow = b.querySelector(':scope > .icon')
+      if (!b.isConnected || is === was || !arrow) continue
+      const from = b.matches('.foldhead') ? (is === 'true' ? '-90deg' : '90deg') : is === 'true' ? '0deg' : '180deg'
+      Motion.play(arrow, [{ rotate: from }, {}], { name: 'turn' })
+    }
+    all(ROWS)
+      .filter((r) => !rows.has(r) && (!within || within.contains(r)))
+      .slice(0, 12)
+      .forEach((r, i) =>
+        Motion.play(
+          r,
+          [
+            { opacity: 0, translate: '0 -12px', clipPath: 'inset(12px 0 0 0)' },
+            { opacity: 1, translate: '0 0', clipPath: 'inset(0 0 0 0)' },
+          ],
+          { name: 'unfold', delay: i * 6 },
+        ),
+      )
+  }
+  /* What changed since the last drawing of the same list. */
+  let was = {}
+  const saved = new Map()
+  App.after(() => {
+    if (press && Date.now() - press.at > 1000) press = null
+    if (press) {
+      const p = press
+      if (p.glide && !Motion.still() && glide(p.glide)) p.glide = null
+      if (p.rows) unfold(p)
+      if (p.do === 'star' && p.e.isConnected && p.e.getAttribute('aria-pressed') === 'true')
+        Motion.play(p.e.querySelector('.icon'), [{ scale: 0.5, opacity: 0.4 }, {}], { name: 'star' })
+      if (!p.glide) press = null
+    }
+    const list = document.querySelector('#main > .list'),
+      now = {
+        list,
+        look: list?.className.match(/look-(\w+)/)?.[1],
+        many: list?.querySelector('.howmany')?.textContent,
+        some: new Map(
+          all('.filterbar .btn[id]', list || undefined).map((b) => [b.id, b.querySelector('.some')?.textContent]),
+        ),
+        bulk: !!list?.querySelector('.bulk'),
+      }
+    if (list && was.list === list) {
+      /* Another way to see the list: the table's area comes up, quietly. */
+      if (now.look !== was.look && now.look !== 'none' && was.look !== 'none')
+        Motion.play(list.querySelector('.body'), [{ opacity: 0.3 }, {}], { length: 'quick' })
+      /* The number beside the name, unless someone is typing what changes it. */
+      if (now.many !== was.many && !document.activeElement?.matches('input[type=search]'))
+        Motion.play(list.querySelector('.howmany'), [{ opacity: 0.2 }, {}])
+      for (const [id, n] of now.some)
+        if (n && n !== was.some.get(id))
+          Motion.play(list.querySelector(`#${id} .some`), [{ scale: 0.6, opacity: 0 }, {}])
+      if (now.bulk && !was.bulk) Motion.play(list.querySelector('.bulk'), [{ translate: '0 12px', opacity: 0 }, {}])
+    }
+    was = now
+    /* A row that was changed here answers once, where it stands (App.was keeps it there). */
+    if (!S.still.size) saved.clear()
+    let answered = 0
+    for (const id of S.still.keys()) {
+      const to = JSON.stringify(App.rec(id)?.values)
+      if (saved.get(id) === to) continue
+      saved.set(id, to)
+      const row = answered < 12 && list?.querySelector(`tbody tr [data-id="${id}"]`)?.closest('tr')
+      if (!row) continue
+      answered++
+      for (const cell of row.cells) Motion.answer(cell)
+    }
   })
 }

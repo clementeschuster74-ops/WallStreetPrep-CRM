@@ -57,6 +57,11 @@
           : `[data-do="edit"][data-f="${CSS.escape(name)}"]`,
       )
       ?.focus()
+  /* The value that was saved answers once among the details. So does the one an Undo puts back. In a table its row does (list.js). */
+  const answered = (id, name, cell) => {
+    if (!cell || cell.in === 'record')
+      Motion.answer(document.querySelector(`[data-do="edit"][data-id="${id}"][data-f="${CSS.escape(name)}"]`)?.closest('.fact, .block'))
+  }
   function saveEdit() {
     const d = S.edit,
       J = Form.judge(d)
@@ -86,9 +91,13 @@
               ? x.why || 'Sent to Updates for someone to check'
               : x?.why || 'That is already saved.',
           ids.length ? 'Undo' : '',
-          () => App.undo(ids, 'Undone.'),
+          async () => {
+            await App.undo(ids, 'Undone.')
+            answered(r.id, name, cell)
+          },
         )
         back(name, cell)
+        if (x?.result === 'saved') queueMicrotask(() => answered(r.id, name, cell)) // after the drawing that follows
       },
     )
   }
@@ -120,9 +129,15 @@
       toField(e.dataset.f)
     },
     rtab: (e) => {
+      const same = S.tab === e.dataset.name,
+        box = e.closest?.('.panel, .belongs')
       S.tab = e.dataset.name
       S.source = ''
       render()
+      /* What the tab holds comes in; the tabs and what is above them stay. */
+      if (!same)
+        for (const part of box?.querySelectorAll(':scope > .tabs ~ *') || [])
+          Motion.play(part, [{ opacity: 0 }, { opacity: 1 }])
     },
     stage: (e) => App.openEdit(App.rec(e.dataset.id), 'Status', { raw: { Status: e.dataset.v }, touched: ['Status'] }),
     editsave: saveEdit,
@@ -484,7 +499,7 @@
       tab = [...all.map(key), 'activity', 'sources'].includes(S.tab) ? S.tab : full[0] ? key(full[0]) : 'activity',
       now = all.find((x) => key(x) === tab),
       steps = next(r)
-    return html`${App.head({ mark: App.tile(r.type), crumb: [t.many, t.menu], title: R.titleOf(r), h1: false, acts: html`${walk}${go}` })}
+    return html`${App.head({ mark: App.tile(r.type), crumb: [t.many, t.menu], title: html`<span title="${R.titleOf(r)}">${R.titleOf(r)}</span>`, h1: false, acts: html`${walk}${go}` })}
       <div class="record"><header class="hero">${top}${path(r)}</header>
         <div class="card-of what-it-is">${details}</div>
         <aside class="card-of beside">${roles}${steps}${timing}${long}${posts}${roles || steps || timing || long.length || posts ? '' : html`<section class="block"><header><h3>Next steps</h3></header><p class="blank">Nothing to do here now.</p></section>`}</aside>
