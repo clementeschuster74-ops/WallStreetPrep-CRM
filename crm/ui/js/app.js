@@ -933,7 +933,7 @@ const App = (() => {
     }
   }
   function show(name) {
-    const over = S.pop || S.menu // it closes them
+    const over = $('.popwrap > .pop') || document.body.classList.contains('menu') // it closes them, and the press that opens it may have let go of them already (see the clicks)
     S.dialog = name
     S.pop = ''
     S.menu = false

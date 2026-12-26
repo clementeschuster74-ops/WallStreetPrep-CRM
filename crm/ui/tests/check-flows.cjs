@@ -1901,5 +1901,11 @@ const flow = (name, hash, run, o = {}) =>
     await p.keyboard.press('Control+Enter')
     await toast('saved')
     A.ok(await p.evaluate(() => window.draws > 0))
+    /* The press that opens a window also closes an open menu of the page. */
+    await p.keyboard.press('Escape')
+    await p.click('#f-more')
+    await p.click('#nav [data-do=find]')
+    A.equal(await p.locator('#main .pop').count(), 0)
+    A.equal(await p.getAttribute('#f-more', 'aria-expanded'), 'false')
   })
 })
