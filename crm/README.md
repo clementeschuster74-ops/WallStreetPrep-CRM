@@ -21,7 +21,8 @@ signed in, or a DeepSeek key (see Ask, below).
 
 While the app is open it reads the job boards itself, into its own copy of the records in `private/data/`: each board
 every 5 minutes, a firm that is about to open every minute, and a board that turned it away in the last week every 2.5
-hours. Some boards answer one computer and not another. After `git config crm.share true` the app puts what it read into
+hours. While nobody has looked at a page for 15 minutes, all but those last ones are read every 30 minutes, and at full
+pace again as soon as someone does. Some boards answer one computer and not another. After `git config crm.share true` the app puts what it read into
 `data/` on GitHub every 3 hours, so that new copies start with it. Only job postings go, never what people added. Once a
 day it also reads the universities' calendars (see Campus events, below).
 
