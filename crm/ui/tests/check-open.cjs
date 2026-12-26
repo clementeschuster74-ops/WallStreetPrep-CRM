@@ -49,7 +49,11 @@ async function open(refuses, hash = '', data = DATA, first) {
             ? 'favicon.png'
             : at,
     )
-    route.fulfill({ body: fs.readFileSync(file), contentType: KIND[path.extname(file)] || 'application/octet-stream' })
+    route.fulfill({
+      body: fs.readFileSync(file),
+      contentType: KIND[path.extname(file)] || 'application/octet-stream',
+      headers: at.startsWith('/logos/') ? { 'cache-control': 'private, max-age=604800' } : {}, // as engine/server.py says
+    })
   })
   await p.goto(AT + '/' + hash)
   return { p, asked }
