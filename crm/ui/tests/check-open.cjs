@@ -4,6 +4,7 @@ const { chromium } = require('playwright'),
   { describe, test, before, after } = require('node:test'),
   A = require('node:assert/strict'),
   fs = require('fs'),
+  http = require('http'),
   path = require('path')
 const UI = path.join(__dirname, '..'),
   AT = 'http://crm.invalid',
@@ -28,28 +29,25 @@ before(async () => {
 })
 after(() => browser.close())
 
+/* What the server says to an address: the real files, invented records, and one picture for every logo. */
+function answer(at, data) {
+  if (at.startsWith('/api/')) return { contentType: 'application/json', body: JSON.stringify(at === '/api/data' ? data : {}) }
+  const file = path.join(UI, at === '/' ? 'index.html' : at === '/schema.json' ? '../schema.json' : at.startsWith('/logos/') ? 'favicon.png' : at)
+  return {
+    body: fs.readFileSync(file),
+    contentType: KIND[path.extname(file)] || 'application/octet-stream',
+    headers: at.startsWith('/logos/') ? { 'cache-control': 'private, max-age=604800' } : {}, // as engine/server.py says
+  }
+}
 /* `refuses` is asked for every file, with how often it was asked for before. A promise holds the answer back. */
-async function open(refuses, hash = '', data = DATA, first) {
+async function open(refuses, hash = '', data = DATA) {
   const p = await (await browser.newContext()).newPage(),
     asked = {}
-  if (first) await p.addInitScript(first)
   await p.route('**/*', async (route) => {
     const at = new URL(route.request().url()).pathname,
       n = (asked[at] = (asked[at] || 0) + 1)
     if (await refuses(at, n)) return route.abort('connectionreset')
-    if (at === '/api/data') return route.fulfill({ json: data })
-    if (at.startsWith('/api/')) return route.fulfill({ json: {} })
-    const file = path.join(
-      UI,
-      at === '/'
-        ? 'index.html'
-        : at === '/schema.json'
-          ? '../schema.json'
-          : at.startsWith('/logos/')
-            ? 'favicon.png'
-            : at,
-    )
-    route.fulfill({ body: fs.readFileSync(file), contentType: KIND[path.extname(file)] || 'application/octet-stream' })
+    route.fulfill(answer(at, data))
   })
   await p.goto(AT + '/' + hash)
   return { p, asked }
@@ -173,21 +171,33 @@ describe('open', { concurrency: true }, () => {
   })
 
   test('the page never waits for a logo, nothing moves when they come, and the next screen has its own from the start', async () => {
+    /* From a server of its own: a browser whose answers come from route() keeps no picture. */
     let go
     const held = new Promise((r) => (go = r)),
-      { p, asked } = await open((at) => at.startsWith('/logos/') && held.then(() => false), '#firms', many, () => {
-        window.idle = []
-        window.requestIdleCallback = (f) => idle.push(f)
-        window.ahead = []
-        window.Image = new Proxy(Image, { construct: (I) => ahead[ahead.push(new I()) - 1] })
-        const look = () => {
-          try {
-            window.waits ||= App.D.loaded && !!document.querySelector('#main[aria-busy]')
-          } catch {} // the files are not all here yet
-          requestAnimationFrame(look)
-        }
-        look()
+      asked = {},
+      server = http.createServer(async (q, r) => {
+        const at = new URL(q.url, AT).pathname
+        asked[at] = (asked[at] || 0) + 1
+        if (at.startsWith('/logos/')) await held
+        const { body, contentType, headers } = answer(at, many)
+        r.writeHead(200, { 'content-type': contentType, ...headers }).end(body)
       })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r).unref()) // unref: a failure here does not hold the run
+    const p = await (await browser.newContext()).newPage()
+    await p.addInitScript(() => {
+      window.idle = []
+      window.requestIdleCallback = (f) => idle.push(f)
+      window.ahead = []
+      window.Image = new Proxy(Image, { construct: (I) => ahead[ahead.push(new I()) - 1] })
+      const look = () => {
+        try {
+          window.waits ||= App.D.loaded && !!document.querySelector('#main[aria-busy]')
+        } catch {} // the files are not all here yet
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await p.goto(`http://127.0.0.1:${server.address().port}/#firms`)
     await p.waitForSelector('#main:not([aria-busy]) .grid td.title')
     const logos = () => Object.keys(asked).filter((x) => x.startsWith('/logos/')).sort(),
       of = (type) => many.records.filter((r) => r.type === type).map((r) => many.logos[r.id]),
