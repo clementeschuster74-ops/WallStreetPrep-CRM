@@ -123,11 +123,12 @@
   const SEND =
       'M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z',
     art = (inside) => html`<svg viewBox="0 0 16 16" aria-hidden="true">${inside}</svg>`
-  /* `brief` is the hint for a narrow bar. `tools` stand beside the plus, `side` beside Send. */
+  /* `brief` is the hint for a narrow bar. `tools` stand beside the plus, `side` beside Send. The line break before the
+     text is the one that HTML leaves out there, so that an empty first line of a question stays. */
   const bar = ({ id, form, hint, brief, tools, side, busy }) => {
     const text = from.text(id),
       on = M?.id === id
-    return html`<form class="composer" data-form="${form}" data-key="composer-${id}"><div class="composer-card"><textarea id="${id}" rows="1" data-in="${id}" placeholder=" " aria-label="${hint}" aria-autocomplete="list" ${on && M.kind !== '+' ? points() : ''}>${text}</textarea><p class="composer-hint" aria-hidden="true"><span>${hint}</span><span>${brief}</span></p><div class="composer-row"><div class="composer-tools"><button type="button" class="composer-round" data-do="composermenu" data-tip="Add a record or pick a question" aria-label="Add a record or pick a question" aria-haspopup="listbox" aria-expanded="${on && M.kind === '+'}">${icon('plus')}</button>${tools}</div><div class="composer-trailing">${side}${
+    return html`<form class="composer" data-form="${form}" data-key="composer-${id}"><div class="composer-card"><textarea id="${id}" rows="1" data-in="${id}" placeholder=" " aria-label="${hint}" aria-autocomplete="list" ${on && M.kind !== '+' ? points() : ''}>\n${text}</textarea><p class="composer-hint" aria-hidden="true"><span>${hint}</span><span>${brief}</span></p><div class="composer-row"><div class="composer-tools"><button type="button" class="composer-round" data-do="composermenu" data-tip="Add a record or pick a question" aria-label="Add a record or pick a question" aria-haspopup="listbox" aria-expanded="${on && M.kind === '+'}">${icon('plus')}</button>${tools}</div><div class="composer-trailing">${side}${
       busy
         ? html`<button type="button" class="composer-round send stop" data-key="stop" data-do="askstop" data-tip="Stop, or press Esc twice" aria-label="Stop">${art(html`<rect x="3" y="3" width="10" height="10" rx="3" />`)}</button>`
         : html`<button class="composer-round send" data-key="send" aria-label="Send" aria-disabled="${!text.trim()}">${art(html`<path d="${SEND}" />`)}</button>`
@@ -142,6 +143,8 @@
     use: (x) => (from = x),
     bar,
     track,
+    openIn: (e) => M?.id === e.id,
+    ready: (e) => e.form.querySelector('[data-key=send]')?.setAttribute('aria-disabled', !e.value.trim()),
   }
   App.on({
     composermenu: (e) => open(e.closest('form').querySelector('textarea').id),
