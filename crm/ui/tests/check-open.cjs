@@ -22,7 +22,6 @@ const firm = { id: 'FRM-001', type: 'firm', values: { Firm: 'Alder Partners' } }
     logos: { 'FRM-001': '/logos/one.png' },
     mine: { stars: [], views: {} },
   }
-const CPUS = Math.min(4, require('os').availableParallelism())
 let browser
 before(async () => {
   browser = await chromium.launch()
@@ -65,7 +64,7 @@ const home = (p) =>
     { timeout: 15e3 },
   )
 
-describe('open', { concurrency: CPUS }, () => {
+describe('open', { concurrency: true }, () => {
   test('each file the page needs may be refused once', async () => {
     const { p, asked } = await open(() => false)
     await home(p)
@@ -111,11 +110,7 @@ describe('open', { concurrency: CPUS }, () => {
     })
     await p.reload()
     await p.waitForSelector('#main[aria-busy] .bone')
-    const now = await p.evaluate(() => ({
-      text: document.querySelector('#main').textContent,
-      kept: localStorage['crm-shape-firms'],
-      inert: document.querySelector('#main').inert,
-    }))
+    const now = await p.evaluate(() => ({ text: document.querySelector('#main').textContent, kept: localStorage['crm-shape-firms'], inert: document.querySelector('#main').inert }))
     A.ok(!/Alder/.test(now.text + now.kept))
     A.match(now.text, /All firms/)
     A.ok(now.inert)

@@ -30,6 +30,17 @@ test('styles use the shared values and no others', () => {
     if (!/^(inherit|\d+ var\(--t\)|600 10px\/1 |500 var|var\(--t\)\/20px Inter)/.test(value)) bad.push('font: ' + value)
   A.deepEqual(bad, [])
 })
+/* So what is drawn is measured in light only: in the dark no size, corner or font can differ. */
+test('the dark changes colors, and which logo shows, and nothing else', () => {
+  const js = fs
+      .readdirSync(path.join(ui, 'js'), { recursive: true })
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => fs.readFileSync(path.join(ui, 'js', f), 'utf8')),
+    logo =
+      /@media \(prefers-color-scheme: dark\) \{(\s*:root:not\(\[data-theme='light'\]\) \.brand \.on-(light|dark) \{\s*display: (none|block);\s*\}){2}\s*\}/
+  A.match(css, logo)
+  A.doesNotMatch(css.replace(logo, '') + js.join(''), /prefers-color-scheme/)
+})
 test('screens carry no styling of their own', () => {
   const bad = []
   for (const f of fs.readdirSync(path.join(ui, 'js'), { recursive: true }).filter((f) => f.endsWith('.js')))
@@ -58,15 +69,14 @@ const SCREENS = [
   'SCH-001',
   'QUE-0001',
 ]
-describe('drawn', { concurrency: Math.min(3, require('os').availableParallelism()) }, () => {
-  for (const [w, h, scheme] of [
-    [1440, 900, 'light'],
-    [1440, 900, 'dark'],
-    [390, 844, 'light'],
+describe('drawn', { concurrency: true }, () => {
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
   ])
-    test(`everything drawn at ${w} by ${h}, ${scheme}`, async () => {
+    test(`everything drawn at ${w} by ${h}`, async () => {
       const b = await chromium.launch(),
-        p = await b.newPage({ viewport: { width: w, height: h }, colorScheme: scheme, reducedMotion: 'reduce' }),
+        p = await b.newPage({ viewport: { width: w, height: h }, reducedMotion: 'reduce' }),
         bad = new Set()
       try {
         await p.goto('file://' + path.join(ui, 'preview.html'))
