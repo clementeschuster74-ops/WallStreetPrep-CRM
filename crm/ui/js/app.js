@@ -223,7 +223,7 @@ const App = (() => {
   }
   /* Runs one call to the server. What was typed stays until it worked. */
   async function save(run, done) {
-    if (S.busy) return
+    if (S.busy) return toast('The last change is still being saved. Press Save again in a moment.')
     S.busy = 'saving'
     render()
     try {

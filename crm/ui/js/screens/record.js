@@ -76,12 +76,13 @@
       return Form.focusProblem('edit', J)
     }
     const r = App.rec(d.record),
-      name = J.changes[0]
+      name = J.changes[0],
+      cell = S.cell
     App.save(
       async () => Data.add(await Form.upload(Form.toItems(d, J)), { approve: !J.waits }),
       (results) => {
-        const cell = S.cell
-        S.edit = S.cell = null
+        const still = S.edit === d // or another value was opened while this one was being saved: that one stays, with its text
+        if (still) S.edit = S.cell = null
         const x = results[0],
           ids = results.flatMap((y) => y.changes || [])
         App.toast(
@@ -96,7 +97,7 @@
             answered(r.id, name, cell)
           },
         )
-        back(name, cell)
+        if (still) back(name, cell)
         if (x?.result === 'saved') queueMicrotask(() => answered(r.id, name, cell)) // after the drawing that follows
       },
     )

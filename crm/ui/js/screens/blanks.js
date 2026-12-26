@@ -103,9 +103,12 @@
     App.save(
       () => Data.add(Form.toItems(d, J), { approve: !J.waits }),
       (results) => {
+        const still = B.draft === d // or this one was skipped while it was being saved, and the next has text by now
         B.done++
-        B.key = ''
-        queueMicrotask(() => turnTo(12))
+        if (still) {
+          B.key = ''
+          queueMicrotask(() => turnTo(12))
+        }
         const ids = results.flatMap((x) => x.changes || [])
         App.toast(
           results[0]?.result === 'waiting'
@@ -119,6 +122,7 @@
             if (B.key !== at) turnTo(-12)
           },
         )
+        if (!still) return
         setTimeout(
           () =>
             ((list) => list || document.getElementById('blankq'))(

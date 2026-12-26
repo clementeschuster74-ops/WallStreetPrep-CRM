@@ -358,6 +358,11 @@
           }
           return App.toast(`Not all of it was saved. ${no.why}`, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'))
         }
+        if (A.draft !== d) {
+          // Another form was started while this one was being saved: that one stays, and the message says what became of the first.
+          const ids = results.flatMap((r) => r.changes || [])
+          return App.toast(`${title}: ${main?.result === 'waiting' ? 'sent to Updates' : 'saved'}`, ids.length ? 'Undo' : '', () => App.undo(ids, 'Undone.'))
+        }
         A = S.add = {
           ...blank(),
           done: {
@@ -467,13 +472,14 @@
       async () => Data.add(await Form.upload(items), { approve: true }),
       (results) => {
         const no = new Map(results.filter((r) => r.result === 'refused').map((r) => [of.get(r.id), r.why]))
+        const here = A.rows === m // or another form was started while these were being saved: that one stays
         go.forEach((r) => {
-          if (!no.has(r)) return (r.gone = true)
+          if (!no.has(r) || !here) return (r.gone = true)
           const i = m.rows.indexOf(r)
           rejudge(i, {}) // what was saved of it is no change any more
           m.rows[i].refused = no.get(r)
         })
-        const kept = live().filter((r) => r.state !== 'same').length,
+        const kept = !here || live().some((r) => r.state !== 'same'),
           ok = results.filter((r) => r.result === 'saved'),
           wait = new Set(results.filter((r) => r.result === 'waiting').map((r) => of.get(r.id))).size,
           ids = ok.flatMap((r) => r.changes || []),

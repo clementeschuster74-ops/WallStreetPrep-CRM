@@ -160,4 +160,70 @@ describe('saving', { concurrency: 4 }, () => {
     await toast(p, '1 item saved. 2 not saved: The server knows better.')
     A.deepEqual(await p.evaluate(() => App.S.lists.question.chosen), l.slice(1))
   })
+
+  /* ---- While something is being saved ---- */
+  /* The next save waits until the test lets it go on: window.answer() */
+  const hold = (p) =>
+    p.evaluate(() => {
+      const add = PreviewData.add
+      PreviewData.add = async (...a) => {
+        PreviewData.add = add
+        await new Promise((r) => (window.answer = r))
+        return add(...a)
+      }
+    })
+  flow('a second value opened while the first is being saved stays, with its text', 'firms', async (p) => {
+    const id = await p.evaluate(() => App.D.records.find((r) => r.type === 'firm').id),
+      edit = (f) => p.evaluate(([id, f]) => App.acts.edit({ dataset: { id, f } }), [id, f])
+    await p.evaluate((id) => App.openRecord(id), id)
+    await hold(p)
+    await edit('HQ')
+    await p.fill('#edit-hq', 'Oslo')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForFunction(() => window.answer)
+    await edit('Early careers page')
+    await p.fill('#edit-early-careers-page', 'https://careers.alder.example/early')
+    await p.keyboard.press('Control+Enter')
+    await toast(p, 'The last change is still being saved. Press Save again in a moment.')
+    await p.evaluate(() => answer())
+    await toast(p, 'HQ saved')
+    A.equal(await p.inputValue('#edit-early-careers-page'), 'https://careers.alder.example/early')
+    A.equal(await p.evaluate(() => document.activeElement.id), 'edit-early-careers-page')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForFunction((id) => App.rec(id).values['Early careers page'] === 'https://careers.alder.example/early', id)
+    A.equal(await p.evaluate((id) => App.rec(id).values.HQ, id), 'Oslo')
+    A.equal(await p.locator('form.editing').count(), 0)
+  })
+  flow('a second form started while the first is being saved stays', 'home', async (p) => {
+    const start = (type) => p.evaluate((type) => App.openAdd({ type }), type)
+    await hold(p)
+    await start('question')
+    await p.fill('#add-question', 'Why this firm and not another?')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForFunction(() => window.answer)
+    await start('firm')
+    await p.fill('#add-firm', 'Alder Peak Partners')
+    await p.evaluate(() => answer())
+    await toast(p, 'Why this firm and not another?: saved')
+    A.equal(await p.inputValue('#add-firm'), 'Alder Peak Partners')
+  })
+  flow('a blank skipped while its answer is being saved: the next one keeps what is typed', 'blanks', async (p) => {
+    await p.evaluate(() => App.acts.bkind({ dataset: { name: 'question' } }))
+    const box = p.locator('.question textarea').first(),
+      asked = () => p.evaluate(() => App.S.blanks.key)
+    await hold(p)
+    const first = await asked()
+    await box.fill('Say what you did there.')
+    await p.click('.question form .btn.main')
+    await p.waitForFunction(() => window.answer)
+    await p.click('[data-do=bskip]')
+    const second = await asked()
+    A.notEqual(second, first)
+    await box.fill('Half an answer')
+    await p.evaluate(() => answer())
+    await p.waitForSelector('#toast .toast')
+    await p.waitForTimeout(100)
+    A.equal(await box.inputValue(), 'Half an answer')
+    A.equal(await asked(), second)
+  })
 })
