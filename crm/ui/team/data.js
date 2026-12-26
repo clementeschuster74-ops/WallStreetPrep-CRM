@@ -44,11 +44,8 @@ const Data = (() => {
     } catch {}
   }
   const tidy = async (names) => {
-    const all = (await kept('readonly', (s) => s.getAllKeys())) || []
-    for (const k of all) if (!names.has(k)) kept('readwrite', (s) => s.delete(k))
-    try {
-      localStorage.setItem('crm-copy', all.includes(files.records) ? files.records : '') // for head.js, next time
-    } catch {}
+    for (const k of (await kept('readonly', (s) => s.getAllKeys())) || [])
+      if (!names.has(k)) kept('readwrite', (s) => s.delete(k))
   }
   /* Three tries. A file that is gone will not come back: the copy was renewed while this page was open, so only a new page helps. */
   async function json(path) {
@@ -66,7 +63,7 @@ const Data = (() => {
         if (r.ok) {
           const file = await r.blob(),
             all = JSON.parse(await file.text())
-          kept('readwrite', (s) => s.put(file, path))
+          kept('readwrite', (s) => s.put(file, path)).then((k) => k === files.records && Kit.store.set('copy', k)) // for head.js, next time
           return all
         }
       } catch {}
@@ -165,6 +162,7 @@ const Data = (() => {
   let asked = new Set(),
     line = [],
     busy = 0,
+    fresh = false,
     idle = false // nothing on the screen waits for the network, so what is not on it may come
   const know = ([path, ids]) => {
     const p = { path, ids, state: '', tries: 0 }
@@ -184,9 +182,9 @@ const Data = (() => {
   )
   /* What the newest drawing asked for goes first, from its top down. */
   function more() {
-    line = [...asked, ...line.filter((p) => !asked.has(p) && !p.state)]
+    line = [...new Set([...asked, ...line])].filter((p) => !p.state)
     asked = new Set()
-    while (busy < 4 && whole && line.length) bring(line.shift(), true)
+    if (!busy && whole) for (const p of line.splice(0, 4)) bring(p, true)
     if (!busy && idle && !navigator.connection?.saveData) {
       const p = packs.find((p) => !p.state && !p.tries)
       if (p) (window.requestIdleCallback || setTimeout)(() => (busy || p.state ? 0 : bring(p, false)))
@@ -207,14 +205,16 @@ const Data = (() => {
       held.push(...l)
       l.forEach((i, n) => p.ids[n].forEach((id) => (logos[id] = i.src)))
       p.state = 'here'
-      if (p.shown) draw()
+      fresh ||= p.shown
     } catch {
       p.state = p.path && ++p.tries < 3 ? '' : 'gone' // its records keep their first letters
     }
-    busy--
+    if (--busy) return
+    if (fresh) draw()
+    fresh = false
     more()
   }
-  /* Several packs that come together are one drawing. */
+  /* The packs that are asked for together are one drawing. */
   let drawing = 0,
     drawnAt = -1e4
   function draw() {
@@ -262,6 +262,8 @@ const Data = (() => {
     }
     return l
   }
+  /* Where the network is quick every record follows at once, and one drawing of all is sooner than one of a part before it. */
+  const quick = () => performance.now() < 1000
   const parts = {},
     /* What Home or a list opens with, asked for once. A list for which every record is kept here already does without. */
     part = ({ name, arg }) => {
@@ -275,8 +277,7 @@ const Data = (() => {
           ([all]) => {
             p.data = { ...all, records: type ? some(all) : unfold(all.records), logos, queue: [], readOnly: true, early: key, late: !!type }
             const { D, S } = App
-            /* Where every record follows at once, only those are drawn. */
-            if (S.at.name === name && S.at.arg === arg) setTimeout(() => D.loaded || App.render(), type ? 60 : 0)
+            if (S.at.name === name && S.at.arg === arg) setTimeout(() => D.loaded || App.render(), type && quick() ? 60 : 0)
           },
           () => delete parts[key],
         )
@@ -346,7 +347,7 @@ const Data = (() => {
       if (!Copy.kept) {
         await part(App.S.at)?.files.catch(() => {})
         if (name === 'home') bring(packs[0], true)
-        await packs[0].file?.catch(() => {})
+        if (!quick()) await packs[0].file?.catch(() => {})
       }
       if (files.told.includes(name)) getHistory()
       const [all] = await Promise.all([getRecords(), scripts('list')])

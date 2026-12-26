@@ -4,9 +4,9 @@ const Copy = ((files) => {
   const sent = {},
     at = location.hash.slice(1) || 'home',
     path = files.first[at] || files.records
-  let before = '' // the file of the records that this browser has kept (`tidy` in data.js)
+  let before = '' // the file of the records that this browser has kept (`json` in data.js)
   try {
-    before = localStorage.getItem('crm-copy')
+    before = JSON.parse(localStorage.getItem('crm-copy'))
   } catch {}
   const kept = before === files.records // they are all here, which is sooner than anything else
   if (!kept) {
