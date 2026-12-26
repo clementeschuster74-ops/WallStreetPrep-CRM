@@ -241,18 +241,23 @@ const App = (() => {
     }
     render()
   }
+  /* Takes changes back, and answers whether that worked. `what` is said only then. */
   async function undo(ids, what) {
-    for (const id of ids) {
+    let ok = true
+    // One save that changed two fields of a record names both changes twice.
+    for (const id of new Set(ids)) {
       try {
         const r = await Data.undo(id)
         takeStill(r.data)
       } catch (e) {
         toast(e.message)
+        ok = false
         break
       }
     }
     render()
-    if (what) toast(what)
+    if (what && ok) toast(what)
+    return ok
   }
   /* Saves items and says what happened, with a way back. */
   function saveItems(items, { say, done } = {}) {

@@ -1036,11 +1036,11 @@
     },
     undooffer: async (e) => {
       const m = said(e)
-      await App.undo(
+      const ok = await App.undo(
         m.items.flatMap((x) => x.saved || []),
         'Undone.',
       )
-      m.undone = true
+      if (ok) m.undone = true
       render()
     },
   })

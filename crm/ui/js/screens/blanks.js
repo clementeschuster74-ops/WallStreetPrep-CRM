@@ -116,9 +116,10 @@
             : `${R.titleOf(r)}: ${J.out[n].length > 60 ? 'saved' : App.plain(R.fieldOf(r.type, n), J.out[n])}`,
           ids.length ? 'Undo' : '',
           async () => {
-            B.done--
             const at = B.key
-            await App.undo(ids)
+            if (!(await App.undo(ids))) return
+            B.done--
+            render()
             if (B.key !== at) turnTo(-12)
           },
         )

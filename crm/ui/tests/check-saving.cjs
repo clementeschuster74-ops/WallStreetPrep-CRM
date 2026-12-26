@@ -253,4 +253,67 @@ describe('saving', { concurrency: 4 }, () => {
     await p.click('.head [data-do=addtype]')
     A.equal(await typed(), '') // what is saved does not come back
   })
+
+  /* ---- Undo ---- */
+  const two = (p) =>
+    p.evaluate(() => {
+      const add = PreviewData.add
+      // As js/data.js tells it: each result of one record has all the changes that were made to it.
+      PreviewData.add = async (...a) => {
+        const r = await add(...a),
+          of = (id) => r.results.filter((x) => x.record === id).flatMap((x) => x.changes || [])
+        return { ...r, results: r.results.map((x) => ({ ...x, changes: of(x.record) })) }
+      }
+      const l = App.D.records.filter((r) => r.type === 'club' && !r.values['Year founded'] && !r.values['Takes new members']).slice(0, 3)
+      return { ids: l.map((r) => r.id), text: 'University\tClub\tYear founded\tTakes new members\n' + l.map((r) => [r.values.School, r.values.Club, '1998', 'Fall'].join('\t')).join('\n') }
+    })
+  const filled = (p, ids) => p.evaluate((ids) => ids.map((id) => ['Year founded', 'Takes new members'].filter((f) => App.rec(id).values[f]).length), ids)
+  flow('undo takes back every row of a save that changed two fields of each', 'clubs', async (p) => {
+    const { ids, text } = await two(p)
+    await paste(p, text)
+    await p.click('[data-do=saverows]')
+    await p.waitForSelector('[data-do=undoadd]')
+    A.deepEqual(await filled(p, ids), ids.map(() => 2))
+    await p.click('[data-do=undoadd]')
+    await toast(p, 'Undone. Nothing was kept.')
+    A.deepEqual(await filled(p, ids), ids.map(() => 0))
+  })
+  flow('an undo that did not work says why, never that it did, and can be tried again', 'clubs', async (p) => {
+    const { ids, text } = await two(p),
+      gone = (on) =>
+        p.evaluate((on) => {
+          window.undo ||= PreviewData.undo
+          PreviewData.undo = on ? async () => Promise.reject(new Error('The CRM is not answering.')) : undo
+        }, on)
+    await paste(p, text)
+    await p.click('[data-do=saverows]')
+    await p.waitForSelector('[data-do=undoadd]')
+    await gone(true)
+    await p.click('[data-do=undoadd]')
+    await toast(p, 'The CRM is not answering.')
+    await p.waitForTimeout(100)
+    A.ok(!/Undone/.test(await p.innerText('#toast')))
+    await gone(false)
+    await p.click('[data-do=undoadd]')
+    await toast(p, 'Undone. Nothing was kept.')
+    A.deepEqual(await filled(p, ids), ids.map(() => 0))
+  })
+  flow('a change with a newer one over it is not undone, and the page says so', 'firms', async (p) => {
+    const id = await p.evaluate(() => App.D.records.find((r) => r.type === 'firm').id),
+      set = async (v) => {
+        await p.evaluate((id) => App.acts.edit({ dataset: { id, f: 'HQ' } }), id)
+        await p.fill('#edit-hq', v)
+        await p.keyboard.press('Control+Enter')
+        await p.waitForFunction(([id, v]) => App.rec(id).values.HQ === v, [id, v])
+      }
+    await p.evaluate((id) => App.openRecord(id), id)
+    await set('Oslo')
+    await set('Bergen')
+    await p.evaluate((id) => {
+      const older = App.D.activity.filter((a) => a.record === id && a.field === 'HQ' && !a.undone)[1]
+      App.acts.undo({ dataset: { ids: older.id } })
+    }, id)
+    await toast(p, 'Something newer was saved there. Undo that first.')
+    A.equal(await p.evaluate((id) => App.rec(id).values.HQ, id), 'Bergen')
+  })
 })

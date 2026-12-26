@@ -197,8 +197,12 @@ window.PreviewData = (() => {
     },
     async undo(aid) {
       await wait(120)
-      const a = D.activity.find((x) => x.id === aid)
-      if (!a || a.undone) return out([])
+      const i = D.activity.findIndex((x) => x.id === aid),
+        a = D.activity[i]
+      // The server refuses these two as well: Store.undo in engine/store.py.
+      if (!a || a.undone) throw new Error('That was already undone.')
+      if (D.activity.slice(0, i).some((x) => x.record === a.record && !x.undone && (!a.field || x.field === a.field)))
+        throw new Error('Something newer was saved there. Undo that first.')
       const r = rec(a.record)
       a.undone = now()
       if (r) {

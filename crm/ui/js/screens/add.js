@@ -658,7 +658,7 @@
         ?.focus()
     },
     undoadd: async (e) => {
-      await App.undo(e.dataset.ids.split(' '), 'Undone. Nothing was kept.')
+      if (!(await App.undo(e.dataset.ids.split(' '), 'Undone. Nothing was kept.'))) return
       A = S.add = blank()
       render()
     },
