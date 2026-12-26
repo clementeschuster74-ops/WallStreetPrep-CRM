@@ -154,6 +154,7 @@
   App.onSubmit({ blank: () => save() })
   App.keys.push((e, typing) => {
     if (typing || S.dialog || S.at.name !== 'blanks' || e.metaKey || e.ctrlKey) return
+    if (e.repeat) return true // a key held down answers one question, not the ones after it
     if (e.key === 's') {
       document.querySelector('[data-do="bskip"]')?.click()
       return true
