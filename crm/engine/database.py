@@ -19,8 +19,8 @@ quoted = lambda name: '"' + name.replace('"', '""') + '"'
 table_of = lambda type_: TYPES[type_]['many'].replace('-', '_')
 
 
-def columns(type_):
-    own = [f['name'] for f in TYPES[type_]['fields']]
+def columns(type_, types=TYPES):
+    own = [f['name'] for f in types[type_]['fields']]
     return [*own, *(m for m in MORE.get(type_, ()) if m not in own)]
 
 
@@ -36,9 +36,9 @@ def tables(seen, today):
             rule[key] = lookup.held(r, 'Visa sponsorship', saved)
         return rule[key]
     work = {'Kind': lambda r: lookup.kind(r['values']), 'Firm type': lambda r: lookup.held(r, 'Firm type', saved), 'Sponsors visas': sponsors}
-    out = {}
-    for t in TYPES:
-        names = columns(t)
+    out, types = {}, seen['schema']['types'] if 'schema' in seen else TYPES  # what Ask may not see has no table and no column in its copy
+    for t in types:
+        names = columns(t, types)
         extra = [m for m in MORE.get(t, ()) if m in names]
         out[table_of(t)] = (['id', *names], [[r['id'], *((work[n](r) if n in extra else r['values'].get(n)) or None for n in names)] for r in saved.of[t]])
     names = ('at', 'record', 'field', 'old', 'value')
@@ -57,9 +57,9 @@ def make(path, tables_):
     return db
 
 
-def about():
+def about(types=TYPES):
     """What the assistant is told of it."""
-    return ('- records.db: the same records as a SQL database (SQLite), one table for each kind: ' + ', '.join(table_of(t) for t in TYPES)
+    return ('- records.db: the same records as a SQL database (SQLite), one table for each kind: ' + ', '.join(table_of(t) for t in types)
             + '. Columns have the names of the fields, so quote them: SELECT id FROM programs WHERE "Status" = \'Opened\'. A blank is NULL, days are text like 2027-01-31, and = and LIKE ignore case. '
             'A field that holds several values, like Location or "Firm type", joins them with "; ", so match it with LIKE. programs also has "Kind" (Internship, Discovery program or Full-time), "Firm type" and "Sponsors visas" (Yes, No or Case by case: the posting\'s own answer, or the firm\'s rule where the posting has none). '
             'changes has at, record, field, old and value; openings has firm, "on" and url')
