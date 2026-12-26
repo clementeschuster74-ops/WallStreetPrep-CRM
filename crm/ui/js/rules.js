@@ -251,11 +251,40 @@ const Rules = ((schema) => {
   const label = (f) => f.label || { School: 'University' }[f.name] || f.name
   /* A field that points at another record holds its name, or its ID for programs, whose names repeat. */
   const refValue = (r) => (r.type === 'program' ? r.id : titleOf(r))
-  const refRecord = (f, value, records) =>
-    value
-      ? records.find((r) => r.type === f.to && (r.id === value || fold(titleOf(r)) === fold(value))) ||
-        records.find((r) => r.type === f.to && f.to !== 'program' && shortName(titleOf(r)) === shortName(value))
-      : undefined
+  /* Who goes by each id and name, made once for each set of records. The first in the set wins, as with find(). */
+  const names = new WeakMap()
+  function byName(records, type) {
+    let all = names.get(records)
+    if (all?.n !== records.length) names.set(records, (all = { n: records.length, of: {} }))
+    let x = all.of[type]
+    if (x) return x
+    x = all.of[type] = { id: new Map(), title: new Map(), short: null }
+    records.forEach((r, i) => {
+      if (r.type !== type) return
+      const t = fold(titleOf(r))
+      if (!x.id.has(r.id)) x.id.set(r.id, i)
+      if (!x.title.has(t)) x.title.set(t, i)
+    })
+    return x
+  }
+  function refRecord(f, value, records) {
+    if (!value) return undefined
+    const x = byName(records, f.to),
+      a = x.id.get(value),
+      b = x.title.get(fold(value)),
+      i = a === undefined ? b : b === undefined ? a : Math.min(a, b)
+    if (i !== undefined) return records[i]
+    if (f.to === 'program') return undefined
+    if (!x.short) {
+      x.short = new Map()
+      for (const r of records)
+        if (r.type === f.to) {
+          const k = shortName(titleOf(r))
+          if (!x.short.has(k)) x.short.set(k, r)
+        }
+    }
+    return x.short.get(shortName(value))
+  }
   /* Interview questions and material are the team's own, so they need no public page. */
   const needsSource = (type) => T[type].source !== 'optional'
   const lacks = (type, values) =>
