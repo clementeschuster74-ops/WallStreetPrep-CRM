@@ -369,9 +369,17 @@ class Watching(Base):
                     watch.run([A], data=self.data, at=T.format(day, hour), sites=object(), every=0)
                     self.assertEqual(self.programs()[0]['values']['Location'], 'New York, NY; Houston, TX; Chicago, IL')
             self.assertEqual([a for a in self.store.view()['activity'] if a['field'] == 'Location'], [])
-            page.pop('place')  # the page names none any more, so the list counts again
-            watch.run([A], data=self.data, at=T.format(3, 6), sites=object(), every=0)
-            self.assertEqual(self.programs()[0]['values']['Location'], 'New York, NY')
+        def shut(*_):
+            raise boards.Blocked('showed a bot check')
+        posting['location'] = 'Boston, MA'
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', shut):
+            for day, place in ((3, 'New York, NY; Houston, TX; Chicago, IL'), (9, 'New York, NY; Houston, TX; Chicago, IL'), (10, 'Boston, MA')):  # its page has not opened for a week, so the list counts again
+                watch.run([A], data=self.data, at=T.format(day, 6), sites=object(), every=0)
+                self.assertEqual(self.programs()[0]['values']['Location'], place)
+        with mock.patch.object(boards, 'read', lambda *_: [dict(posting)]), mock.patch.object(boards, 'detail', lambda *_: {'text': ''}):  # and where the page names none
+            posting['location'] = 'Dallas, TX'
+            watch.run([A], data=self.data, at=T.format(11, 6), sites=object(), every=0)
+            self.assertEqual(self.programs()[0]['values']['Location'], 'Dallas, TX')
 
     def test_an_anticipated_last_day_that_passed_is_said_and_closes_nothing(self):
         go, day = self.pages('Anticipated Posting Close Date:\nJan 10, 2027'), lambda v: (v['Status'], v.get('Deadline'), v.get('Announced last day'))
