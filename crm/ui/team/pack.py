@@ -222,7 +222,7 @@ def in_order(all_, types, schema, logo_of):
     def place(r):
         v = r['values']
         name, kind = fold(v.get(types[r['type']]['title'])), v.get('Firm type')
-        return kinds.index(r['type']), r['type'] == 'firm' and name not in busy, groups.index(kind) if kind in groups else len(groups), name
+        return kinds.index(r['type']), r['type'] == 'firm' and name not in busy, groups.index(kind) if kind in groups else len(groups), name, logo_of.get(r['id'], '')  # the last one, so that the order of the records says nothing
 
     return list(dict.fromkeys(logo_of[r['id']] for r in sorted(all_, key=place) if r['id'] in logo_of))
 
