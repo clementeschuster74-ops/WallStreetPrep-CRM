@@ -416,6 +416,12 @@ class Watching(Base):
         go = self.pages('Application deadline: January 10, 2027.')
         self.assertEqual([go(at)['Status'] for at in ('2027-01-10T12:00:00+00:00', '2027-01-11T00:05:00+00:00', '2027-01-11T04:59:00+00:00', '2027-01-11T05:00:00+00:00')], ['Opened', 'Opened', 'Opened', 'Closed'])
         self.assertEqual([watch.day_of(at) for at in ('2027-07-11T03:59:00+00:00', '2027-07-11T04:00:00+00:00')], ['2027-07-10', '2027-07-11'])
+        seen = {}
+        with mock.patch.object(boards, 'read', lambda *_: [dict(role='2028 Summer Analyst', deadline='', location='New York, NY', url='https://pell.example/1', posted='')]), mock.patch.object(boards, 'detail', lambda *_: {'text': 'Application deadline: January 10, 2027.'}):
+            self.assertEqual([watch.read(A, seen, None, at)[0][0]['due'] for at in ('2027-01-11T04:00:00+00:00', '2027-01-11T06:00:00+00:00')], ['2027-01-10', ''])
+        with mock.patch.object(watch, 'about_to_open', return_value=set()) as near:
+            self.run_('2027-01-11T04:00:00+00:00', a=[])
+        self.assertEqual(near.call_args[0][2], '2027-01-10')
         lead = lambda title: dict(firm='Pell River', title=title, place='New York, NY', link='https://pell.example/found/1', deadline='2027-01-12')
         self.assertEqual([watch.leads([lead('2028 Restructuring Summer Analyst')], self.data, f'2027-01-13T0{h}:00:00+00:00')[0][1] for h in (5, 4)], ['its deadline has passed', 'left aside'])
 
