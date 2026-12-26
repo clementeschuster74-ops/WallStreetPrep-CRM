@@ -407,7 +407,7 @@
   App.moved = moved
   function timing(r) {
     const firm = ['firm', 'program'].includes(r.type) && firmOf(r),
-      l = firm ? R.seasons(firm, D.records, CYCLES).filter((x) => x.opened || x.due) : []
+      l = firm ? R.seasons(firm, D.records, CYCLES, r.type === 'program' ? R.sideOf(r.values) : undefined).filter((x) => x.opened || x.due) : []
     if (l.length < 2) return ''
     return html`<section class="block timing"><header><h3>Season by season</h3></header><ul class="rows">${l.map((x) => html`<li data-key="tm-${x.cycle}"><a class="row" href="#${(x.from || x.dueFrom).id}" data-do="open" data-id="${(x.from || x.dueFrom).id}"><span class="grow"><b>${x.cycle}</b><small>${[x.opened ? `Opened ${Kit.written(x.opened)}` : 'Opening day not known', x.due && `closed ${Kit.written(x.due)}`.replace('closed', x.due >= Kit.today() ? 'closes' : 'closed')].filter(Boolean).join(', ')}</small></span>${x.moved === null ? '' : html`<span class="end ${x.moved > 0 ? 'sooner' : ''}">${x.moved ? `${Math.abs(x.moved)} days ${x.moved > 0 ? 'earlier' : 'later'}` : 'Same day'}</span>`}</a></li>`)}</ul></section>`
   }

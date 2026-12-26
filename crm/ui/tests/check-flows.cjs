@@ -1496,4 +1496,30 @@ const flow = (name, hash, run, o = {}) =>
     await p.fill('#q', 'northgate')
     await p.waitForFunction(() => !document.querySelector('.cal li.opens'))
   })
+  flow('a London program shows the days its firm opened in London, and Compare seasons has them too', 'home', async (p) => {
+    await p.evaluate(() => {
+      const mk = (n, v) => ({ id: 'PRG-96' + n, type: 'program', values: { Firm: 'Test Firm 9', 'Program name': 'Banking analyst ' + n, 'Program type': 'Summer analyst', Status: 'Closed', ...v }, from: {} })
+      App.take({
+        ...App.D,
+        records: [
+          ...App.D.records,
+          { id: 'FIR-909', type: 'firm', values: { Firm: 'Test Firm 9', 'Firm type': 'Bulge bracket' } },
+          mk('01', { Cycle: 'Summer 2027', Region: 'US', 'Opened on': '2026-01-05' }),
+          mk('02', { Cycle: 'Summer 2026', Region: 'US', 'Opened on': '2025-01-15' }),
+          mk('03', { Cycle: 'Summer 2027', Region: 'UK', 'Opened on': '2026-09-01', Deadline: '2026-11-30' }),
+          mk('04', { Cycle: 'Summer 2026', Region: 'UK', 'Opened on': '2025-09-03', Deadline: '2025-11-20' }),
+        ],
+      })
+      App.go('PRG-9603')
+    })
+    const days = async () => (await p.locator('.timing li small').allTextContents()).map((t) => t.replace(/,? ?clos.*/, ''))
+    await p.waitForSelector('.timing')
+    A.deepEqual((await days()).map((t) => /\w{3,9} \d+/.exec(t)[0].slice(0, 5)), ['Sep 1', 'Sep 3'])
+    await p.evaluate(() => App.go('PRG-9601'))
+    await p.waitForSelector('.timing :text("Jan 5")')
+    await p.evaluate(() => App.openList('program', { where: { Kind: ['Internship'], 'Recruiting region': ['Europe'] }, look: 'compare' }))
+    const row = p.locator('.compare tr:has-text("Test Firm 9")')
+    await row.locator(':text("Opened Sep 1")').first().waitFor()
+    A.match(await row.textContent(), /Sep 1, 2026.*Nov 30, 2026.*Sep 3, 2025.*Nov 20, 2025/)
+  })
 })

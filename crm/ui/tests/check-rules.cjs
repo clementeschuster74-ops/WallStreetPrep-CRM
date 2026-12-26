@@ -659,6 +659,16 @@ test('a season is compared with the one before it, by the same kind of program',
   const gap = [l[0], role('26', { Cycle: 'Summer 2026', 'Opened on': '2024-12-02' })]
   A.equal(R.seasons(house, [house, ...gap], ['Summer 2028', 'Summer 2027', 'Summer 2026'])[0].moved, null)
 })
+test('summer programs in Europe open in the fall before, and are compared with each other', () => {
+  const l = [
+    role('27 London', { Cycle: 'Summer 2027', 'Opened on': '2026-09-01', Deadline: '2026-11-30', Region: 'UK' }),
+    role('26 London', { Cycle: 'Summer 2026', 'Opened on': '2025-09-03', Region: 'UK' }),
+    role('27 New York', { Cycle: 'Summer 2027', 'Opened on': '2026-07-21' }), // still a late extra
+  ]
+  const [a, b] = R.seasons(house, [house, ...l], ['Summer 2027', 'Summer 2026'], 'Europe')
+  A.deepEqual([a.opened, a.due, a.moved, b.opened], ['2026-09-01', '2026-11-30', 2, '2025-09-03'])
+  A.equal(R.seasons(house, [house, ...l], ['Summer 2027'])[0].opened, '')
+})
 test('a fact leads back to the page it is from, through what it was worked out from', () => {
   const src = (quote) => ({ url: job(10007), quote, at: '2026-12-20', by: 'watcher' }),
     r = role('28', { Deadline: '2027-01-08', Location: 'New York, NY' }, { Deadline: src('Apply by January 8, 2027.'), Location: src('') }),
