@@ -218,6 +218,7 @@ class Batches(unittest.TestCase):
             with self.assertRaises(Refused) as said:
                 s.undo(bad)
             self.assertEqual((str(said.exception), load(s.private, OWN)), (why, kept))
+        s.known.clear()  # as after a start: no page is known from before
         with mock.patch.object(store, 'view', side_effect=store.view) as worked:
             said = s.undo([first, division, first, second, new_])  # in any order, and one named twice
             self.assertEqual(worked.call_count, 1)

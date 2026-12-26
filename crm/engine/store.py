@@ -231,9 +231,11 @@ def view(public, own, sources=None, openings=()):
     values = lambda x: by.get(x['record'], {}).get('values', {})
     drops = [dict(at=x['at'], what=x['drop'], firm=values(x).get('Firm', ''), title=values(x).get('Program name', x['label']), link=x['source'], due=values(x).get('Deadline', ''), record=x['record']) for x in activity if x.get('drop') and not x['undone']]
     out = dict(records=records, queue=[q for q in queue if q['state'] == 'open'], aside=aside, activity=activity, drops=drops[:200], openings=list(openings), same=same)
-    if sources is not None:
-        out.update(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed', 'unread')}) for k, s in sources['sources'].items()])
-    return out
+    return out if sources is None else {**out, **boards(sources)}
+
+
+def boards(sources):
+    return dict(checkedAt=sources['checkedAt'], sources=[dict(id=k, **{n: s.get(n, '') for n in ('firm', 'url', 'read', 'problem', 'listed', 'unread')}) for k, s in sources['sources'].items()])
 
 
 class Store:
@@ -241,6 +243,7 @@ class Store:
 
     def __init__(self, data=DATA, private=PRIVATE, clock=now):
         self.shipped, self.private, self.clock = Path(data), Path(private), clock
+        self.known = {}  # see held() and folded(). Shared by everyone who is signed in: nothing in it depends on who asks
 
     def signed(self, person):
         """The same store, in one person's hands."""
@@ -327,6 +330,36 @@ class Store:
     def checked(self):
         return glance(self.data, SOURCES, 'checkedAt')
 
+    # ---- What is kept from one call to the next. Nobody may change anything in what these three return: tests/test_known.py looks after every kind of call.
+    def held(self, folder, name):
+        """What a file says. It is read every time, whoever wrote it, and only taken apart again when one byte of it is another."""
+        path = folder / name
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            raw = None
+        was = self.known.get(path)
+        if was and was[0] == raw:
+            return was[1]
+        value = copy.deepcopy(EMPTY[name]) if raw is None else json.loads(raw.decode('utf-8'))
+        self.known[path] = raw, value
+        return value
+
+    def folded(self, public, own):
+        """view(public, own), kept for as long as both are the very objects held() returned and the schema says the same. Nothing else decides what view() says."""
+        schema, was = json.dumps(intake.SCHEMA), self.known.get('page')
+        if was and was[0] is public and was[1] is own and was[2] == schema:
+            return was[3]
+        page = view(public, own)
+        self.known['page'] = public, own, schema, page
+        return page
+
+    def page(self):
+        """What view() says, sooner."""
+        version, data = self.version(), self.data  # before reading, as in view()
+        page = self.folded(self.held(data, PUBLIC), self.held(self.private, OWN))
+        return {**page, 'openings': list(self.held(data, OPENINGS)), **boards(self.held(data, SOURCES)), 'version': version}
+
     def view(self):
         version = self.version()  # before reading: what changes meanwhile is then fetched again
         return dict(view(load(self.data, PUBLIC), load(self.private, OWN), load(self.data, SOURCES), load(self.data, OPENINGS)), version=version)
@@ -345,12 +378,18 @@ class Store:
     def change(self):
         """(own, what the page sees). Saved only when nothing went wrong."""
         with locked(self.private):
-            own = load(self.private, OWN)
+            was = self.held(self.private, OWN)
+            own = {k: [dict(x) for x in v] if k in ('activity', 'queue') else copy.copy(v) for k, v in was.items()}
 
             def seen():
-                public = load(self.data, PUBLIC)
+                public = self.held(self.data, PUBLIC)
                 dates = [x['at'] for x in public['activity']] + [at for r in public['records'] for p in r.get('postings', ()) for *_, at in p.get('facts', {}).values()]
-                return dict(view(public, own), newest=max(dates, default=''))  # `newest`: when the updater last learned something
+                if own != was:
+                    page = view(public, own)
+                else:  # nothing is said yet in this call. What the caller writes into is a copy
+                    page = self.folded(public, was)
+                    page = {**page, 'records': [{**r, 'values': dict(r['values'])} for r in page['records']], 'activity': [dict(x) for x in page['activity']], 'queue': [q for q in own['queue'] if q['state'] == 'open']}
+                return {**page, 'aside': [dict(q) for q in page['aside']], 'newest': max(dates, default='')}  # `newest`: when the updater last learned something
             yield own, seen
             save(self.private, OWN, own)
 
