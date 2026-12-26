@@ -19,6 +19,7 @@ import argparse
 import contextlib
 import concurrent.futures
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -160,12 +161,16 @@ def read(src, seen, sites, at):
 
 
 # ---- Comparing ----
+# Every run reads the same few places again. Only the text decides the answer, which is text too, so it is kept.
+tidy = functools.lru_cache(4096)(boards.tidy)
+
+
 def plain_places(public):
     """Places saved before boards.tidy read their wording, or read by a copy that has an older one."""
     for x in (*(p for r in public['records'] if r['type'] == 'program' for p in r['postings']), *(r['values'] for r in public['records'] if r['type'] == 'program'), *(q['row'] for q in public['queue'])):
         for k in ('place', 'Location'):
             if x.get(k):
-                x[k] = boards.tidy(x[k])
+                x[k] = tidy(x[k])
 
 
 def gone(p, board, at):
