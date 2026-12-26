@@ -167,8 +167,8 @@ The evidence log (`#evidence`) is not in the menu. Its page still works for whoe
 
 Looks of a list (List, Tracker, Timeline, Compare seasons, Board, Calendar, Practice) are chosen in `looksOf` in `js/screens/list.js`.
 The tracker has what decides whether and when to apply, and must fit the window. Its columns are the lines of `COLS` in `js/screens/tracker.js`; a column nobody has filled in stays hidden. Its
-order comes from `Rules.season`. In the Tracker a firm's American program speaks for it, and full-time jobs show with the season
-being recruited for, never with a past one. Compare seasons (`js/screens/compare.js`) puts the last three summers side by side, or the full-time
+order comes from `Rules.season`. In the Tracker a firm's American program speaks for it. It shows the kind whose tab is
+open, so full-time jobs are never among the internships there either. Compare seasons (`js/screens/compare.js`) puts the last three summers side by side, or the full-time
 years: when each opened and closed, and how many days the newest moved against the one before. `Rules.seasons` picks the dates: a bank's
 investment banking program speaks for it, and what opens after the June before a summer is a late extra and is left out.
 
