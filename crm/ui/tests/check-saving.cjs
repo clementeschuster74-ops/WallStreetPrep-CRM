@@ -489,6 +489,146 @@ describe('two computers', () => {
     A.equal(all.filter((v) => v.Notes?.endsWith('é')).length, 300)
     A.deepEqual(all.filter((v) => v.HQ === 'Oslo' && v['Early careers page'] && v.Notes).map((v) => v.Firm).sort(), rows.slice(0, 900).map(([v]) => v).sort())
   })
+  /* A list of rows on the real server. */
+  const listed = async (p, heads, rows) => {
+      await p.evaluate((text) => App.openAdd({ text }), [heads, ...rows].map((l) => l.join('\t')).join('\n'))
+      await p.waitForSelector('[data-do=saverows]')
+    },
+    settled = (p) => p.waitForFunction(() => !App.S.busy),
+    save = async (p) => {
+      await p.click('[data-do=saverows]')
+      await settled(p)
+    },
+    /* Does something while a save is on its way. `spoil` changes what the server gets. */
+    during = async (p, does, spoil = () => {}) => {
+      let go
+      const come = new Promise((r) => (go = r))
+      await p.route(
+        '**/api/add',
+        async (r) => {
+          await come
+          const sent = r.request().postDataJSON()
+          spoil(sent.items)
+          await r.continue({ postData: JSON.stringify(sent) })
+        },
+        { times: 1 },
+      )
+      await p.click('[data-do=saverows]')
+      await p.waitForFunction(() => App.S.busy)
+      await does()
+      go()
+      await settled(p)
+    },
+    titled = (p, start) => p.evaluate(async (start) => (await Data.load()).records.filter((r) => Rules.titleOf(r).startsWith(start)).map((r) => r.values), start),
+    said = (p) => p.innerText('#toast .toast > span'),
+    head = (p) => p.innerText('.many h3'),
+    FIRM = ['Firm', 'Website domain', 'HQ']
+
+  // GOOD TEST: caught values that were lost while the page counted their row as saved.
+  test('a second row for one new record, far down the sheet, is not counted as saved, and what only it says is kept', async () => {
+    const p = await computer(),
+      rows = Array.from({ length: 302 }, (_, i) => [`Why larch ${i} at all?`, 'Valuation', '', ''])
+    rows[300] = rows[1]
+    rows[301] = [rows[0][0], 'Valuation', 'The answer that took long.', 'Hard']
+    await listed(p, ['Question', 'Topic', 'Good answer', 'Difficulty'], rows)
+    await save(p)
+    A.equal(await said(p), '300 questions saved, 1 already saved, 1 left that says more of one that is saved')
+    A.equal(await head(p), '1 to add to')
+    await save(p)
+    const all = await titled(p, 'Why larch')
+    A.equal(all.length, 300)
+    A.deepEqual(
+      all.filter((v) => v.Difficulty).map((v) => [v.Question, v['Good answer']]),
+      [['Why larch 0 at all?', 'The answer that took long.']],
+    )
+    await p.context().close()
+  })
+  // GOOD TEST: caught a row that came back and was saved.
+  test('a row taken out while the first part of a long sheet is saved is never saved', async () => {
+    const p = await computer(),
+      rows = Array.from({ length: 700 }, (_, i) => [`Wren ${i} Partners`, `wren${i}.example`, '', '', ''])
+    await listed(p, [...FIRM, 'Early careers page', 'Notes'], rows)
+    await save(p)
+    await listed(p, [...FIRM, 'Early careers page', 'Notes'], [
+      ...rows.map(([v, w], i) => [v, w, 'Oslo', `https://${w}/students`, `Note ${i}`]),
+      ['Wrenlow Capital', 'wrenlow.example', '', '', ''],
+      ['Wrenmoor Capital', 'wrenmoor.example', '', '', ''],
+    ])
+    for (let i = 0; i < 3; i++) await p.click('[data-do=morerows]')
+    await during(p, () => p.click('[data-key=many-700] [data-do=droprow]'))
+    A.equal(await head(p), '1 new, 34 to add to')
+    await save(p)
+    const all = await titled(p, 'Wren')
+    A.equal(all.filter((v) => v.HQ === 'Oslo' && v.Notes).length, 700)
+    A.deepEqual(all.filter((v) => !v.HQ).map((v) => v.Firm), ['Wrenmoor Capital'])
+    await p.context().close()
+  })
+  // GOOD TEST: caught a save that did nothing, without a word.
+  test('after the first part of a long sheet is undone, all of it can be saved, also a row for a record that went with it', async () => {
+    const p = await computer(),
+      long = 'é'.repeat(9500),
+      rows = Array.from({ length: 300 }, (_, i) => [`Sorrel ${i} Partners`, `sorrel${i}.example`, 'Oslo', long])
+    rows[299] = [rows[0][0], rows[0][1], 'Bergen', '']
+    await listed(p, [...FIRM, 'Notes'], rows)
+    await save(p)
+    A.match(await said(p), /left for the next save/)
+    A.match(await head(p), /^\d+ new, 1 to add to$/)
+    await p.evaluate(() => document.querySelector('#toastDo').click())
+    await toast(p, 'Undone.')
+    A.equal((await titled(p, 'Sorrel')).length, 0)
+    A.equal(await head(p), '300 new')
+    for (let i = 0; i < 4 && (await p.locator('[data-do=saverows]').count()); i++) await save(p)
+    const all = await titled(p, 'Sorrel')
+    A.equal(all.length, 299)
+    A.equal(all.find((v) => v.Firm === rows[0][0]).HQ, 'Bergen')
+    await p.context().close()
+  })
+  // GOOD TEST: caught an Undo that lay under the window.
+  test('the last save is undone from the list, with a press, and its rows are in the list again, also when Updates undid it', async () => {
+    const p = await computer(),
+      n = async () => (await titled(p, 'Rowan')).length
+    await listed(p, FIRM, [
+      ['Rowan One Partners', 'rowanone.example', 'Oslo'],
+      ['Rowan Two Partners', 'rowantwo.example', 'Oslo'],
+      ['Rowan Six Partners', 'nope', 'Oslo'],
+    ])
+    await p.click('[data-key=many-1] [data-do=droprow]')
+    await save(p)
+    A.deepEqual([await head(p), await n()], ['1 to fix', 1])
+    await p.click('[data-do=undorows]')
+    await toast(p, 'Undone.')
+    A.deepEqual([await head(p), await n()], ['1 new, 1 to fix', 0]) // and not the one that was taken out
+    A.equal(await p.locator('[data-do=undorows]').count(), 0)
+    await save(p)
+    A.equal(await n(), 1)
+    await p.evaluate(() => App.acts.undo({ dataset: { ids: App.D.activity.find((a) => a.label === 'Rowan One Partners' && !a.undone).id } }))
+    await toast(p, 'Undone')
+    await p.waitForFunction(() => /1 new, 1 to fix/.test(document.querySelector('.many h3').innerText))
+    A.deepEqual([await n(), await p.locator('[data-do=undorows]').count()], [0, 0])
+    await p.context().close()
+  })
+  // GOOD TEST: caught a change and a reason that were lost.
+  test('a row that is changed while it is saved keeps the change, and its reason when it is refused', async () => {
+    const p = await computer(),
+      rows = (w) => [0, 1, 2].map((i) => [`${w} ${i} Partners`, `${w}${i}.example`, 'Oslo'].map((x, j) => (j === 1 ? x.toLowerCase() : x)))
+    await listed(p, FIRM, rows('Osier'))
+    await during(p, () => p.fill('#cell-1-hq', 'Bergen'))
+    A.equal(await said(p), '3 firms saved')
+    A.equal(await head(p), '1 to add to')
+    await save(p)
+    A.deepEqual((await titled(p, 'Osier')).map((v) => v.HQ).sort(), ['Bergen', 'Oslo', 'Oslo'])
+    await listed(p, FIRM, rows('Quince'))
+    await during(
+      p,
+      () => p.fill('#cell-1-hq', 'Bergen'),
+      (items) => (items[1].values.HQ = 'a.person@alder.example'),
+    )
+    A.equal(await said(p), '2 firms saved, 1 not saved')
+    A.equal(await head(p), '1 new')
+    A.match(await p.innerText('[data-key=many-1] p.bad'), /^Not saved\. ./)
+    A.equal(await p.inputValue('#cell-1-hq'), 'Bergen')
+    await p.context().close()
+  })
   test('a view kept under a group that was split shows its firms, and is sent that way once something changes', async () => {
     const p = await computer(),
       old = 'Private equity, credit and VC'
