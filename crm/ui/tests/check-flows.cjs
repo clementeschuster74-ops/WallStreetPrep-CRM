@@ -1498,4 +1498,26 @@ const flow = (name, hash, run, o = {}) =>
     await p.waitForSelector('[data-form=addlink] input')
     await stays(`[id="${await p.locator('[data-form=addlink] input').first().getAttribute('id')}"]`, 'https://northgate.example/students/2028')
   })
+  flow('a key held down answers or skips one blank, not the ones after it', 'blanks', async (p) => {
+    await p.evaluate(() => {
+      const add = PreviewData.add
+      window.sent = 0
+      PreviewData.add = (...a) => (window.sent++, add(...a))
+    })
+    const hold = async (key) => {
+      for (let i = 0; i < 12; i++) {
+        await p.keyboard.down(key)
+        await p.waitForTimeout(30)
+      }
+      await p.keyboard.up(key)
+    }
+    await p.locator('.viewbar [data-name=club]').click()
+    const skipped = () => p.evaluate(() => App.S.blanks.skip.length)
+    for (let i = 0; i < 9 && !(await p.locator('.answers .btn').count()); i++) await p.click('[data-do=bskip]')
+    await hold('1')
+    A.equal(await p.evaluate(() => window.sent), 1)
+    const was = await skipped()
+    await hold('s')
+    A.equal(await skipped(), was + 1)
+  })
 })
