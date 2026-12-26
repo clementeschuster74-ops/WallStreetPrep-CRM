@@ -1522,4 +1522,23 @@ const flow = (name, hash, run, o = {}) =>
     await row.locator(':text("Opened Sep 1")').first().waitFor()
     A.match(await row.textContent(), /Sep 1, 2026.*Nov 30, 2026.*Sep 3, 2025.*Nov 20, 2025/)
   })
+  flow('a view saved under a group that has since been split still shows its firms', 'home', async (p) => {
+    const old = { name: 'Funds', where: { 'Firm group': ['Private equity, credit and VC', 'Hedge fund'] } },
+      now = ['Private equity', 'Venture capital', 'Private credit', 'Growth equity or VC, to sort', 'Hedge fund'],
+      of = () => p.evaluate(() => App.S.saved.firm[0].where['Firm group'])
+    await p.evaluate((v) => localStorage.setItem('crm-views', JSON.stringify({ firm: [v] })), old)
+    await p.reload()
+    await p.waitForSelector('#main h1:not([aria-busy] h1)')
+    A.deepEqual(await of(), now)
+    await p.evaluate(() => App.go('firms'))
+    await p.click('[data-do=view][data-name=Funds]')
+    await p.waitForSelector('.viewbar [aria-pressed=true]:has-text("Funds")')
+    A.ok((await p.locator('#main table.grid tbody tr[data-key^=tr]').count()) > 0)
+    /* The same for one that the server kept for the person. */
+    await p.evaluate((v) => {
+      App.D.loaded = false
+      App.take({ ...App.D, mine: { stars: [], views: { firm: [{ ...v, where: { 'Firm group': ['Growth equity', 'Private equity'] } }] } } })
+    }, old)
+    A.deepEqual(await of(), ['Private equity'])
+  })
 })

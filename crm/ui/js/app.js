@@ -5,6 +5,15 @@ const App = (() => {
     K = Kit,
     { html, icon, store } = K,
     $ = (s) => document.querySelector(s)
+  /* Firm groups that go by other names now. A view, a list or an answer kept from before still asks for the old ones, which no firm is in. */
+  const WERE = {
+    'Private equity, credit and VC': ['Private equity', 'Venture capital', 'Private credit', 'Growth equity or VC, to sort'],
+    'Growth equity': ['Private equity'],
+  }
+  const renamed = (v) =>
+      v.where?.['Firm group'] ? { ...v, where: { ...v.where, 'Firm group': [...new Set(v.where['Firm group'].flatMap((g) => WERE[g] || g))] } } : v,
+    each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)])),
+    renamedAll = (views) => each(views, (l) => l.map(renamed))
   /* D is what is saved. S is what you are doing. Only S changes while you type. */
   const D = {
     records: [],
@@ -33,8 +42,8 @@ const App = (() => {
     busy: '',
     dialog: '',
     menu: false,
-    lists: store.get('lists', {}),
-    saved: store.get('views', {}),
+    lists: each(store.get('lists', {}), renamed),
+    saved: renamedAll(store.get('views', {})),
     seen: store.get('seen', ''),
     fold: store.get('fold', false),
     shut: store.get('shut', []),
@@ -149,7 +158,7 @@ const App = (() => {
       D.mine = true
       if (data.mine.stars.length || Object.keys(data.mine.views).length) {
         S.stars = data.mine.stars
-        S.saved = data.mine.views
+        S.saved = renamedAll(data.mine.views)
       } else if (S.stars.length || Object.keys(S.saved).length) keepMine()
     }
     D.byId = new Map(D.records.map((r) => [r.id, r]))
@@ -1163,6 +1172,7 @@ const App = (() => {
     limit,
     lock,
     keepMine,
+    renamed,
     under,
     row,
     menu,
