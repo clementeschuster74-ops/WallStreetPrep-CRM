@@ -41,9 +41,14 @@
   }
 
   App.openAdd = ({ type, raw = {}, text = '' } = {}) => {
-    const keep = !type && !text && (A.text || A.draft || A.rows) && !A.done
-    if (!keep) A = S.add = blank()
-    if (type) A.draft = start(type, { raw: { ...raw } })
+    const d = A.draft,
+      /* A form that was closed by accident and is asked for again, by the same button or for the same firm. */
+      same =
+        type && !A.done && d?.type === type && !d.record && (d.touched.length || d.sourceTouched || d.parent) &&
+        Object.entries(raw).every(([n, v]) => d.raw[n] === v),
+      keep = !type && !text && (A.text || d || A.rows) && !A.done
+    if (!keep && !same) A = S.add = blank()
+    if (type && !same) A.draft = start(type, { raw: { ...raw } })
     if (text) A.text = text
     App.show('add')
     if (text) taken()

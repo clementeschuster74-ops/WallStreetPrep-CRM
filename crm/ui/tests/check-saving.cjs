@@ -226,4 +226,31 @@ describe('saving', { concurrency: 4 }, () => {
     A.equal(await box.inputValue(), 'Half an answer')
     A.equal(await asked(), second)
   })
+
+  /* ---- A form closed by accident ---- */
+  flow('the same Add button brings a half-filled form back, and another one starts empty', 'questions', async (p) => {
+    const start = (o) => p.evaluate((o) => App.openAdd(o), o),
+      typed = () => p.inputValue('#add-question')
+    await p.click('.head [data-do=addtype]')
+    await p.fill('#add-question', 'Walk me through a buyout')
+    await p.fill('#add-good-answer', 'An answer that took ten minutes to write.')
+    await p.mouse.click(5, 5) // beside the window
+    A.equal(await p.locator('#dialog[open]').count(), 0)
+    await p.click('.head [data-do=addtype]')
+    A.deepEqual([await typed(), await p.inputValue('#add-good-answer')], ['Walk me through a buyout', 'An answer that took ten minutes to write.'])
+    await p.keyboard.press('Escape')
+    await start({ type: 'question', raw: { Question: 'Why us?' } }) // asked for with something in it, it holds that
+    A.equal(await typed(), 'Why us?')
+    await p.keyboard.press('Escape')
+    await start({ type: 'firm' })
+    A.equal(await p.inputValue('#add-firm'), '')
+    await p.keyboard.press('Escape')
+    await start({ type: 'question', raw: { Topic: 'Valuation' } })
+    await p.fill('#add-question', 'What is a stub year?')
+    await p.click('[data-do=saveadd]')
+    await p.waitForSelector('#dialog .done')
+    await p.keyboard.press('Escape')
+    await p.click('.head [data-do=addtype]')
+    A.equal(await typed(), '') // what is saved does not come back
+  })
 })
