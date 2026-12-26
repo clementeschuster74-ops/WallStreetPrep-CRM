@@ -178,6 +178,8 @@ describe('open', { concurrency: true }, () => {
       { p, asked } = await open((at) => at.startsWith('/logos/') && held.then(() => false), '#firms', many, () => {
         window.idle = []
         window.requestIdleCallback = (f) => idle.push(f)
+        window.ahead = []
+        window.Image = new Proxy(Image, { construct: (I) => ahead[ahead.push(new I()) - 1] })
         const look = () => {
           try {
             window.waits ||= App.D.loaded && !!document.querySelector('#main[aria-busy]')
@@ -204,9 +206,9 @@ describe('open', { concurrency: true }, () => {
     go()
     await p.waitForFunction(() => [...document.querySelectorAll('#main img.mono')].every((i) => i.naturalWidth))
     A.deepEqual(await spots(), was)
-    const all = Promise.all(of('school').map((x) => p.waitForEvent('requestfinished', (r) => r.url().endsWith(x))))
     await p.evaluate(() => idle.forEach((f) => f()))
-    await all
+    await p.waitForFunction((n) => ahead.length === n && ahead.every((i) => i.complete && i.naturalWidth), many.records.length)
+    A.deepEqual(logos(), Object.values(many.logos).sort())
     const next = await p.evaluate(
       () =>
         new Promise((done) => {
