@@ -26,6 +26,25 @@ for (const [type, field, given, value, says] of C.checks)
       A.equal(c.value, value)
     }
   })
+test('a search finds a record by what it says now, however often it was asked before', () => {
+  const l = copy(SAMPLE),
+    f = l.find((r) => r.type === 'firm'),
+    p = l.find((r) => r.type === 'program'),
+    ids = (q) => R.search(q, l, 99).map((r) => r.id)
+  A.deepEqual(ids('zebrawood'), [])
+  f.values[R.T.firm.title] = 'Zebrawood & Søn'
+  p.values.Firm = 'Zebrawood & Søn'
+  A.deepEqual(ids('zebrawood and s'), [f.id, p.id])
+  A.deepEqual(ids('zebrawood'), [f.id, p.id])
+  p.values = { ...p.values, Firm: 'Quillfeather', Cycle: undefined }
+  A.deepEqual(ids('zebrawood'), [f.id])
+  A.deepEqual(ids('quill'), [p.id])
+  delete f.values.HQ
+  f.values[R.T.firm.title] = 'Ébène'
+  A.deepEqual(ids('ebene'), [f.id])
+  A.deepEqual(ids('zebrawood'), [])
+  A.deepEqual(ids('ood'), []) // words are found by how they start
+})
 test('a deadline most of a year away, or passed, is questioned', () => {
   A.ok(R.check('program', 'Deadline', '2027-12-15', day).warn)
   A.ok(R.check('program', 'Deadline', '2026-12-01', day).warn)

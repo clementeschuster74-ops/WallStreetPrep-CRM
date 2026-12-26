@@ -752,25 +752,25 @@ const Rules = ((schema) => {
     }
   }
 
+  /* What a search reads of a record. Every letter looks through every record, so it is kept until one of those words is another. */
+  const SOUGHT = ['Firm', 'School', 'Cycle', 'Topic', 'HQ', 'Kind'],
+    kept = new WeakMap()
+  function sought(r) {
+    const now = [titleOf(r), ...SOUGHT.map((n) => r.values[n])],
+      had = kept.get(r)
+    if (had && now.every((v, i) => v === had.of[i])) return had
+    const x = { of: now, title: fold(now[0]), all: ' ' + fold(now.join(' ')) }
+    kept.set(r, x)
+    return x
+  }
   function search(text, records, most = 6) {
     const f = fold(text),
       words = f.split(' ').filter(Boolean)
     if (!words.length) return []
     return records
       .map((r) => {
-        const title = fold(titleOf(r)),
-          all = fold(
-            [
-              titleOf(r),
-              r.values.Firm,
-              r.values.School,
-              r.values.Cycle,
-              r.values.Topic,
-              r.values.HQ,
-              r.values.Kind,
-            ].join(' '),
-          )
-        if (!words.every((w) => (' ' + all).includes(' ' + w))) return null
+        const { title, all } = sought(r)
+        if (!words.every((w) => all.includes(' ' + w))) return null
         return [
           title === f ? 0 : title.startsWith(f) ? 1 : 2,
           { firm: 0, school: 1, club: 2, program: 3 }[r.type] ?? 4,
