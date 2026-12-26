@@ -469,7 +469,7 @@
 
   /* ---- What Ask sends back, one drawing for each part. A new kind of part is one line in PARTS. ---- */
   /* Records as a table: what it is, where it stands, when, and the page behind it. Columns keep their width whatever is in them. */
-  const COLS = { program: ['Cycle', 'Location', 'Status', 'Deadline'] } // the season first: it tells an internship from a full-time job
+  const COLS = { program: ['Location', 'Status', 'Deadline'] }
   function answers(l) {
     const type = l.every((r) => r.type === l[0].type) && l[0].type,
       cols = type
@@ -481,7 +481,7 @@
       (r) => {
         const u = Kit.link(r.values[T[r.type].link]),
           under = App.under(r)
-        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${under}${u ? html`${under ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer" title="${Kit.site(u)}">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td data-name="${R.label(f)}">${r.values[f.name] ? (f.kind === 'text' ? App.several(r.values[f.name]) : App.value(type, f, r.values[f.name], r)) : html`<span class="blank">Blank</span>`}</td>`)}</tr>`
+        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${App.jobTag([r])} ${under}${u ? html`${under ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer" title="${Kit.site(u)}">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td data-name="${R.label(f)}">${r.values[f.name] ? (f.kind === 'text' ? App.several(r.values[f.name]) : App.value(type, f, r.values[f.name], r)) : html`<span class="blank">Blank</span>`}</td>`)}</tr>`
       },
     )}</tbody></table></div>`
   }
