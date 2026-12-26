@@ -775,6 +775,16 @@ test('a record that is added, or a new list, is found by its name at once', () =
   A.equal(R.refRecord(f, 'Birch', l).id, 'FRM-2')
   A.equal(R.refRecord(f, 'Alder', [firm('FRM-3', 'Cedar'), l[1]]), undefined)
 })
+test('a day is written the same, whichever was written before it', () => {
+  const says = (window) =>
+    new Function('window', 'document', 'matchMedia', 'addEventListener', `${src('../js/kit.js')};return Kit`)(window, { addEventListener() {}, documentElement: {} }, () => ({ matches: false, addEventListener() {} }), () => {})
+  const w = {},
+    K = says(w),
+    plain = (iso, o) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }),
+    shapes = [undefined, { month: 'short', day: 'numeric' }, { weekday: 'long', month: 'long', day: 'numeric' }, { month: 'long', year: 'numeric' }, { month: 'short', day: 'numeric', year: '2-digit' }]
+  for (const day of ['2026-12-31', '2027-01-01', '2026-12-31', '2028-02-29', '2027-02-30', 'soon', ''])
+    for (const o of [...shapes, ...shapes]) A.equal(K.show(day, o), plain(day, o))
+})
 /* As the page found a twin before anything was kept: every saved record read again for every question. */
 const searched = (type, values, records) => {
   const { fold, linkKey, clubKey, titleOf, T } = R,

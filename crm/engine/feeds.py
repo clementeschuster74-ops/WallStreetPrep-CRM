@@ -65,6 +65,14 @@ class Wire(io.RawIOBase):
         return len(chunk)
 
 
+def whole(raw):
+    """What a JSON answer says. Half an emoji, which cannot be written to a file, becomes a question mark."""
+    out = json.loads(raw)
+    if re.search(r'\\u[dD][89a-fA-F]', raw) if isinstance(raw, str) else re.search(rb'\\u[dD][89a-fA-F]|\xed[\xa0-\xbf]|\0', raw):  # written out, as bytes, or in UTF-16
+        out = json.loads(json.dumps(out, ensure_ascii=False).encode('utf-8', 'replace'))
+    return out
+
+
 class Client:
     """One board's requests: https only, never off the board's host, capped in size and time."""
 
@@ -101,7 +109,7 @@ class Client:
         return bytes(got)
 
     def json(self, url, body=None, headers=None):
-        return json.loads(self.raw(url, body, headers))
+        return whole(self.raw(url, body, headers))
 
     def text(self, url, headers=None):
         return self.raw(url, None, headers).decode('utf-8', 'replace')
@@ -467,7 +475,7 @@ def jtable(src, c):
     host = src['host']
     def page(start):
         data = c.json(f'https://{host}/Search/SearchResults?Keyword=&jtStartIndex={start}&jtPageSize=20&FamilyID={src["family"]}')
-        data = need(json.loads(data) if isinstance(data, str) else data, dict)
+        data = need(whole(data) if isinstance(data, str) else data, dict)
         if data.get('Result') != 'OK':
             raise FeedError('The board changed format.')
         return need(data.get('Records'), list), need(data.get('TotalRecordCount'), int)
