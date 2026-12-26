@@ -982,7 +982,7 @@
     finding: (e) => {
       S.finding.text = e.value
       clearTimeout(typing)
-      typing = setTimeout(render, 120)
+      typing = setTimeout(App.drawMenus, 120)
       return false
     },
     /* Days from and to are one value of the filter. */
@@ -1164,7 +1164,7 @@
     },
     filterfield: (e) => {
       S.ff = e.dataset.f
-      render()
+      App.drawMenus()
       document.querySelector('#f-more-pop :is(input, .line)')?.focus({ preventScroll: true })
     },
     sayit: (e) => say(e.dataset.q),
