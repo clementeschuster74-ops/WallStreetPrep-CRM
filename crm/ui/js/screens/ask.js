@@ -47,7 +47,7 @@
     } catch (e) {
       A.trouble = e.message
     }
-    render()
+    S.chat ? App.drawPeek() : render()
     settle()
   }
 
@@ -106,7 +106,7 @@
         A.half = t
       },
     }
-    render()
+    App.drawPeek()
     settle()
     box(true)?.focus()
   }
@@ -810,8 +810,12 @@
       return false
     },
     chatbox: (e) => {
+      const { pop } = S
       S.chat.text = e.value
       App.composer.track(e)
+      if (S.pop !== pop) return // a menu of the page, which '@' and '/' close
+      App.drawChat() // it shows nowhere but beside the page
+      return false
     },
     askedit: (e) => {
       A.edit.text = e.value
