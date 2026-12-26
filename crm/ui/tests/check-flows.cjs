@@ -198,6 +198,66 @@ const flow = (name, hash, run, o = {}) =>
     { w: 320, h: 700 },
   )
 
+  flow('evidence: the search is right whatever was typed before, and after a change', 'home', async (p) => {
+    await p.evaluate(() => {
+      const [a, b] = App.D.records.filter((r) => r.type === 'firm'),
+        both = { url: 'https://pages.example/one', at: '2020-01-01T10:00:00Z', by: 'you', quote: '' } // one source, two records
+      a.from = { Firm: both }
+      b.from = { Firm: both, HQ: both }
+      Object.assign(a.values, { Firm: 'Alder Test Bank' })
+      Object.assign(b.values, { Firm: 'Birch Test Bank', HQ: 'Old Town' })
+      App.take({ ...App.D })
+      App.go('evidence')
+    })
+    await p.waitForSelector('.grid')
+    const find = async (q) => {
+      await p.fill('#q', q)
+      return p.locator('.grid tbody tr').evaluateAll((l) => l.map((r) => ['title', 'Field', 'Value'].map((n) => r.querySelector(n === 'title' ? 'td.title' : `[data-l=${n}]`).textContent.trim()).join(': ')))
+    }
+    A.equal((await find('alder test')).length, 1)
+    A.equal((await find('birch test')).length, 2)
+    A.match((await find('birch test old')).join(), /Birch Test Bank.*: HQ: Old Town$/)
+    /* Folded once: the next letters read what is there. */
+    const again = await p.evaluate(() => {
+      const q = document.querySelector('#q'),
+        fold = Rules.fold
+      let n = 0
+      Rules.fold = (x) => (n++, fold(x))
+      q.value = 'birch'
+      q.dispatchEvent(new Event('input', { bubbles: true }))
+      Rules.fold = fold
+      return n
+    })
+    A.ok(again < 5, again)
+    /* A record that changed, while the search stands. */
+    await p.fill('#q', 'test')
+    await p.evaluate(() => {
+      const b = App.D.records.find((r) => r.values.HQ === 'Old Town')
+      App.take({ ...App.D, records: App.D.records.map((r) => (r === b ? { ...b, values: { ...b.values, HQ: 'New Town' } } : r)) })
+      App.render()
+    })
+    A.equal((await find('old town')).length, 0)
+    A.equal((await find('birch new town')).length, 1)
+    /* The same records with their history, which can come after them. */
+    await p.evaluate(() => {
+      const b = App.D.records.find((r) => r.values.HQ === 'New Town')
+      b.from = { HQ: { ...b.from.HQ, quote: 'Head office moved' } }
+      App.D.activity = [...App.D.activity]
+      App.render()
+    })
+    A.equal((await find('head office moved')).length, 1)
+    A.equal((await find('birch')).length, 1)
+    /* A field that got another name on the Fields page. */
+    await p.evaluate(() => {
+      Rules.fieldOf('firm', 'HQ').label = 'Main office'
+      App.go('fields')
+    })
+    await p.waitForSelector('.fieldlist')
+    await p.evaluate(() => App.go('evidence'))
+    await p.waitForSelector('.grid')
+    A.match((await find('birch main office')).join(), /: Main office: New Town$/)
+  })
+
   flow('tracker: a line for every firm, newest opening first, the rest unfold', 'home', async (p, { data }) => {
     await p.evaluate(() => App.openList('program', { look: 'tracker' }))
     const d = await data(),
