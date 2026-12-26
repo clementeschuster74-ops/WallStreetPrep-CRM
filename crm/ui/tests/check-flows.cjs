@@ -1389,6 +1389,50 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('#ff-bunch-pop [data-do=unbunch]')
     A.ok((await of()).length > 1)
   })
+  flow('a filter is looked for and chosen in its menu without the list, and the page is as it would be', 'programs', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const s = App.screens[App.S.at.name],
+        { draw } = s
+      s.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart, value } = document.activeElement
+        return JSON.stringify([...['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML), [...document.querySelectorAll('#main input, #main textarea')].map((e) => (e.type === 'checkbox' ? e.checked : e.value)), document.body.className, [id, { ...dataset }, selectionStart, value], scrollY])
+      }
+    })
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const button = p.locator('#main .popwrap > button', { hasText: /^Firm$/ }),
+      find = p.locator('.popwrap > .pop input[type=search]'),
+      count = () => p.locator('.popwrap > .pop .checks.many label').count(),
+      typed = (k) => async () => (await p.keyboard.press(k), await p.waitForTimeout(200))
+    await button.click()
+    await find.focus()
+    const all = await count()
+    for (const k of ['g', 'o', 'ArrowLeft', 'z', 'q']) await press('type ' + k, typed(k))
+    A.equal(await count(), 0)
+    A.equal(await find.inputValue(), 'gzqo')
+    await press('nothing left', async () => (await find.fill(''), await p.waitForTimeout(200)))
+    A.equal(await count(), all)
+    /* The letter that was just typed has no menu to be drawn in any more. */
+    await p.keyboard.press('g')
+    await p.keyboard.press('Escape')
+    await press('closed in the meantime', () => p.waitForTimeout(200))
+    A.equal(await p.locator('.popwrap > .pop').count(), 0)
+    await p.click('#f-more')
+    for (const f of ['Track', 'Region']) {
+      await press('choose ' + f, () => p.click(`#f-more-pop [data-do=filterfield][data-f="${f}"]`))
+      A.ok(await p.evaluate(() => document.activeElement.closest('#f-more-pop')))
+      await press('back to the fields', () => p.click('#f-more-pop .back-line'))
+    }
+    await p.keyboard.press('Escape')
+    A.equal(await p.locator('.popwrap > .pop').count(), 0)
+  })
   flow('what the heading of a group says is not said again in its rows, and the panel still says it', 'universities', async (p) => {
     const heads = () => p.locator('.grid th button[data-f]').evaluateAll((l) => l.map((e) => e.dataset.f))
     A.match(await p.textContent('#by'), /Standing/)
@@ -1508,6 +1552,44 @@ const flow = (name, hash, run, o = {}) =>
     A.equal(await p.locator('.homecard ul').count(), 5)
   })
   // GOOD TEST: caught links with no name for a screen reader.
+  flow("a phone's menu opens and closes without the page, and the page is as it would be", 'programs', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const s = App.screens[App.S.at.name],
+        { draw } = s
+      s.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => {
+        const { id, dataset, selectionStart, value } = document.activeElement
+        return JSON.stringify([...['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML), [...document.querySelectorAll('#main input, #main textarea')].map((e) => (e.type === 'checkbox' ? e.checked : e.value)), document.body.className, [id, { ...dataset }, selectionStart, value], scrollY])
+      }
+    })
+    const press = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    const more = () => p.click('#bar [data-do=menu]'),
+      open = () => p.evaluate(() => document.body.classList.contains('menu') && document.querySelector('#bar [data-do=menu]').getAttribute('aria-expanded') === 'true')
+    await p.evaluate(() => scrollTo(0, 300))
+    for (const [how, away] of [
+      ['More', more],
+      ['a tap beside it', () => p.mouse.click(4, 400)],
+      ['Esc', () => p.keyboard.press('Escape')],
+    ]) {
+      await press('open', more)
+      A.ok(await open())
+      A.ok(await p.evaluate(() => document.activeElement.closest('#nav')))
+      await press(how, away)
+      A.ok(!(await open()), how)
+    }
+    /* A menu that is open on the page is drawn as before. */
+    await p.evaluate(() => scrollTo(0, 0))
+    await p.click('#f-more')
+    await press('over another menu', () => p.evaluate(() => App.acts.menu()), 1)
+    await press('and away', () => p.evaluate(() => App.acts.menu()), 1)
+  }, { w: 390, h: 844 })
   flow('the narrow menu shows the round logo and the icons, each where it was, with the button beside the logo', 'home', async (p) => {
     await p.setViewportSize({ width: 1512, height: 861 })
     const icons = await p.$$eval('#nav .links svg path', (l) => l.map((e) => e.getAttribute('d')))

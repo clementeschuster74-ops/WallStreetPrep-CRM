@@ -923,6 +923,14 @@ const App = (() => {
     drawn.forEach((f) => f())
     placeMenus()
   }
+  /* The menu of a phone opens and closes over a page that stays as it is. */
+  function drawMenu() {
+    if (!D.loaded || S.dialog || S.cell || S.pop || $('.popwrap > .pop')) return render()
+    drawNav()
+    K.draw($('#bar'), bar())
+    document.body.classList.toggle('menu', S.menu)
+    drawn.forEach((f) => f())
+  }
   /* Whether a part of a list can be drawn by itself: nothing is open over the page that the same press closes. */
   const alone = () => D.loaded && S.at.name === 'list' && !S.dialog && !document.body.classList.contains('menu') && !$('.popwrap > .pop')
   /* The record beside a list, and the rows that are marked as open there: each says in data-of which records it stands for,
@@ -1104,7 +1112,7 @@ const App = (() => {
     },
     menu: () => {
       S.menu = !S.menu
-      render()
+      drawMenu()
       if (S.menu) $('#nav a')?.focus()
     },
     close: hide,
@@ -1144,7 +1152,7 @@ const App = (() => {
     }
     if (S.menu && !ev.target.closest('#nav,#bar')) {
       S.menu = false
-      if (!e) return render()
+      if (!e) return drawMenu()
     }
     if (ev.target.id === 'dialog') return hide()
     if (!e || e.getAttribute('aria-disabled') === 'true') return
@@ -1191,7 +1199,7 @@ const App = (() => {
       }
       if (S.menu) {
         S.menu = false
-        return render()
+        return drawMenu()
       }
       if (S.peek || S.chat) return acts.unpeek()
     }
