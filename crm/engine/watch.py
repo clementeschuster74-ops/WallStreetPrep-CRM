@@ -524,7 +524,8 @@ def join(there, data=DATA, at=None):
             links, up = {p['link'] for p in x['postings']}, open_(x)
             same = [r for r in own if r['values']['Cycle'] == v['Cycle']]
             linked, near = [r for r in same if any(p['link'] in links for p in r['postings'])], [r for r in same if one_region(r, v.get('Region'))]
-            r = next((r for r in linked if r in near), None) or next((r for r in near if fold(r['values']['Program name']) == fold(v['Program name'])), None) or next(iter(linked), None) \
+            r = next((r for r in linked if r in near), None) or next((r for r in near if fold(r['values']['Program name']) == fold(v['Program name'])), None) \
+                or next((r for r in linked if len(r['postings']) < 2 or not any(p['link'] in {q['link'] for q in r['postings']} and boards.where(p['place'], '')[0] == v.get('Region') for p in x['postings'])), None) \
                 or next((r for r in own if open_(r) and open_(r) <= up), None)  # one of the two has since read which season it is
             moved = bool(r) and r['values']['Cycle'] != v['Cycle']
             here = {p['link']: p for p in r['postings']} if r else {}

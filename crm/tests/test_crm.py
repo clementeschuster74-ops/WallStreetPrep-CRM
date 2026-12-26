@@ -469,6 +469,19 @@ class Watching(Base):
             watch.join(there, here, T.format(3, 8))
             self.assertEqual(said(), [('UK', 'Opened', ['3']), ('US', 'Opened', ['1'])])
 
+    def test_a_posting_that_moved_in_another_copy_brings_its_program_along(self):
+        us, dim = row(1), row(2, place='', region='')
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            for self.data in (there, here):
+                self.run_(T.format(1, 6), a=[us, dim])
+            self.data = there
+            self.run_(T.format(2, 6), a=[us, row(2, place='Leeds, UK', region='UK', **self.page)])
+            self.data = here
+            for _ in range(2):
+                watch.join(there, here, T.format(2, 7))
+                self.assertEqual(sorted((r['values']['Region'], r['values']['Location'], len(r['postings'])) for r in self.programs()), [('UK', 'Leeds, UK', 1), ('US', 'New York, NY', 1)])
+
     def test_what_closed_in_a_copy_that_mixes_the_countries_closes_here(self):
         us, uk = row(1), row(2, place='London, UK', region='UK')
         with tempfile.TemporaryDirectory() as folder:
