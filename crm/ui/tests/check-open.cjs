@@ -271,4 +271,46 @@ describe('open', { concurrency: true }, () => {
     A.equal(await p.evaluate(() => location.hash + App.S.at.arg), '#clubsclub')
     await p.context().close()
   })
+
+  test('an answer that was on its way during a save does not put older records over it', async () => {
+    const with_ = (hq, version) => ({ ...DATA, version, records: [{ ...firm, values: { ...firm.values, HQ: hq } }] }),
+      { p } = await open(() => false, '#FRM-001', with_('Oslo', 'one'))
+    await home(p)
+    let go,
+      asked = 0,
+      version = 'two', // someone else saved something: the page asks for the records
+      now = with_('Oslo', 'two')
+    const late = new Promise((r) => (go = r))
+    await p.route('**/api/changed', (route) => route.fulfill({ json: { version } }))
+    await p.route('**/api/data', async (route) => {
+      const json = now
+      if (!asked++) await late
+      await route.fulfill({ json }).catch(() => {})
+    })
+    await p.route('**/api/add', (route) => {
+      now = with_('Bergen', (version = 'three'))
+      route.fulfill({ json: { results: [{ id: route.request().postDataJSON().items[0].id, result: 'saved', record: 'FRM-001' }], data: now } })
+    })
+    const look = () => p.evaluate(() => void document.dispatchEvent(new Event('visibilitychange'))),
+      hq = () => p.evaluate(() => App.rec('FRM-001').values.HQ)
+    await Promise.all([p.waitForRequest('**/api/data'), look()])
+    await p.evaluate(() => App.openEdit(App.rec('FRM-001'), 'HQ'))
+    await p.fill('#edit-hq', 'Bergen')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForFunction(() => App.rec('FRM-001').values.HQ === 'Bergen')
+    const came = p.waitForResponse('**/api/data')
+    go()
+    await came
+    await p.waitForTimeout(100)
+    await p.evaluate(() => App.go('home'))
+    await p.waitForTimeout(100)
+    A.equal(await hq(), 'Bergen')
+    /* What comes next is still taken. */
+    now = with_('Malmo', (version = 'four'))
+    await look()
+    await p.waitForFunction(() => App.D.next)
+    await p.evaluate(() => App.go('firms'))
+    await p.waitForFunction(() => App.rec('FRM-001').values.HQ === 'Malmo')
+    await p.context().close()
+  })
 })

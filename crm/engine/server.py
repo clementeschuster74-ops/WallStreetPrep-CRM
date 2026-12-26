@@ -292,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/decide':
                 results = self.store.decide(str(given.get('id')), given.get('answer'), str(given.get('url') or ''))
             elif path == '/api/undo':
-                results = self.store.undo(str(given.get('id')))
+                results = self.store.undo(given['ids'] if 'ids' in given else str(given.get('id')))
             elif path == '/api/read':
                 return self.reply(200, read_link(str(given.get('url', ''))))
             elif path == '/api/people' and self.door:

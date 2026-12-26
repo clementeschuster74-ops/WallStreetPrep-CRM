@@ -339,6 +339,17 @@ test('a form becomes one item for each changed cell', () => {
   A.equal(x[0].old, '')
   A.equal(x[0].value, 'Fall')
 })
+test('a link with letters the server takes in no link is written so that it does', () => {
+  const link = (l) => R.check('program', 'Application link', l, day).value
+  A.equal(link('https://careers.example.com/search?place=New%20York|London&tags={a}'), 'https://careers.example.com/search?place=New%20York%7CLondon&tags=%7Ba%7D')
+  A.equal(link('https://careers.example.com/a|b^c`d'), 'https://careers.example.com/a%7Cb%5Ec%60d')
+})
+test('the words around a fact go along, unless they hold an address or a name', () => {
+  const quote = (q) =>
+    R.items({ type: 'club', record: 'CLB-0001', values: { 'Takes new members': 'Fall' }, quotes: { 'Takes new members': q }, source: '' }, SAMPLE, 'CS', 'now')[0].quote
+  A.equal(quote('New members join in the fall'), 'New members join in the fall')
+  A.equal(quote('Join in the fall, write to join@hollisfinance.example'), '')
+})
 const change = (by, value, more = {}) => ({
   id: by + value,
   group: 'g',

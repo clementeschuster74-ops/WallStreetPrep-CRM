@@ -960,7 +960,9 @@ const flow = (name, hash, run, o = {}) =>
     await p.evaluate(() => App.render())
     A.equal(await plays(), 0)
     await p.evaluate(() => {
-      App.D.mine = true
+      App.D.loaded = false // as a server that keeps the stars of each person opens it
+      App.take({ ...App.D, mine: { stars: App.S.stars, views: {} } })
+      App.render()
       PreviewData.mine = () => Promise.reject(new Error('The CRM is not answering.'))
     })
     const second = p.locator('tbody [data-do=star]').nth(1)
