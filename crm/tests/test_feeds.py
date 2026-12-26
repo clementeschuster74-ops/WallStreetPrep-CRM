@@ -99,6 +99,16 @@ class Answers(unittest.TestCase):
         with self.assertRaisesRegex(feeds.FeedError, why):
             self.get(*args, **k)
 
+    # ---- What cannot be written to a file ----
+    def test_half_an_emoji_does_not_get_in(self):
+        self.server.pages['/jobs'] = 200, [], rb'{"title": "Summer Analyst \ud83d", "whole": "\ud83d\ude80 S\u00e3o Paulo", "say": "C:\\ud83d"}'
+        got = feeds.Client(time.monotonic() + 5).json(f'https://{HOST}/jobs')
+        self.assertEqual(got, {'title': 'Summer Analyst ?', 'whole': '\U0001f680 São Paulo', 'say': 'C:\\ud83d'})
+        self.server.pages['/jobs'] = 200, [], b'{"title": "Summer Analyst \xed\xa0\xbd"}'  # as bytes
+        feeds.Client(time.monotonic() + 5).json(f'https://{HOST}/jobs')['title'].encode()
+        self.assertEqual(feeds.whole(r'{"title": "\ud83d", "whole": "\ud83d\ude80"}'), {'title': '?', 'whole': '\U0001f680'})  # JSON in a JSON text
+        self.assertEqual(boards.plain('<p>Apply \ud83d now &#55357;</p>').encode().decode(), 'Apply ? now \ufffd')
+
     # ---- What is asked ----
     def test_every_request_asks_once_for_gzip(self):
         client = feeds.Client(time.monotonic() + 5)

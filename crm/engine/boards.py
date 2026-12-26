@@ -200,7 +200,7 @@ def read(src, client):
 
 def plain(markup):
     """The words of a page or a description, one line for each block."""
-    x = html.unescape(str(markup or ''))
+    x = html.unescape(str(markup or '').encode('utf-8', 'replace').decode())
     x = re.sub(r'<(script|style|noscript|svg)\b.*?</\1\s*>', ' ', x, flags=re.S | re.I)
     x = re.sub(r'</?(?:p|div|li|ul|ol|br|h\d|tr|td|section|article|header|footer)\b[^>]*>', '\n', x, flags=re.I)
     return re.sub(r'\s*\n\s*', '\n', re.sub(r'[^\S\n]+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', x)))).strip()
@@ -430,6 +430,7 @@ CITY = {c.lower(): f'{c}, {code}' for code, names in _words('CITIES_BY_STATE').i
 CITY.update({'new york city': 'New York, NY', 'nyc': 'New York, NY', 'manhattan': 'New York, NY', 'st louis': 'St. Louis, MO', 'saint louis': 'St. Louis, MO'})
 UK_CITIES = re.compile(r'\b(?:London|Edinburgh|Glasgow|Manchester|Birmingham|Leeds|Bristol|Belfast|Cardiff|Liverpool)\b', I)
 KNOWN = re.compile(rf'\b(?:{"|".join(sorted(map(re.escape, CITY), key=len, reverse=True))})\b', I)
+city = lambda found: CITY[found.lower().translate({0x307: None, 0x131: 'i', 0x17f: 's'})]  # KNOWN also finds AUSTİN and Boſton, whose small letters are others
 OFFICE = re.compile(rf'\S+ \S+ .*{KNOWN.pattern}$', I)
 APART = re.compile(r'\b(?:United States(?: of America)?|USA|US)\b|[;|\n&]|\s(?:and|or)\s')
 ADDRESS = re.compile(r'\b(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Plaza|Parkway|Pkwy|Center|Towers?|Building|Bldg|Highway|Hwy|HQ|Headquarters|Offices?|Campus|Remote|Hybrid|On-?site)\.?$|^(?:Suite|Ste|Floor|Level|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\b', I)
@@ -485,7 +486,7 @@ def one_place(text):
             state, i = states[i], i + 1
             continue
         elif not out and not state and (KNOWN.match(x) and ADDRESS.search(x) or OFFICE.match(x)):  # 'Denver Tech Center', 'Harris Williams Boston'
-            out.append(CITY[KNOWN.search(x)[0].lower()])
+            out.append(city(KNOWN.search(x)[0]))
         elif ADDRESS.search(x) or not state and (out and before not in ('', ',', '/') or i + 1 < len(all_) and all_[i + 1][1] not in (',', '/') and all_[i + 1][0].lower() in CITY):
             i += 1
             continue
@@ -499,12 +500,21 @@ def one_place(text):
 
 
 def tidy(place):
+    """tidied until it stays the same: it is run again on what is saved."""
+    for _ in range(4):
+        before, place = place, tidied(place)
+        if place == before:
+            break
+    return place
+
+
+def tidied(place):
     """'Houston, TX' from 'HOUSTON, Texas, United States of America' or 'TX - Houston - 5847 San Felipe St Ste 3800':
     one wording for a place, however a board writes it, and no street. Several have '; ' between them."""
     out = []
     for part in filter(str.strip, re.split(r'[;|]', place)):
         if country(part) == 'UK':
-            out += [*(CITY[c.lower()] for c in KNOWN.findall(part)), *(f'{c.title()}, UK' for c in UK_CITIES.findall(part))] or [part.strip()]
+            out += [*(city(c) for c in KNOWN.findall(part)), *(f'{c.title()}, UK' for c in UK_CITIES.findall(part))] or [part.strip()]
             continue
         part = re.sub(r'\bD\.?\s?C\b\.?(?:, (?:VA|MD)\b)?', 'DC', re.sub(r'[()]', ' - ', ' '.join(part.split())))
         part = re.sub(rf'(,\s*(?:{CODES}))\s+(?=[A-Z])', r'\1; ', part)  # 'Boston, MA Chicago, IL'
@@ -526,4 +536,4 @@ def where(place, title):
 
 def named(title):
     """The US cities in a title, for a posting whose board has not said where it is. A title may leave some out."""
-    return '; '.join(dict.fromkeys(CITY[c.lower()] for c in KNOWN.findall(re.sub(r'\bD\.?C\b', 'Washington', title)))) if country(title) == 'US' else ''
+    return '; '.join(dict.fromkeys(city(c) for c in KNOWN.findall(re.sub(r'\bD\.?C\b', 'Washington', title)))) if country(title) == 'US' else ''
