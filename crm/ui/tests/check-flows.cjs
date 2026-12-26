@@ -603,16 +603,17 @@ const flow = (name, hash, run, o = {}) =>
     await p.keyboard.press('Escape')
     await p.waitForSelector('#peek', { state: 'hidden', timeout: 2000 }) // it closes by going back, which takes a moment
   })
-  flow('next and previous beside the list: the same tab, drawn once', 'programs', async (p) => {
+  flow('next and previous beside the list: the same tab, and the list is not drawn for it', 'programs', async (p) => {
     await p.click('td.title a >> nth=1')
     const state = () =>
       p.evaluate(() => {
         const on = document.activeElement.getAttribute('aria-label'),
-          was = document.querySelector('#peek').innerHTML,
+          page = () => document.querySelector('#peek').innerHTML + document.querySelector('#main').innerHTML,
+          was = page(),
           n = window.drawn
         App.render()
         window.drawn = 0
-        return { on, n, tab: document.querySelector('#peek [data-do=rtab][aria-pressed=true]').dataset.name, same: was === document.querySelector('#peek').innerHTML, id: App.S.peek }
+        return { on, n, tab: document.querySelector('#peek [data-do=rtab][aria-pressed=true]').dataset.name, same: was === page(), id: App.S.peek }
       })
     await p.evaluate(() => {
       const list = App.screens.list,
@@ -626,7 +627,7 @@ const flow = (name, hash, run, o = {}) =>
         const { id } = await state(),
           next = await p.evaluate(([id, step]) => { const l = [...new Set(App.order)]; return l[l.indexOf(id) + step] }, [id, step])
         await p.click(`#peek [aria-label=${to}]`)
-        A.deepEqual(await state(), { on: to, n: 1, tab, same: true, id: next })
+        A.deepEqual(await state(), { on: to, n: 0, tab, same: true, id: next })
       }
     }
     /* Opened from the list, a record starts at its details. */
@@ -1907,5 +1908,48 @@ const flow = (name, hash, run, o = {}) =>
     await p.click('#nav [data-do=find]')
     A.equal(await p.locator('#main .pop').count(), 0)
     A.equal(await p.getAttribute('#f-more', 'aria-expanded'), 'false')
+  })
+  flow('a menu, and the record beside a list, are drawn without the list, and the page is as it would be', 'programs', async (p) => {
+    await p.evaluate(() => {
+      window.draws = 0
+      const { draw } = App.screens.list
+      App.screens.list.draw = (...a) => (window.draws++, draw(...a))
+      window.page = () => ['#main', '#peek', '#nav', '#top', '#bar'].map((q) => document.querySelector(q).innerHTML).join()
+    })
+    const alone = async (what, does, n = 0) => {
+      await p.evaluate(() => (window.draws = 0))
+      await does()
+      A.equal(await p.evaluate(() => window.draws), n, what)
+      const [was, whole] = await p.evaluate(() => [window.page(), (App.render(), window.page())])
+      A.ok(was === whole, what)
+    }
+    for (const id of ['f-more', 'by', 'display', 'look', 'export', 'saveview']) {
+      await alone('open ' + id, () => p.click('#' + id))
+      A.equal(await p.locator(`#${id}-pop`).count(), 1)
+    }
+    await alone('another menu closes the first', () => p.click('#by'))
+    A.equal(await p.locator('.pop').count(), 1)
+    await alone('Esc closes it', () => p.keyboard.press('Escape'))
+    A.equal(await p.evaluate(() => document.activeElement.id), 'by')
+    /* What was looked for in a menu is forgotten with it. */
+    const line = () => p.locator('#f-more-pop [data-do=filterfield]:visible').first()
+    await p.click('#f-more')
+    const lines = await p.locator('#f-more-pop').innerHTML()
+    if (await line().count()) await line().click()
+    await alone('press beside it', () => p.mouse.click(2, 2))
+    await alone('open it again', () => p.click('#f-more'))
+    A.equal(await p.locator('#f-more-pop').innerHTML(), lines)
+    /* A row pressed while a menu is open closes the menu, which takes a whole drawing. */
+    await p.locator('td.title a').first().evaluate((e) => e.click())
+    A.equal(await p.locator('.pop').count(), 0)
+    A.equal(await p.locator('#main tr.here').count(), 1)
+    await alone('another record', () => p.click('td.title a >> nth=2'))
+    await alone('another tab', () => p.click('#peek [data-do=rtab][data-name=sources]'))
+    await alone('next', () => p.click('#peek [aria-label=Next]'))
+    A.equal(await p.locator('#main tr.here').count(), 1)
+    await p.click('#peek [data-do=unpeek]')
+    await p.waitForFunction(() => !document.querySelector('#peek').firstChild)
+    A.equal(await p.locator('#main tr.here').count(), 0)
+    await alone('open a record', () => p.click('td.title a >> nth=1'))
   })
 })

@@ -107,7 +107,7 @@
       edit(App.rec(e.dataset.id), e.dataset.f)
       S.pop = ''
       S.cell = under(e.dataset.id, e.dataset.f)
-      render()
+      S.peek && S.cell?.in === 'record' ? App.drawPeek() : render()
       const i = document.getElementById(Form.idOf('edit', e.dataset.f))
       ;(i?.matches('.pick') ? i.querySelector('input:checked') || i.querySelector('input') : i)?.focus({
         preventScroll: true,
@@ -118,7 +118,7 @@
       const n = S.edit?.open[0],
         cell = S.cell
       S.edit = S.cell = null
-      render()
+      S.peek && cell?.in === 'record' ? App.drawPeek() : render()
       back(n || '', cell)
     },
     /* The same editor, opened under a cell of a list. */
@@ -134,7 +134,7 @@
         box = e.closest?.('.panel, .belongs')
       S.tab = e.dataset.name
       S.source = ''
-      render()
+      App.drawPeek()
       /* What the tab holds comes in; the tabs and what is above them stay. */
       if (!same)
         for (const part of box?.querySelectorAll(':scope > .tabs ~ *') || [])
@@ -152,12 +152,12 @@
     },
     restof: (e) => {
       S.blanks = S.blanks === e.dataset.id ? '' : e.dataset.id
-      render()
+      App.drawPeek()
     },
     sourceof: (e) => {
       S.tab = 'sources'
       S.source = e.dataset.f
-      render()
+      App.drawPeek()
       document.querySelector(`[data-source="${CSS.escape(e.dataset.f)}"]`)?.scrollIntoView({ block: 'center' })
     },
     askabout: (e) => App.askAbout(App.rec(e.dataset.id)),
@@ -165,7 +165,7 @@
   on({
     walk: (e) => {
       const { id, page } = e.dataset
-      App.openRecord(id, !!page, S.tab) // the next one opens at the same tab
+      App.openRecord(id, !!page, S.tab, true) // the next one opens at the same tab
       document
         .querySelector(`#${page ? 'main' : 'peek'} [data-do=walk][aria-label="${e.getAttribute('aria-label')}"]`)
         ?.focus()
@@ -415,7 +415,7 @@
   on({
     moreroles: (e) => {
       S.roles = S.roles === e.dataset.id ? '' : e.dataset.id
-      render()
+      App.drawPeek()
     },
   })
   const NAMES = { program: 'Programs', question: 'Interview questions', material: 'Prep material', club: 'Clubs' },

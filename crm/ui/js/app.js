@@ -398,7 +398,7 @@ const App = (() => {
     const id = S.peek
     S.peek = ''
     S.edit = null
-    render()
+    drawPeek()
     document.querySelector(`#main [data-id="${id}"]`)?.focus({ preventScroll: true })
   }
   addEventListener('popstate', () => {
@@ -460,7 +460,7 @@ const App = (() => {
   /* The page scrolls inside its pane on a computer, and as a page on a phone. */
   const pane = () => (innerWidth >= 1024 ? $('#main') : document.scrollingElement)
   /* Beside the list when there is room, on its own page when there is not. */
-  function openRecord(id, page, tab = 'details') {
+  function openRecord(id, page, tab = 'details', only) {
     if (!rec(id)) return toast('That record is no longer saved.')
     if (page || !wide() || !screens[S.at.name].peeks) return go(id)
     S.edit = null
@@ -469,7 +469,7 @@ const App = (() => {
     looked(id)
     S.tab = tab
     S.pop = ''
-    render()
+    only ? drawPeek() : render()
     $('#peek h2')?.focus({ preventScroll: true })
   }
 
@@ -703,9 +703,14 @@ const App = (() => {
           : ''
     return html`<li><a class="row" href="#${r.id}" data-do="open" data-id="${r.id}">${withIcon ? mark(r) : ''}<span class="grow"><b>${titled(r)}</b><small>${under(r)}</small>${limit(r)}</span>${last ? html`<span class="end">${last}</span>` : ''}</a></li>`
   }
-  /* A button with a menu that always opens downward. */
-  const menu = (id, face, body, { cls = '', label = '' } = {}) =>
-    html`<span class="popwrap" data-key="pop-${id}"><button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}</span>`
+  /* A button with a menu that always opens downward. What each one shows is kept, so that it opens without a drawing of the page. */
+  const menus = new Map()
+  const inMenu = (id, face, body, { cls = '', label = '' } = {}) =>
+    html`<button id="${id}" class="btn ${cls}" data-do="pop" aria-haspopup="true" aria-expanded="${S.pop === id}" ${label ? html`aria-label="${label}"` : ''}>${face}</button>${S.pop === id ? html`<div class="pop" id="${id}-pop">${typeof body === 'function' ? body() : body}</div>` : ''}`
+  const menu = (id, ...has) => {
+    menus.set(id, has)
+    return html`<span class="popwrap" data-key="pop-${id}">${inMenu(id, ...has)}</span>`
+  }
   /* A heading that folds what is under it, the same everywhere: groups of a table, sections of a page, cards on Home. What a
      person folds stays folded in this browser. */
   let folds = []
@@ -893,6 +898,9 @@ const App = (() => {
     document.body.classList.toggle('folded', !!S.fold && innerWidth >= 1024)
     drawDialog()
     drawn.forEach((f) => f())
+    placeMenus()
+  }
+  function placeMenus() {
     // A menu near the right edge moves left, never up. The one in a conversation's bar has its place from ask.css.
     for (const p of document.querySelectorAll('.popwrap > .pop:not(.composer .pop, .cellpop)')) {
       p.style.left = '0'
@@ -901,6 +909,35 @@ const App = (() => {
       if (over > 0) p.style.left = -over + 'px'
       p.style.transformOrigin = `${Math.max(0, over) + p.parentElement.offsetWidth / 2}px 0` // it grows out of its button
     }
+  }
+  /* A menu that opens or closes changes nothing but itself, and so only it is drawn: the one that is open on the page and the one
+     that S.pop names. A menu that menu() did not make, and one that is not on the page, take a whole drawing. */
+  const popped = [] // what a screen forgets once another menu is open
+  function drawMenus() {
+    const l = new Set([...document.querySelectorAll('.popwrap > .pop')].map((p) => p.parentElement))
+    if (S.pop) l.add(document.getElementById(S.pop)?.parentElement)
+    const ids = [...l].map((w) => w?.dataset.key?.slice(4))
+    if (!D.loaded || S.menu || S.dialog || S.cell || !ids.every((id) => menus.has(id))) return render()
+    popped.forEach((f) => f())
+    ;[...l].forEach((w, i) => K.draw(w, inMenu(ids[i], ...menus.get(ids[i]))))
+    drawn.forEach((f) => f())
+    placeMenus()
+  }
+  /* The record beside a list, and the rows that are marked as open there: each says in data-of which records it stands for,
+     and `here` is the first word of its class. */
+  function drawPeek() {
+    if (!D.loaded || S.at.name !== 'list' || S.dialog || S.menu || $('.popwrap > .pop, #main .cellpop') || (S.peek && !rec(S.peek))) return render()
+    for (const e of document.querySelectorAll('#main tr.here')) e.className = e.className.replace(/^here/, '')
+    if (S.peek) for (const e of document.querySelectorAll(`#main tr[data-of~="${CSS.escape(S.peek)}"]`)) e.className = 'here' + e.className
+    drawPanel()
+    drawn.forEach((f) => f())
+  }
+  /* The assistant beside a page while its answer comes in: the page is drawn when it is whole. */
+  function drawChat() {
+    if (!D.loaded || S.dialog || S.at.name === 'ask') return render()
+    if (!S.chat) return
+    drawPanel()
+    drawn.forEach((f) => f())
   }
   /* The panel keeps what it holds while it slides away, inert, and is emptied once it is gone. On the way to another screen and
      in a narrow window, where it has moved into the page, it goes at once. */
@@ -1013,7 +1050,7 @@ const App = (() => {
         S.dialog = ''
         dialog()
       }
-      openRecord(e.dataset.id)
+      openRecord(e.dataset.id, false, 'details', true)
     },
     page: (e) => openRecord(e.dataset.id, true),
     unpeek: () => {
@@ -1033,7 +1070,7 @@ const App = (() => {
     },
     pop: (e) => {
       S.pop = S.pop === e.id ? '' : e.id
-      render()
+      drawMenus()
       const p = $(`#${e.id}-pop`)
       if (p) {
         p.scrollIntoView({ block: 'nearest' })
@@ -1100,7 +1137,7 @@ const App = (() => {
     const e = ev.target.closest('[data-do]')
     if (S.pop && !ev.target.closest(`[data-key="pop-${S.pop}"]`)) {
       S.pop = ''
-      if (!e) return render()
+      if (!e) return drawMenus()
     }
     if (S.menu && !ev.target.closest('#nav,#bar')) {
       S.menu = false
@@ -1138,7 +1175,7 @@ const App = (() => {
         const id = S.pop
         ev.preventDefault()
         S.pop = ''
-        render()
+        drawMenus()
         return $('#' + id)?.focus()
       }
       if (S.edit) {
@@ -1313,6 +1350,9 @@ const App = (() => {
     count,
     bones,
     broken,
+    drawPeek,
+    drawChat,
+    popped,
     later,
     tabs,
     star,

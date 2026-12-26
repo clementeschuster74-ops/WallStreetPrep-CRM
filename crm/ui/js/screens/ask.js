@@ -240,7 +240,7 @@
     const paint = () => {
       painting ||= requestAnimationFrame(() => {
         painting = 0
-        render()
+        App.drawChat()
       })
     }
     try {

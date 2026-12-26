@@ -200,13 +200,13 @@
                     open = OPEN[id]
                   App.order.push(...(open ? l : l.slice(0, 1)).map((r) => r.id))
                   return [
-                    html`<tr data-key="tf-${f.id}" class="${r && S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r || f)}</td><td data-l="Firm"><a href="#${f.id}" data-do="open" data-id="${f.id}" class="refchip">${App.mark(f)}${App.fit(name)}</a></td><td data-l="Programs" class="num ${l.length ? '' : 'blankcell'}">${l.length > 1 ? html`<button class="btn quiet" data-do="trackopen" data-id="${id}" aria-expanded="${!!open}" aria-label="${open ? 'Fold' : 'Show'} all ${l.length} programs at ${name}">${l.length}${icon('down', open ? 'up' : '')}</button>` : l.length || none}</td>${r ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${App.fit(R.titleOf(r))}</a></td>` : html`<td class="title">${empty(name)}</td>`}${cells(r, name)}</tr>`,
+                    html`<tr data-key="tf-${f.id}" data-of="${r ? r.id : ''}" class="${r && S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r || f)}</td><td data-l="Firm"><a href="#${f.id}" data-do="open" data-id="${f.id}" class="refchip">${App.mark(f)}${App.fit(name)}</a></td><td data-l="Programs" class="num ${l.length ? '' : 'blankcell'}">${l.length > 1 ? html`<button class="btn quiet" data-do="trackopen" data-id="${id}" aria-expanded="${!!open}" aria-label="${open ? 'Fold' : 'Show'} all ${l.length} programs at ${name}">${l.length}${icon('down', open ? 'up' : '')}</button>` : l.length || none}</td>${r ? html`<td class="title"><a href="#${r.id}" data-do="open" data-id="${r.id}">${App.fit(R.titleOf(r))}</a></td>` : html`<td class="title">${empty(name)}</td>`}${cells(r, name)}</tr>`,
                     ...(open
                       ? l
                           .slice(1)
                           .map(
                             (r) =>
-                              html`<tr data-key="tp-${r.id}" class="${S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r)}</td><td class="blankcell"></td><td class="blankcell"></td>${program(r)}${cells(r, name)}</tr>`,
+                              html`<tr data-key="tp-${r.id}" data-of="${r.id}" class="${S.peek === r.id ? 'here' : ''}"><td class="tick">${App.star(r)}</td><td class="blankcell"></td><td class="blankcell"></td>${program(r)}${cells(r, name)}</tr>`,
                           )
                       : []),
                   ]
