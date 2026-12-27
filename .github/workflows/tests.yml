@@ -25,7 +25,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python -B -m unittest discover -s crm/tests
+      - name: The engine's tests, four files at a time # each file's own words stay together, and one that fails fails the step
+        run: |
+          set -o pipefail
+          ls -S crm/tests/test*.py | xargs -P 4 -I{} sh -c '
+            said=$(python -B -m unittest discover -s crm/tests -p "$(basename {})" 2>&1); code=$?
+            printf "%s: %s\n(exit %s)\n" "{}" "$said" $code; exit $code'
   screens:
     name: screens, ${{ matrix.part }}
     strategy:
