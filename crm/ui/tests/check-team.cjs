@@ -1,7 +1,7 @@
 /* The read-only team copy opens in steps (crm/ui/team/), and nothing on the way looks as if it were all there is.
    node --test crm/ui/tests/check-team.cjs */
 const { chromium } = require('playwright'),
-  { test, before, after } = require('node:test'),
+  { describe, test: run, before, after } = require('node:test'),
   A = require('node:assert/strict'),
   { execFileSync } = require('child_process'),
   { createHash } = require('crypto'),
@@ -216,6 +216,10 @@ const until = (p, f, arg) => p.waitForFunction(f, arg, { timeout: 15e3 }),
     const held = new Promise((r) => (open = r))
     return { held, open }
   }
+
+/* Most of a test here is waiting, so four run at a time, each in a browser context of its own. */
+const all = [],
+  test = (...x) => all.push(x)
 
 test('every record and every change comes out as it went in, and says the same of where it is from', async () => {
   const { p, errors, c } = await open()
@@ -1054,3 +1058,4 @@ test('the packer never touches the copy it reads, and leaves the last one alone 
   A.deepEqual([all(from), all(fast)], was)
   A.ok(!fs.readdirSync(tmp).some((f) => f.startsWith('.')), 'nothing half made is left')
 })
+describe('the shared copy', { concurrency: 4 }, () => all.forEach((x) => run(...x)))
