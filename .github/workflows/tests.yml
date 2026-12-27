@@ -38,7 +38,8 @@ jobs:
           - { part: flows, files: check-flows }
           - { part: ask, files: check-ask }
           - { part: text, files: check-text }
-          - { part: the rest, files: "!(check-still|check-flows|check-ask|check-text)" }
+          - { part: the shared copy, files: check-team }
+          - { part: the rest, files: "!(check-still|check-flows|check-ask|check-text|check-team)" }
     runs-on: ubuntu-latest
     timeout-minutes: 5 # a name above that no test has any more leaves its part hanging
     env:

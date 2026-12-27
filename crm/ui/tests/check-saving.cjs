@@ -354,20 +354,25 @@ with tempfile.TemporaryDirectory() as t:
     print(s.server_address[1], flush=True)
     s.serve_forever()
 `
-describe('two computers', () => {
-  let at, server
-  before(async () => {
-    server = spawn('python3', ['-B', '-c', SERVER], { cwd: path.join(__dirname, '../../engine'), stdio: ['ignore', 'pipe', 'inherit'] })
-    at = `http://127.0.0.1:${String(await new Promise((r) => server.stdout.once('data', r))).trim()}/`
-  })
-  after(() => server.kill('SIGINT'))
+describe('two computers', { concurrency: 4 }, () => {
+  /* Each on a server of its own, so that several can run at a time. */
+  const served = (name, run) =>
+    test(name, async () => {
+      const server = spawn('python3', ['-B', '-c', SERVER], { cwd: path.join(__dirname, '../../engine'), stdio: ['ignore', 'pipe', 'inherit'] })
+      try {
+        const at = `http://127.0.0.1:${String(await new Promise((r) => server.stdout.once('data', r))).trim()}/`
+        await run(() => computer(at))
+      } finally {
+        server.kill('SIGINT')
+      }
+    })
   const loaded = (p) =>
       p.waitForFunction(() => {
         try {
           return App.D.loaded
         } catch {} // the files are not all here yet
       }),
-    computer = async () => {
+    computer = async (at) => {
       const p = await (await browser.newContext({ reducedMotion: 'reduce' })).newPage()
       await p.goto(at + '#firms')
       await loaded(p)
@@ -386,7 +391,7 @@ describe('two computers', () => {
     has = (p) => p.evaluate(async () => (await Data.load()).mine),
     stars = async (p) => (await has(p)).stars
 
-  test('stars and views given on one stay when the other adds its own, and one taken out stays out', async () => {
+  served('stars and views given on one stay when the other adds its own, and one taken out stays out', async (computer) => {
     const a = await computer(),
       b = await computer()
     await told(a, star, 'FRM-001')
@@ -410,7 +415,7 @@ describe('two computers', () => {
     await a.context().close()
     await b.context().close()
   })
-  test('an answer from before a save does not make the next undo take that save back too', async () => {
+  served('an answer from before a save does not make the next undo take that save back too', async (computer) => {
     const p = await computer(),
       id = await p.evaluate(() => App.D.records.find((r) => r.type === 'firm' && !r.values.HQ && !r.values.Notes).id),
       save = (field, value) =>
@@ -431,7 +436,7 @@ describe('two computers', () => {
     A.equal(await save('Notes', 'A note'), 1)
     await p.context().close()
   })
-  test('a star is not lost when the page is closed at once, or the server is away for a moment', async () => {
+  served('a star is not lost when the page is closed at once, or the server is away for a moment', async (computer) => {
     const p = await computer()
     await p.evaluate(star, 'FRM-003')
     await p.reload() // before it was sent
@@ -445,7 +450,7 @@ describe('two computers', () => {
     A.deepEqual((await stars(p)).sort(), ['FRM-002', 'FRM-003', 'FRM-004'])
     await p.context().close()
   })
-  test('every row of a long sheet is saved, in no more at once than the server takes', async () => {
+  served('every row of a long sheet is saved, in no more at once than the server takes', async (computer) => {
     const p = await computer(),
       sent = [],
       n = 2003,
@@ -525,7 +530,7 @@ describe('two computers', () => {
     FIRM = ['Firm', 'Website domain', 'HQ']
 
   // GOOD TEST: caught values that were lost while the page counted their row as saved.
-  test('a second row for one new record, far down the sheet, is not counted as saved, and what only it says is kept', async () => {
+  served('a second row for one new record, far down the sheet, is not counted as saved, and what only it says is kept', async (computer) => {
     const p = await computer(),
       rows = Array.from({ length: 302 }, (_, i) => [`Why larch ${i} at all?`, 'Valuation', '', ''])
     rows[300] = rows[1]
@@ -544,7 +549,7 @@ describe('two computers', () => {
     await p.context().close()
   })
   // GOOD TEST: caught a row that came back and was saved.
-  test('a row taken out while the first part of a long sheet is saved is never saved', async () => {
+  served('a row taken out while the first part of a long sheet is saved is never saved', async (computer) => {
     const p = await computer(),
       rows = Array.from({ length: 700 }, (_, i) => [`Wren ${i} Partners`, `wren${i}.example`, '', '', ''])
     await listed(p, [...FIRM, 'Early careers page', 'Notes'], rows)
@@ -564,7 +569,7 @@ describe('two computers', () => {
     await p.context().close()
   })
   // GOOD TEST: caught a save that did nothing, without a word.
-  test('after the first part of a long sheet is undone, all of it can be saved, also a row for a record that went with it', async () => {
+  served('after the first part of a long sheet is undone, all of it can be saved, also a row for a record that went with it', async (computer) => {
     const p = await computer(),
       long = 'é'.repeat(9500),
       rows = Array.from({ length: 300 }, (_, i) => [`Sorrel ${i} Partners`, `sorrel${i}.example`, 'Oslo', long])
@@ -584,7 +589,7 @@ describe('two computers', () => {
     await p.context().close()
   })
   // GOOD TEST: caught an Undo that lay under the window.
-  test('the last save is undone from the list, with a press, and its rows are in the list again, also when Updates undid it', async () => {
+  served('the last save is undone from the list, with a press, and its rows are in the list again, also when Updates undid it', async (computer) => {
     const p = await computer(),
       n = async () => (await titled(p, 'Rowan')).length
     await listed(p, FIRM, [
@@ -608,7 +613,7 @@ describe('two computers', () => {
     await p.context().close()
   })
   // GOOD TEST: caught a change and a reason that were lost.
-  test('a row that is changed while it is saved keeps the change, and its reason when it is refused', async () => {
+  served('a row that is changed while it is saved keeps the change, and its reason when it is refused', async (computer) => {
     const p = await computer(),
       rows = (w) => [0, 1, 2].map((i) => [`${w} ${i} Partners`, `${w}${i}.example`, 'Oslo'].map((x, j) => (j === 1 ? x.toLowerCase() : x)))
     await listed(p, FIRM, rows('Osier'))
@@ -629,7 +634,7 @@ describe('two computers', () => {
     A.equal(await p.inputValue('#cell-1-hq'), 'Bergen')
     await p.context().close()
   })
-  test('a view kept under a group that was split shows its firms, and is sent that way once something changes', async () => {
+  served('a view kept under a group that was split shows its firms, and is sent that way once something changes', async (computer) => {
     const p = await computer(),
       old = 'Private equity, credit and VC'
     await p.evaluate((old) => Data.mine({ change: { stars: {}, views: { firm: { Old: { name: 'Old', where: { 'Firm group': [old] } } } } } }), old)
