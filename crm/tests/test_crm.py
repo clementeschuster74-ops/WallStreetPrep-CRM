@@ -2050,7 +2050,7 @@ class Shared(Base):
         self.assertEqual(self.call('/api/mine', mine, ed)[0], 200)
         self.assertEqual(self.call('/api/mine', {'stars': 'all'}, ed)[0], 400)
         self.assertEqual([json.loads(self.call('/api/data', cookie=who)[2])['mine'] for who in (ed, self.owner)], [mine, {'stars': [], 'views': {}}])
-        self.assertEqual(self.call('/api/mine', {'stars': ['FRM-001'], 'views': {}}, self.owner)[0], 200)  # a save of one leaves the other's alone
+        self.assertEqual(self.call('/api/mine', {'change': {'stars': {'FRM-001': True}, 'views': {}}}, self.owner)[0], 200)  # a save of one leaves the other's alone
         self.assertEqual([json.loads(self.call('/api/data', cookie=who)[2])['mine'] for who in (ed, self.owner)], [mine, {'stars': ['FRM-001'], 'views': {}}])
 
     def test_questions_have_a_daily_most_and_codex_gets_no_secrets(self):
