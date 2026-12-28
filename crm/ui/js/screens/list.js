@@ -681,7 +681,18 @@
           : []),
       ]
     }
+    let room = App.room,
+      later = 0
     const part = (g) => {
+      const tall = (l) => l.reduce((n, u) => n + (u.rows.length > 1 && opened(L, u) ? u.rows.length : 0) + 1, g.rest.length && !g.shut && g.shown.length === g.n ? 1 : 0)
+      if (g.here && room <= 0) {
+        later += tall(g.shown) + !!g.label
+        if (g.label) App.foldHead(g.id, '') // "Collapse all" counts it already
+        return ''
+      }
+      const shown = g.shown.slice(0, Math.max(0, room))
+      room -= tall(g.shown) + 1
+      if (shown.length < g.shown.length) later += tall(g.shown.slice(shown.length))
       const of = g.ref && R.refRecord(Query.column(type, L.by), g.key, D.records),
         name =
           g.label &&
@@ -690,15 +701,18 @@
             html`${g.ref ? html`${of ? App.mark(of) : ''}<b>${of ? R.titleOf(of) : g.label}</b>` : html`<b class="pill h${g.tint}">${g.label}</b>`}<small>${howMany(type, L, g.key, g.rows, g.n, g.rest.length)}</small>`,
           ) // "Collapse all" folds the groups further down too
       if (!g.here) return ''
-      return html`${g.label ? html`<tr class="grouphead"><td colspan="${span}">${tick('g-' + g.key, () => html`${pickGroup(g.key, of ? R.titleOf(of) : g.label, g.rows)}${name}`)}</td></tr>` : ''}${g.shown.map((u) => unit(u, String(g.key)))}${g.rest.length && !g.shut && g.shown.length === g.n ? others(g) : ''}`
+      return html`${g.label ? html`<tr class="grouphead"><td colspan="${span}">${tick('g-' + g.key, () => html`${pickGroup(g.key, of ? R.titleOf(of) : g.label, g.rows)}${name}`)}</td></tr>` : ''}${shown.map((u) => unit(u, String(g.key)))}${g.rest.length && !g.shut && shown.length === g.n ? others(g) : ''}`
     }
     grid = { type, L, groups, inside, part, ticks, chose: () => (chosen = new Set(L.chosen)) }
+    const bodies = groups.map((g) => {
+      const its = part(g)
+      return g.here ? html`<tbody data-key="g-${g.key}" data-g="${g.key}">${its}</tbody>` : ''
+    })
+    room = Infinity // whatever draws a part from now on draws all of it
+    if (later) App.rest = () => Kit.draw(document.querySelector('#main > .list > .body'), table(type, L, groups, nothing))
     return html`<div class="tablewrap" tabindex="0" role="region" aria-label="${t.menu}"><table class="grid">${W.cols}<thead><tr><th class="tick">${tick('list-' + type, () => pick(html`data-in="chooseall"`, every, `Choose every ${t.one} in the list`))}</th>${cols.map((f) => head(type, L, f))}</tr></thead>
-      ${groups.map((g) => {
-        const its = part(g)
-        return g.here ? html`<tbody data-key="g-${g.key}" data-g="${g.key}">${its}</tbody>` : ''
-      })}
-      ${nothing ? html`<tbody><tr class="grouphead"><td colspan="${span}">${nothing}</td></tr></tbody>` : ''}
+      ${bodies}
+      ${later ? html`<tbody data-key="later"><tr style="height:${later * 40}px"></tr></tbody>` : ''}${nothing ? html`<tbody><tr class="grouphead"><td colspan="${span}">${nothing}</td></tr></tbody>` : ''}
       ${left ? html`<tbody class="ends" data-key="more"><tr class="more"><td colspan="${span}"><button class="btn quiet" data-do="moreof">Show ${Math.min(PAGE, left)} more of ${left.toLocaleString('en-US')}</button></td></tr></tbody>` : ''}
       <tfoot>${D.readOnly ? '' : html`<tr><td colspan="${span}"><button class="btn quiet" data-do="addtype" data-type="${type}">${icon('plus')}Add ${an(t)}</button></td></tr>`}</tfoot></table></div>`
   }
@@ -963,8 +977,8 @@
     S.still.clear()
     S.practice = null
     keep()
-    render()
     if (type === S.at.arg) toTop()
+    App.renderSoon()
   }
   /* The groups of the table: as they stand, where nothing else is open. */
   const parted = (L) => (alone() ? grid.groups : laid(S.at.arg, L, found(S.at.arg, L)))
@@ -977,6 +991,7 @@
       L.most = PAGE
       S.still.clear()
       toTop()
+      return 'soon'
     },
     viewname: () => false,
     finding: (e) => {
@@ -1011,6 +1026,7 @@
       S.practice = null
       keep()
       toTop()
+      return 'soon'
     },
     col: (e) => {
       const L = state()
