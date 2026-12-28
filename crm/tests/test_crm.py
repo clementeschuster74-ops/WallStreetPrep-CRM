@@ -460,6 +460,107 @@ class Watching(Base):
         self.assertEqual(self.programs()[0]['values']['Status'], 'Opened')
         self.assertEqual(self.programs()[0]['values']['Location'], 'New York, NY')
 
+    def test_a_us_and_a_uk_program_of_one_name_are_two(self):
+        us, uk, more = row(1, due='2027-02-20'), row(2, place='London, UK', region='UK', due='2027-01-08'), row(3, place='Chicago, IL')
+        said = lambda: [(r['values']['Region'], r['values']['Location'], r['values'].get('Deadline')) for r in self.programs()]
+        want = [('US', 'New York, NY; Chicago, IL', '2027-02-20'), ('UK', 'London, UK', '2027-01-08')]
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            self.data = there
+            self.run_(T.format(3, 6), a=[us, uk, more])
+            self.data = here
+            for order in ([uk, us, more], [us, uk, more]):
+                with self.subTest(first=order[0]['region']):
+                    self.data = self.store.shipped = here / order[0]['region']
+                    for hour in (6, 7):
+                        self.run_(T.format(1, hour), a=order)
+                        self.assertEqual(sorted(said(), reverse=True), want)
+                    if order[0] is us:  # another copy that read the board later knows the same two
+                        watch.join(there, self.data, T.format(3, 7))
+                        self.assertEqual(sorted(said(), reverse=True), want)
+
+    def test_a_posting_moves_when_its_page_says_that_it_is_in_the_other_country(self):
+        """Its list said "2 Locations" and its page did not open, so it went to the program of that name."""
+        page = dict(page=True, words='', ends=False, maybe=[], form='')
+        us, dim, uk = row(1, due='2027-02-20'), row(2, place='', region=''), row(2, place='London, UK', region='UK', due='2027-01-28', **page)
+        said = lambda: sorted((r['values']['Region'], r['values']['Location'], r['values'].get('Deadline'), r['values']['Status'], len(r['postings'])) for r in self.programs())
+        self.run_(T.format(1, 6), a=[us, dim])
+        self.assertEqual(said(), [('US', 'New York, NY', '2027-02-20', 'Opened', 2)])
+        for answer in (uk, dim, uk):  # and it stays there while the list names no country
+            self.run_(T.format(1, 7), a=[us, answer])
+            self.assertEqual(said(), [('UK', 'London, UK', '2027-01-28', 'Opened', 1), ('US', 'New York, NY', '2027-02-20', 'Opened', 1)])
+        self.run_(T.format(1, 8), a=[us, uk, row(3, place='', region='')])
+        self.run_(T.format(1, 9), a=[us, uk, row(3, place='Leeds, UK', region='UK', **page)])  # this time that country has its program
+        self.assertEqual([(x[0], x[4]) for x in said()], [('UK', 2), ('US', 1)])
+
+    def test_a_copy_that_has_both_countries_in_one_program_mixes_nothing_here(self):
+        """An older version saved them together."""
+        us, uk = row(1, due='2027-02-20'), row(2, place='London, UK', region='UK', due='2027-01-28')
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            for self.data, two in ((there, dict(uk, region='')), (here, uk)):
+                self.run_(T.format(1, 6), a=[us, two])
+            self.data = there
+            self.run_(T.format(2, 6), a=[us, dict(uk, region='')])
+            self.data = here
+            watch.join(there, here, T.format(2, 7))
+            for hour in (8, 9):
+                self.assertEqual(sorted((r['values']['Region'], r['values']['Status'], [p['link'][-1] for p in r['postings']]) for r in self.programs()), [('UK', 'Opened', ['2']), ('US', 'Opened', ['1'])])
+                self.run_(T.format(2, hour), a=[us, uk])
+
+    def test_a_posting_that_moved_in_another_copy_moves_here_and_is_in_one_program(self):
+        us, uk, dim = row(1), row(2, place='London, UK', region='UK'), row(3, place='', region='')
+        said = lambda: sorted((r['values']['Region'], r['values']['Status'], [p['link'][-1] for p in r['postings'] if not p.get('closed')]) for r in self.programs())
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            for self.data in (there, here):
+                self.run_(T.format(1, 6), a=[us, uk, dim])
+            self.data = there
+            self.run_(T.format(2, 6), a=[us, uk, row(3, place='Leeds, UK', region='UK', **self.page)])
+            self.data = here
+            watch.join(there, here, T.format(2, 7))
+            for hour in (8, 9):
+                self.assertEqual(said(), [('UK', 'Opened', ['2', '3']), ('US', 'Opened', ['1'])])
+                self.run_(T.format(2, hour), a=[us, uk, dim])
+            self.data = there  # and what closes there closes here, though this copy is turned away
+            for hour in (6, 7):
+                self.run_(T.format(3, hour), a=[us, dim])
+            self.data = here
+            watch.join(there, here, T.format(3, 8))
+            self.assertEqual(said(), [('UK', 'Opened', ['3']), ('US', 'Opened', ['1'])])
+
+    def test_a_posting_that_moved_in_another_copy_brings_its_program_along(self):
+        us, dim = row(1), row(2, place='', region='')
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            for self.data in (there, here):
+                self.run_(T.format(1, 6), a=[us, dim])
+            self.data = there
+            self.run_(T.format(2, 6), a=[us, row(2, place='Leeds, UK', region='UK', **self.page)])
+            self.data = here
+            for _ in range(2):
+                watch.join(there, here, T.format(2, 7))
+                self.assertEqual(sorted((r['values']['Region'], r['values']['Location'], len(r['postings'])) for r in self.programs()), [('UK', 'Leeds, UK', 1), ('US', 'New York, NY', 1)])
+
+    def test_what_closed_in_a_copy_that_mixes_the_countries_closes_here(self):
+        us, uk = row(1), row(2, place='London, UK', region='UK')
+        with tempfile.TemporaryDirectory() as folder:
+            there, here = Path(folder) / 'data', self.data
+            self.run_(T.format(1, 6), a=[us, uk])
+            self.data = there
+            self.run_(T.format(1, 6), a=[us, dict(uk, region='')])  # both in the US program, as an older version saved them
+            for hour in (6, 7):
+                self.run_(T.format(2, hour), a=[us])
+            self.data = here
+            watch.join(there, here, T.format(2, 8))
+            self.assertEqual(sorted((r['values']['Region'], r['values']['Status']) for r in self.programs()), [('UK', 'Closed'), ('US', 'Opened')])
+
+    def test_a_posting_does_not_move_once_its_last_day_is_over(self):
+        self.run_(T.format(1, 6), a=[row(1), row(2, place='', region='', due='2027-01-05')])
+        for hour in (6, 7):
+            self.run_(T.format(8, hour), a=[row(1), row(2, place='London, UK', region='UK', past=('2027-01-05', 'Apply by January 5, 2027.'), facts={}, **self.page)])
+        self.assertEqual([(r['values']['Region'], len(r['postings'])) for r in self.programs()], [('US', 2)])
+
     def test_the_same_posting_on_two_boards_is_one(self):
         self.run_(T.format(1, 0), sources=(A, B), a=[row(1)], b=[row(9, place='New York, New York, United States')])
         self.assertEqual(len(self.programs()[0]['postings']), 1)
@@ -1916,6 +2017,20 @@ class Shared(Base):
         for bad in ({'id': listed['me'], 'gone': True}, {'id': listed['me'], 'role': 'adder'}, {'email': 'olive@prep.example', 'by': 'XX'}, {'email': 'x@prep.example', 'by': 'OO'}, {'email': 'x', 'by': 'XX'}, {'email': 'y@prep.example', 'by': 'XX', 'role': 'king'}):
             self.assertEqual(self.call('/api/people', bad, self.owner)[0], 400, bad)
 
+    def test_letters_of_the_app_and_of_someone_who_left_are_not_given_out(self):
+        self.person('jane.doe@prep.example', 'JD', 'editor')
+        jane = next(p['id'] for p in json.loads(self.call('/api/people', cookie=self.owner)[2])['people'] if p['by'] == 'JD')
+        self.assertEqual(self.call('/api/people', {'id': jane, 'by': 'JD', 'role': 'adder'}, self.owner)[0], 200)  # her own
+        self.assertEqual(self.call('/api/people', {'id': jane, 'gone': True}, self.owner)[0], 200)
+        for by in ('AI', 'CAL', 'CRM', 'WEB', 'YOU', 'XLSX', 'JD'):
+            self.assertEqual(self.call('/api/people', {'email': 'jim.dunn@prep.example', 'by': by}, self.owner)[0], 400, by)
+        self.assertEqual(self.call('/api/people', {'email': 'jim.dunn@prep.example'}, self.owner)[0], 200)  # given letters nobody had
+        kept = load(self.private, 'people.json')
+        jim = next(p for p in kept['people'] if p['email'] == 'jim.dunn@prep.example')
+        jim['by'] = 'WEB'  # given out before that was refused
+        save(self.private, 'people.json', kept)
+        self.assertEqual(self.call('/api/people', {'id': jim['id'], 'role': 'adder'}, self.owner)[0], 200)
+
     def test_every_change_is_signed_by_the_account_and_crossed_edits_wait(self):
         ed = self.person('ed@prep.example', 'ED', 'editor')
         self.assertEqual((self.edit(ed, '', 'Energy'), self.seen(ed)['activity'][0]['by']), ('saved', 'ED'))
@@ -1935,6 +2050,8 @@ class Shared(Base):
         self.assertEqual(self.call('/api/mine', mine, ed)[0], 200)
         self.assertEqual(self.call('/api/mine', {'stars': 'all'}, ed)[0], 400)
         self.assertEqual([json.loads(self.call('/api/data', cookie=who)[2])['mine'] for who in (ed, self.owner)], [mine, {'stars': [], 'views': {}}])
+        self.assertEqual(self.call('/api/mine', {'change': {'stars': {'FRM-001': True}, 'views': {}}}, self.owner)[0], 200)  # a save of one leaves the other's alone
+        self.assertEqual([json.loads(self.call('/api/data', cookie=who)[2])['mine'] for who in (ed, self.owner)], [mine, {'stars': ['FRM-001'], 'views': {}}])
 
     def test_questions_have_a_daily_most_and_codex_gets_no_secrets(self):
         path = self.private.parent / 'codex'
