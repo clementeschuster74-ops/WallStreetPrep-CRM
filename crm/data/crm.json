@@ -1379,6 +1379,9 @@
        "Banking - Investment Banking, Summer Analyst, San Francisco Healthcare - US, 2028",
        "2026-12-24T00:26:07+00:00"
       ]
+     },
+     "missing": {
+      "citi-students-eightfold": "2026-12-29T22:00:57+00:00"
      }
     },
     {
@@ -1500,7 +1503,7 @@
     "Cycle": "Summer 2028",
     "Region": "US",
     "Program type": "Summer analyst",
-    "Status": "Opened",
+    "Status": "Closed",
     "Application link": "https://db.recsolu.com/external/requisitions/peMNnhnvhIBj-AzUqy2KPQ",
     "Location": "New York, NY",
     "Opened on": "2026-11-30",
@@ -4242,12 +4245,15 @@
        "Complete the Suited Assessment and Apply Today",
        "2026-12-24T00:27:04+00:00"
       ]
+     },
+     "missing": {
+      "baird-careers": "2026-12-29T22:00:57+00:00"
      }
     },
     {
      "link": "https://baird.wd1.myworkdayjobs.com/careers/job/NY-New-York/Internship---Investment-Banking-Analyst--Debt-Advisory--New-York-and-Chicago--Summer-2028-_R20261397-1",
      "place": "New York, NY; Chicago, IL",
-     "opened": "2026-12-11",
+     "opened": "2026-12-10",
      "due": "",
      "src": [
       "baird-careers"
@@ -6974,7 +6980,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program – Investment Banking, Technology (San Francisco)"
     }
    ],
    "values": {
@@ -7000,7 +7007,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program - M&A (Dallas)"
     }
    ],
    "values": {
@@ -7026,7 +7034,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program - Investment Banking, Healthcare (San Francisco)"
     }
    ],
    "values": {
@@ -7052,7 +7061,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program – Investment Banking, Consumer (San Francisco)"
     }
    ],
    "values": {
@@ -7078,7 +7088,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program - Capital Markets (New York)"
     }
    ],
    "values": {
@@ -7104,7 +7115,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program - Corporate Banking (New York)"
     }
    ],
    "values": {
@@ -7130,7 +7142,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program - Investment Banking, Generalist (New York)"
     }
    ],
    "values": {
@@ -7156,7 +7169,8 @@
      "due": "",
      "src": [
       "td-securities-campus"
-     ]
+     ],
+     "title": "2028 Summer Analyst Program - Investment Banking, Healthcare (New York)"
     }
    ],
    "values": {
@@ -9217,6 +9231,9 @@
        "2027 Real Estate Private Equity Advisory Summer Analyst",
        "2026-12-24T00:24:44+00:00"
       ]
+     },
+     "missing": {
+      "stepstone-group-jobs": "2026-12-29T22:00:57+00:00"
      }
     }
    ],
@@ -15332,6 +15349,269 @@
     "Transcript": "Not asked",
     "Written questions": "Not asked"
    }
+  },
+  {
+   "id": "PRG-0206",
+   "type": "program",
+   "postings": [
+    {
+     "link": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210816694",
+     "place": "New York, NY",
+     "opened": "2026-12-28",
+     "due": "2027-01-03",
+     "src": [
+      "jp-morgan-analysts"
+     ],
+     "title": "2028 Global Investment Banking Summer Analyst Program",
+     "dues": {
+      "jp-morgan-analysts": "2027-01-03"
+     },
+     "read": "2026-12-29",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Review type": [
+       "Rolling",
+       "We fill our classes on a rolling basis and strongly encourage you to apply as early as possible before job postings close.",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Visa sponsorship": [
+       "No",
+       "Authorization to work in the U.S. (To be eligible for this program, you must be authorized to work in the U.S. We offer limited sponsorship only to eligible individuals enrolled in STEM degree programs that are heavily indexed in finance, and such support is limited to Optional Practical Training (O",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Graduating class": [
+       "December 2028 and June 2029",
+       "Expected graduation date of December 2028 and June 2029 from a bachelor’s or master’s program (Master’s candidates must complete their degree within two years of receiving a bachelor’s degree)",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Minimum GPA": [
+       "3.6",
+       "Minimum cumulative GPA of 3.6 on a 4.0 scale",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Track": [
+       "Investment banking: M&A and coverage",
+       "2028 Global Investment Banking Summer Analyst Program",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Online test": [
+       "Required",
+       "You must complete the HireVue video interview within 7 days for your application to be considered further.",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Test provider": [
+       "HireVue",
+       "If you are advanced to the next step of the process, you’ll receive an email invitation to complete a video interview, powered by HireVue within 48 hours.",
+       "2026-12-29T22:00:57+00:00"
+      ]
+     }
+    }
+   ],
+   "values": {
+    "Firm": "J.P. Morgan",
+    "Program name": "2028 Global Investment Banking Summer Analyst Program",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Program type": "Summer analyst",
+    "Status": "Opened",
+    "Application link": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210816694",
+    "Deadline": "2027-01-03",
+    "Location": "New York, NY",
+    "Opened on": "2026-12-28",
+    "Review type": "Rolling",
+    "Visa sponsorship": "No",
+    "Graduating class": "December 2028 and June 2029",
+    "Minimum GPA": "3.6",
+    "Online test": "Required",
+    "Test provider": "HireVue",
+    "Track": "Investment banking: M&A and coverage"
+   }
+  },
+  {
+   "id": "PRG-0207",
+   "type": "program",
+   "postings": [
+    {
+     "link": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210815231",
+     "place": "New York, NY",
+     "opened": "2026-12-28",
+     "due": "2027-01-03",
+     "src": [
+      "jp-morgan-analysts"
+     ],
+     "title": "2028 Global Investment Banking Sophomore Analyst Program - Latin America Advisory",
+     "dues": {
+      "jp-morgan-analysts": "2027-01-03"
+     },
+     "read": "2026-12-29",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Review type": [
+       "Rolling",
+       "We fill our classes on a rolling basis and strongly encourage you to apply as early as possible before job postings close.",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Visa sponsorship": [
+       "No",
+       "Authorization to work in the U.S. (To be eligible for this program, you must be authorized to work in the U.S. We offer limited sponsorship only to eligible individuals enrolled in STEM degree programs that are heavily indexed in finance, and such support is limited to Optional Practical Training (O",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Graduating class": [
+       "December 2029 to June 2030",
+       "Expected graduation date of December 2029 – June 2030 from a bachelor’s",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Minimum GPA": [
+       "3.6",
+       "Minimum cumulative GPA of 3.6 on a 4.0 scale",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Track": [
+       "Investment banking: M&A and coverage",
+       "2028 Global Investment Banking Sophomore Analyst Program - Latin America Advisory",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Online test": [
+       "Required",
+       "You must complete the HireVue video interview within 7 days for your application to be considered further.",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Test provider": [
+       "HireVue",
+       "If you are advanced to the next step of the process, you’ll receive an email invitation to complete a video interview, powered by HireVue within 48 hours.",
+       "2026-12-29T22:00:57+00:00"
+      ]
+     }
+    }
+   ],
+   "values": {
+    "Firm": "J.P. Morgan",
+    "Program name": "2028 Global Investment Banking Sophomore Analyst Program - Latin America Advisory",
+    "Cycle": "Full-time 2028",
+    "Region": "US",
+    "Program type": "Full-time analyst",
+    "Status": "Opened",
+    "Application link": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210815231",
+    "Deadline": "2027-01-03",
+    "Location": "New York, NY",
+    "Opened on": "2026-12-28",
+    "Review type": "Rolling",
+    "Visa sponsorship": "No",
+    "Graduating class": "December 2029 to June 2030",
+    "Minimum GPA": "3.6",
+    "Online test": "Required",
+    "Test provider": "HireVue",
+    "Track": "Investment banking: M&A and coverage"
+   }
+  },
+  {
+   "id": "PRG-0208",
+   "type": "program",
+   "postings": [
+    {
+     "link": "https://job-boards.greenhouse.io/cswc/jobs/4434946009",
+     "place": "Dallas, TX",
+     "opened": "2026-12-21",
+     "due": "",
+     "src": [
+      "capital-southwest-jobs"
+     ],
+     "title": "Summer Analyst (2028) - Investment Team",
+     "dues": {},
+     "read": "2026-12-29",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Cover letter": [
+       "Not asked",
+       "The application form does not ask for it.",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Transcript": [
+       "Not asked",
+       "The application form does not ask for it.",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Written questions": [
+       "Not asked",
+       "The application form asks no written questions.",
+       "2026-12-29T22:00:57+00:00"
+      ]
+     }
+    }
+   ],
+   "values": {
+    "Firm": "Capital Southwest",
+    "Program name": "Summer Analyst (2028) - Investment Team",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Program type": "Summer analyst",
+    "Status": "Opened",
+    "Application link": "https://job-boards.greenhouse.io/cswc/jobs/4434946009",
+    "Location": "Dallas, TX",
+    "Opened on": "2026-12-21",
+    "Cover letter": "Not asked",
+    "Transcript": "Not asked",
+    "Written questions": "Not asked"
+   }
+  },
+  {
+   "id": "PRG-0209",
+   "type": "program",
+   "postings": [
+    {
+     "link": "https://ehzq.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/115706",
+     "place": "Houston, TX",
+     "opened": "2026-12-29",
+     "due": "2027-01-02",
+     "src": [
+      "grant-thornton-jobs"
+     ],
+     "title": "Valuation & Modeling Intern - Summer 2027",
+     "dues": {
+      "grant-thornton-jobs": "2027-01-02"
+     },
+     "read": "2026-12-29",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Visa sponsorship": [
+       "No",
+       "Must be authorized to work in the U.S. without the need for employment-based visa sponsorship now or in the future.",
+       "2026-12-29T22:00:57+00:00"
+      ],
+      "Minimum GPA": [
+       "3.0",
+       "Minimum overall GPA of 3.0/4.0",
+       "2026-12-29T22:00:57+00:00"
+      ]
+     }
+    }
+   ],
+   "values": {
+    "Firm": "Grant Thornton",
+    "Program name": "Valuation & Modeling Intern - Summer 2027",
+    "Cycle": "Summer 2027",
+    "Region": "US",
+    "Program type": "Summer analyst",
+    "Status": "Opened",
+    "Application link": "https://ehzq.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/115706",
+    "Deadline": "2027-01-02",
+    "Location": "Houston, TX",
+    "Opened on": "2026-12-29",
+    "Visa sponsorship": "No",
+    "Minimum GPA": "3.0"
+   }
   }
  ],
  "activity": [
@@ -18754,6 +19034,72 @@
    "old": "",
    "value": "Individual Markets - Sales – Insurance – 2027 Summer Analyst Program",
    "source": "https://job-boards.greenhouse.io/staged/jobs/6173367004",
+   "quote": "",
+   "drop": "opened"
+  },
+  {
+   "id": "93cbaa2d2a713e90",
+   "at": "2026-12-29T22:00:57+00:00",
+   "by": "watcher",
+   "record": "PRG-0008",
+   "label": "Deutsche Bank, Deutsche Bank Internship Program – Investment Bank: Fixed Income & Currencies – New York 2028",
+   "field": "Status",
+   "old": "Opened",
+   "value": "Closed",
+   "source": "https://db.recsolu.com/external/requisitions/peMNnhnvhIBj-AzUqy2KPQ",
+   "quote": "",
+   "why": "Applications closed on 2026-12-28.",
+   "drop": "closed"
+  },
+  {
+   "id": "bcacdb9137259a52",
+   "at": "2026-12-29T22:00:57+00:00",
+   "by": "watcher",
+   "record": "PRG-0206",
+   "label": "J.P. Morgan, 2028 Global Investment Banking Summer Analyst Program",
+   "field": "",
+   "old": "",
+   "value": "2028 Global Investment Banking Summer Analyst Program",
+   "source": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210816694",
+   "quote": "",
+   "drop": "opened"
+  },
+  {
+   "id": "170752d52666883f",
+   "at": "2026-12-29T22:00:57+00:00",
+   "by": "watcher",
+   "record": "PRG-0207",
+   "label": "J.P. Morgan, 2028 Global Investment Banking Sophomore Analyst Program - Latin America Advisory",
+   "field": "",
+   "old": "",
+   "value": "2028 Global Investment Banking Sophomore Analyst Program - Latin America Advisory",
+   "source": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210815231",
+   "quote": "",
+   "drop": "opened"
+  },
+  {
+   "id": "52915334cbef100f",
+   "at": "2026-12-29T22:00:57+00:00",
+   "by": "watcher",
+   "record": "PRG-0208",
+   "label": "Capital Southwest, Summer Analyst (2028) - Investment Team",
+   "field": "",
+   "old": "",
+   "value": "Summer Analyst (2028) - Investment Team",
+   "source": "https://job-boards.greenhouse.io/cswc/jobs/4434946009",
+   "quote": "",
+   "drop": "opened"
+  },
+  {
+   "id": "d5b63bba6fc120c4",
+   "at": "2026-12-29T22:00:57+00:00",
+   "by": "watcher",
+   "record": "PRG-0209",
+   "label": "Grant Thornton, Valuation & Modeling Intern - Summer 2027",
+   "field": "",
+   "old": "",
+   "value": "Valuation & Modeling Intern - Summer 2027",
+   "source": "https://ehzq.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/115706",
    "quote": "",
    "drop": "opened"
   }
