@@ -20608,6 +20608,33 @@
    "by": "watcher",
    "state": "open",
    "found": "2026-12-26T12:28:59+00:00"
+  },
+  {
+   "id": "3fab80a36fcc6239",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "Mizuho, 2028 M&A Summer Analyst – San Francisco",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "Mizuho",
+    "Program name": "2028 M&A Summer Analyst – San Francisco",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "San Francisco, CA",
+    "Status": "Opened",
+    "Application link": "https://mizuho.wd1.myworkdayjobs.com/en-US/Mizuho_Confidential/job/XMLNAME-2028-M-A-Summer-Analyst---San-Francisco_R7500",
+    "Program type": "Summer analyst"
+   },
+   "url": "https://mizuho.wd1.myworkdayjobs.com/en-US/Mizuho_Confidential/job/XMLNAME-2028-M-A-Summer-Analyst---San-Francisco_R7500",
+   "quote": "San Francisco: Healthcare M&A. Currently pursuing an undergraduate degree in the penultimate year with a graduation date between December 2028 and June 2029",
+   "why": "Found by a web search, because the firm’s board could not be read.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-30T12:31:25+00:00"
   }
  ]
 }
