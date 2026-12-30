@@ -1345,13 +1345,11 @@
      "opened": "2026-12-02",
      "due": "2027-02-01",
      "src": [
-      "citi-students",
-      "citi-students-eightfold"
+      "citi-students"
      ],
      "title": "Banking - Investment Banking, Summer Analyst, San Francisco Healthcare - US, 2028",
      "dues": {
-      "citi-students": "2027-02-01",
-      "citi-students-eightfold": "2027-02-01"
+      "citi-students": "2027-02-01"
      },
      "read": "2026-12-23",
      "maybe": [],
@@ -1379,9 +1377,6 @@
        "Banking - Investment Banking, Summer Analyst, San Francisco Healthcare - US, 2028",
        "2026-12-24T00:26:07+00:00"
       ]
-     },
-     "missing": {
-      "citi-students-eightfold": "2026-12-29T22:00:57+00:00"
      }
     },
     {
@@ -1494,6 +1489,9 @@
        "Deutsche Bank Internship Program – Investment Bank: Fixed Income & Currencies – New York 2028",
        "2026-12-24T00:28:52+00:00"
       ]
+     },
+     "missing": {
+      "deutsche-bank-graduates": "2026-12-30T12:24:19+00:00"
      }
     }
    ],
@@ -4010,6 +4008,10 @@
        "The application form asks no written questions.",
        "2026-12-24T00:29:20+00:00"
       ]
+     },
+     "missing": {
+      "lincoln-international-jobs-departments": "2026-12-30T12:24:19+00:00",
+      "lincoln-international-jobs": "2026-12-30T12:24:19+00:00"
      }
     }
    ],
@@ -4093,6 +4095,10 @@
        "2028 Summer Analyst Intern | M&A",
        "2026-12-24T00:29:20+00:00"
       ]
+     },
+     "missing": {
+      "lincoln-international-jobs-departments": "2026-12-30T12:24:19+00:00",
+      "lincoln-international-jobs": "2026-12-30T12:24:19+00:00"
      }
     }
    ],
@@ -4172,6 +4178,10 @@
        "The application form asks no written questions.",
        "2026-12-24T00:29:20+00:00"
       ]
+     },
+     "missing": {
+      "lincoln-international-jobs-departments": "2026-12-30T12:24:19+00:00",
+      "lincoln-international-jobs": "2026-12-30T12:24:19+00:00"
      }
     }
    ],
@@ -9175,9 +9185,7 @@
      "place": "Cleveland, OH",
      "opened": "2026-08-03",
      "due": "",
-     "src": [
-      "stepstone-group-jobs"
-     ],
+     "src": [],
      "title": "2027 Real Estate Private Equity Advisory Summer Analyst",
      "dues": {},
      "read": "2026-12-24",
@@ -9232,9 +9240,7 @@
        "2026-12-24T00:24:44+00:00"
       ]
      },
-     "missing": {
-      "stepstone-group-jobs": "2026-12-29T22:00:57+00:00"
-     }
+     "closed": "2026-12-30"
     }
    ],
    "values": {
@@ -9243,7 +9249,7 @@
     "Cycle": "Summer 2027",
     "Region": "US",
     "Program type": "Summer analyst",
-    "Status": "Opened",
+    "Status": "Closed",
     "Application link": "https://job-boards.greenhouse.io/stepstone/jobs/8097993",
     "Location": "Cleveland, OH",
     "Opened on": "2026-08-03",
@@ -19102,6 +19108,20 @@
    "source": "https://ehzq.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/115706",
    "quote": "",
    "drop": "opened"
+  },
+  {
+   "id": "4a82db8dcab3cf6b",
+   "at": "2026-12-30T12:24:19+00:00",
+   "by": "watcher",
+   "record": "PRG-0111",
+   "label": "StepStone Group, 2027 Real Estate Private Equity Advisory Summer Analyst",
+   "field": "Status",
+   "old": "Opened",
+   "value": "Closed",
+   "source": "https://job-boards.greenhouse.io/stepstone/jobs/8097993",
+   "quote": "",
+   "why": "The firm’s job board no longer lists it.",
+   "drop": "closed"
   }
  ],
  "queue": [
