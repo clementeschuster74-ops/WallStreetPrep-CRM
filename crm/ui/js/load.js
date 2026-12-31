@@ -37,6 +37,9 @@ const add = (n) =>
     e.onerror = () => failed(new Error(e.src))
     document.body.append(e)
   })
+/* The records are the longest wait, so they are asked for at once, while the scripts come in. Data.load takes this answer. */
+window.BEGUN = fetch('/api/data', { cache: 'no-store' })
+window.BEGUN.catch(() => {}) // Data.load asks again
 fetch('../schema.json', { cache: 'no-store' })
   .then((r) => (r.ok ? r.json() : fetch('schema.json').then((r) => r.json())))
   .then((s) => {

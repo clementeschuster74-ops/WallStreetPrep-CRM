@@ -1,5 +1,6 @@
 """What the server knows from the call before must never be older than what is saved. Every answer is compared with one worked out from the files alone."""
 import copy
+import gzip
 import json
 import os
 import random
@@ -12,6 +13,7 @@ from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'engine')]
 import intake  # noqa: E402
+import ready  # noqa: E402
 import server  # noqa: E402
 import store  # noqa: E402
 from intake import Refused  # noqa: E402
@@ -88,7 +90,11 @@ class Known(unittest.TestCase):
         self.assertEqual(text(self.store.page()), text(fresh.view()))
         self.assertEqual(text(self.store.held(self.private, OWN)), text(load(self.private, OWN)))
         for who in (me,) if me else (None, dict(by='AB', id='a', role='owner'), dict(by='CD', id='c', role='adder')):
-            self.assertEqual(text(self.answer(self.store, who).view()), text(self.answer(fresh, who).view()))
+            view = self.answer(self.store, who).view()
+            self.assertEqual(text(view), text(self.answer(fresh, who).view()))
+            sent = ready.plain(self.store.known, view)
+            self.assertEqual(json.loads(sent), json.loads(text(view)))  # and so is what goes to the page
+            self.assertEqual(gzip.decompress(ready.packed(self.store.known, view)), sent)
 
     def add(self, *items):
         self.at += 1
@@ -212,6 +218,52 @@ class Known(unittest.TestCase):
         self.assertNotIn('me', self.answer(self.store).view())
         self.store.signed(cid).add([change('a', 'Location', 'New York, NY', 'Boston, MA', by='ZZ')], True)
         self.assertEqual(self.answer(self.store, ann).view()['activity'][0]['by'], 'CD')
+        self.right()
+
+    def test_what_is_kept_for_everyone_holds_nothing_of_one_person(self):
+        ann, cid = dict(by='AB', id='a', role='owner'), dict(by='CD', id='c', role='adder')
+        self.right(ann)
+        kept = self.store.known['ready']
+        self.store.signed(ann).keep_mine({'stars': ['FRM-001'], 'views': {'firm': [{'name': 'Only for Ann'}]}})
+        told = {who['by']: ready.plain(self.store.known, self.answer(self.store, who).view()).decode() for who in (ann, cid)}
+        self.assertEqual({k: 'Only for Ann' in v for k, v in told.items()}, {'AB': True, 'CD': False})
+        self.assertIs(self.store.known['ready'], kept)  # a star or a view writes none of it again
+        self.assertEqual(sorted(json.loads(kept['text'] + b'}')), sorted(ready.PARTS))
+        self.assertNotIn('Only for Ann', text([str(v) for k, v in self.store.known.items() if k != self.private / 'mine.json']))
+        self.add(change('a', 'Location', 'New York, NY', 'Boston, MA'))
+        self.right()
+        self.assertIsNot(self.store.known['ready'], kept)
+
+    def test_a_picture_put_in_place_of_another(self):
+        logos = lambda: self.answer(self.store).view()['logos']
+        self.right()
+        (self.private / 'logos').mkdir(parents=True)
+        self.right()
+        for name in ('FRM-001.png', 'SCH-001.svg', 'notes.txt'):
+            (self.private / 'logos' / name).write_bytes(b'one')
+        self.right()
+        self.assertTrue(logos()['FRM-001'].startswith('/logos/FRM-001.png?v='))
+        self.assertNotIn('notes', logos())
+        was = logos()['FRM-001']
+        os.utime(self.private / 'logos' / 'FRM-001.png', ns=(1, 1))  # the folder says nothing of it, only the file does
+        self.assertNotEqual(logos()['FRM-001'], was)
+        self.right()
+        (self.private / 'logos' / 'FRM-001.png').unlink()
+        self.assertIn('/logos/came/firm-alder.png', logos()['FRM-001'])
+        self.right()
+
+    def test_what_is_missing_is_worked_out_once_until_something_it_goes_by_changes(self):
+        with mock.patch.object(server.gaps, 'gaps', side_effect=server.gaps.gaps) as worked:
+            again = lambda: (self.answer(self.store).view(), worked.call_count)[1]
+            self.assertEqual((again(), again()), (1, 1))
+            sources = load(self.data, SOURCES)
+            save(self.data, SOURCES, {**sources, 'checkedAt': '2027-01-01T09:00:00+00:00'})  # as every few seconds, while the boards are read
+            self.assertEqual(again(), 1)
+            sources['sources']['b']['problem'] = 'It turned the reader away'
+            save(self.data, SOURCES, sources)
+            self.assertEqual(again(), 2)
+            save(self.private, store.PAGES, {'read': {'PRG-0001': {'state': 'gone', 'at': '2027-01-01'}}, 'at': ''})
+            self.assertEqual(again(), 3)
         self.right()
 
     def test_pictures(self):

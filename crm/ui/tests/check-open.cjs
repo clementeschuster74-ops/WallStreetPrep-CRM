@@ -229,6 +229,42 @@ describe('open', { concurrency: true }, () => {
     await p.context().close()
   })
 
+  test('the records are asked for at once, only one time, and anew when the page wants them again', async () => {
+    let n = 0
+    const order = [],
+      { p } = await open((at) => (order.push(at), false))
+    await home(p)
+    A.equal(order.filter((x) => x === '/api/data').length, 1)
+    A.ok(order.indexOf('/api/data') < order.indexOf('/js/kit.js'), 'before the scripts')
+    await p.route('**/api/data', (route) => (n++, route.fulfill({ json: { ...DATA, records: [firm, { ...firm, id: 'FRM-002' }] } })))
+    await p.evaluate(() => App.refresh())
+    A.deepEqual([n, await p.evaluate(() => App.D.records.length)], [1, 2])
+    await p.context().close()
+  })
+
+  test('the logos that no one sees yet come a few at a time, and all of them come', async () => {
+    const lots = { ...DATA, logos: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`FRM-${i + 100}`, `/logos/${i}.png`])) },
+      { p, asked } = await open((at) => at === '/logos/7.png', '', lots)
+    await p.addInitScript(() => {
+      window.most = window.now = 0
+      window.Image = new Proxy(Image, {
+        construct(I) {
+          const i = new I()
+          most = Math.max(most, ++now)
+          for (const x of ['load', 'error']) i.addEventListener(x, () => now--)
+          return i
+        },
+      })
+    })
+    await p.reload()
+    await home(p)
+    const all = Object.values(lots.logos).filter((x) => x !== '/logos/7.png') // one that never comes does not hold up the others
+    await p.waitForFunction((n) => performance.getEntriesByType('resource').filter((e) => /logos/.test(e.name)).length >= n && now === 0, all.length)
+    A.ok(all.every((x) => asked[x]))
+    A.ok((await p.evaluate(() => most)) <= 48)
+    await p.context().close()
+  })
+
   test('a tab takes a newer page on the way to another screen, and never loses what was typed', async () => {
     const { p } = await open(() => false, '#firms')
     let page = 'one'

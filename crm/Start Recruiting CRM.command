@@ -23,10 +23,10 @@ if ! up; then
   fi
   # In a session of its own, so that closing Terminal does not stop it.
   id=$($python -c 'import subprocess as s, sys; print(s.Popen([sys.executable, "-B", "crm/engine/server.py"], stdin=s.DEVNULL, stdout=open(sys.argv[1], "wb"), stderr=s.STDOUT, start_new_session=True).pid)' $log)
-  for i in {1..60}; do
+  for i in {1..600}; do
     up && break
     [[ -n $id ]] && kill -0 $id 2>/dev/null || break
-    sleep 1
+    sleep .1
   done
   if ! up; then
     echo 'The CRM did not start. This is what it said:'

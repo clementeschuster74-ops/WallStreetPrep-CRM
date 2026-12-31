@@ -10,12 +10,14 @@ const Data =
         this.status = status
       }
     }
-    async function call(path, { body, headers, signal, method, keepalive } = {}) {
+    async function call(path, { body, headers, signal, method, keepalive, begun } = {}) {
       let r
       // Reading is tried three times. A change is sent once: the server may have made it before the line dropped.
       for (let left = method || body !== undefined ? 0 : 2; !r; left--)
         try {
-          r = await fetch(path, {
+          const early = begun
+          begun = null // it counts as the first try
+          r = await (early || fetch(path, {
             method: method || (body === undefined ? 'GET' : 'POST'),
             headers: {
               ...(body !== undefined && !(body instanceof Blob) && { 'Content-Type': 'application/json' }),
@@ -25,7 +27,7 @@ const Data =
             signal,
             keepalive,
             cache: 'no-store',
-          })
+          }))
         } catch (e) {
           if (e.name === 'AbortError') throw e
           if (!left)
@@ -103,8 +105,10 @@ const Data =
       preview: false,
       can,
       async load() {
+        const begun = window.BEGUN // by load.js, for the first time only
+        window.BEGUN = null
         try {
-          return remember({ data: await json('/api/data') }).data
+          return remember({ data: await json('/api/data', { begun }) }).data
         } catch (e) {
           if (e.status === 401) {
             location.assign('/sign-in')
