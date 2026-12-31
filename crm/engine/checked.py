@@ -28,7 +28,9 @@ COUNTED = re.compile(  # a number of records: "7 open programs", "nine banks clo
     rf"|(?P<those>\b(?:of the|of these|of those|these|those|all)) (?:\d{{1,4}}|{NUMBER})(?= (?:says?|are|is|have|has|ask|need|close|take|still)\b|[,.;:?])"
     r'|[ \t]\((?P<alone>\d{1,3})\)', re.I)
 # A rule of a firm counts nothing: "up to three programs a year", "pick two of these"
-RULE = re.compile(r"\b(?:[Uu]p to|[Aa]t (?:most|least)|[Nn]o more than|[Mm]aximum|[Mm]ax|[Mm]inimum of|[Ll]imit(?:s|ed)?|may|must|(?<!\bI )can|[Aa]llow(?:s|ed)?|[Rr]ank|[Cc]hoose|[Ss]elect|(?<![Mm]y )[Pp]ick)\b[^;:,]*$")
+RULE = re.compile(r"\b(?:[Uu]p to|[Aa]t (?:most|least)|[Nn]o more than|[Mm]aximum|[Mm]ax|[Mm]inimum of|[Ll]imit(?:s|ed)?)\b[^;:,]*$")
+LEAVE = re.compile(r"\b(?:may|must|(?<!\bI )can|[Aa]llow(?:s|ed)?|[Rr]ank|[Cc]hoose|[Ss]elect|(?<![Mm]y )[Pp]ick)\b[^;:,]*$")  # so may these, but not of what is open: "you can apply to nine open roles"
+STATE = re.compile(r"(?:\s+[\w.&/'’-]+){0,8}?\s+(?:open|opened|saved|listed|expected|closed|closing|closes?|available)\b", re.I)
 A_YEAR = re.compile(r"(?:\s+[\w.&/'’-]+){1,7}?\s+(?:an?|per|each|every) (?:year|cycle|season|semester|candidate|student|applicant|person)\b", re.I)
 LEADS = re.compile(r'\b(?:leads(?! to\b)|lead (?:the|with|by|here)|tops (?:the|with|this)|top the|heads? the|comes? (?:first|next|second|third)|ranks? (?:first|second|third|fourth|fifth|highest|lowest|above|below|ahead|behind|just|#|no\b|\d)|is (?:first|second|third)|(?:just|close) (?:below|outside|behind|under)|ties?|tied|(?:has|have|with) (?:the )?(?:most|largest|biggest|fewest))\b', re.I)
 ONLY = re.compile(rf'\bthe only (?:[\w-]+ ){{0,4}}?(?:one|{KIND}s?)\b(?!-)(?! I can)|(?<![\w-])no (?:[\w-]+ ){{0,4}}?{KIND}s?\b(?! I can)(?= (?:is|are|has|have|says?|asks?|closes?|takes?|states?)\b)', re.I)
@@ -113,7 +115,8 @@ class Checked:
                 return m[0]
             said = m['n'] or m['alone'] or re.search(rf'\d+|{NUMBER}', m[0], re.I)[0]
             n = int(said.replace(',', '')) if said[0].isdigit() else WORD[said.lower()]
-            if n == links or RULE.search(x[:m.start('n')] if m['n'] else x[:m.start()]) or m['n'] and A_YEAR.match(x[m.end():]) or self.holds(n, about(m), x):
+            before = x[:m.start('n')] if m['n'] else x[:m.start()]
+            if n == links or RULE.search(before) or LEAVE.search(before) and not STATE.match(x[m.end():]) or m['n'] and A_YEAR.match(x[m.end():]) or self.holds(n, about(m), x):
                 return m[0]
             if m['those']:
                 return 'of them' if m['those'].lower().startswith('of') else these(m['those'])

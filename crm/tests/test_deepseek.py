@@ -359,8 +359,11 @@ class Asked(unittest.TestCase):
 
     def test_a_rule_of_a_firm_is_no_count(self):
         self.more()
-        for text in ('Pell takes up to three programs a year.', 'There is a maximum of 2 roles.', 'Pick two of these.', 'You may rank three groups and at most 4 roles.', 'It hires into two groups: banking and markets.', 'It allows two jobs per season.', 'Pell considers three roles per candidate.'):
+        for text in ('Pell takes up to three programs a year.', 'There is a maximum of 2 roles.', 'Pick two of these.', 'You may rank three groups and at most 4 roles.', 'It hires into two groups: banking and markets.', 'It allows two jobs per season.', 'Pell considers three roles per candidate.', 'You may hold up to three open roles at once.'):
             self.assertEqual(self.ask('Draft a word on it', turn(look()), turn(text=text))['text'], text)
+        for text, reads in (('You can apply to nine open roles at Pell now.', 'You can apply to several open roles at Pell now.'), ('Students can choose from 40 open programs in London.', 'Students can choose from several open programs in London.'),
+                            ('Sophomores may find 12 programs open in Boston.', 'Sophomores may find several programs open in Boston.')):
+            self.assertEqual(self.ask('Draft a word on it', turn(look()), turn(text=text))['text'], reads)
         got = self.ask('Draft a word on it', turn(look()), turn(text='Several programs close today, and all four are still open. Go to Pell River ([Pell River](#%s)).' % self.pell))
         self.assertEqual(got['text'], 'Several programs close today, and these are still open. Go to [Pell River](#%s).' % self.pell)
 
