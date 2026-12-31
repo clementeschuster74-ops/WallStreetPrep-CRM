@@ -484,7 +484,7 @@ def answer(store, given, emit):
             files = snapshot(folder / 'records', seen, kept) + ('\n- Not here: records loaded from the original workbooks. They are kept from you, so when something is missing, say that it may be among those' if seen['held'] else '')
             asked = prompt(files, kept, thread, question, records.get(about), seen['schema']['types'], deepseek.READ if by == 'deepseek' else claude.READ if by == 'claude' else READ, records)
             if by != 'codex':
-                final = (on_claude if by == 'claude' else on_deepseek)(store, folder / 'records', asked, lambda name: give(step=step_of(name)), lambda: emit({}))
+                final = (on_claude if by == 'claude' else on_deepseek)(store, folder / 'records', asked, lambda name, says: give(step=says or step_of(name)), lambda: emit({}))
             else:
                 try:
                     final = codex(folder, asked, lambda s: give(step=s), lambda: emit({}), bool(store.who))

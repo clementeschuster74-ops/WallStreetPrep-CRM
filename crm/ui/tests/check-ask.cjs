@@ -255,6 +255,28 @@ describe('ask', { concurrency: CPUS }, () => {
     await end(p)
     await close(p)
   })
+  test('while it thinks, one line says what it is doing, each thing long enough to read, and it opens to every step', async () => {
+    const p = await open()
+    await byHand(p)
+    await ask(p, 'What closes this week?')
+    const line = () => p.textContent('.work.live .says > :not(.gone)'),
+      shows = (t) => p.waitForSelector(`.work.live .says > :not(.gone):text-is("${t}")`)
+    A.equal(await line(), 'Thinking')
+    A.equal(await p.locator('.work .icon, .work .clock').count(), 0)
+    await say(p, { step: 'Checking which programs are open' }, { step: 'Comparing their deadlines' })
+    A.notEqual(await line(), 'Comparing their deadlines')
+    await shows('Checking which programs are open')
+    await p.click('.work.live')
+    A.deepEqual(await p.locator('.how li').allTextContents(), ['Checking which programs are open'])
+    await shows('Comparing their deadlines')
+    A.equal(await p.locator('.how li').count(), 2)
+    await say(p, { step: 'Searched every saved record: SELECT id FROM programs' }, LONG)
+    await end(p)
+    A.match(await p.textContent('button.work'), /^Thought for \d+s$/)
+    A.equal(await p.getAttribute('button.work', 'aria-expanded'), 'true') // who opened it is still reading
+    A.equal(await p.textContent('.how li:last-child code'), 'SELECT id FROM programs')
+    await close(p)
+  })
   test('stop, edit a question, and copy an answer', async () => {
     const p = await open()
     await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])

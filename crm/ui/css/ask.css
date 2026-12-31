@@ -276,9 +276,13 @@
   gap: 8px;
   min-height: 24px;
   color: var(--muted);
+  font-size: var(--t-read);
+  line-height: 24px;
 }
 button.work {
   justify-self: start;
+  max-width: 100%;
+  gap: 4px;
   border-radius: var(--r);
 }
 button.work:hover {
@@ -291,14 +295,88 @@ button.work:hover {
   rotate: 90deg;
 }
 .work .clock {
+  margin-left: 4px;
+  font-size: var(--t);
   font-variant-numeric: tabular-nums;
+  transition: opacity 0.4s ease;
+  @starting-style {
+    opacity: 0;
+  }
 }
+/* One thing it does gives way to the next: the old words go up and out, the new ones come from below. */
+.says {
+  position: relative;
+  min-width: 0;
+}
+.says > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition:
+    opacity 0.32s var(--ease),
+    translate 0.32s var(--ease),
+    filter 0.32s var(--ease);
+  @starting-style {
+    opacity: 0;
+    translate: 0 8px;
+    filter: blur(3px);
+  }
+}
+.says > .gone {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  translate: 0 -8px;
+  filter: blur(3px);
+}
+/* Every step, on a line from the first to the last. */
 .how {
   display: grid;
-  gap: 4px;
-  padding-left: 12px;
-  border-left: 1px solid var(--line-2);
   color: var(--muted);
+  line-height: 20px;
+}
+.how li {
+  position: relative;
+  padding: 4px 0 4px 20px;
+  overflow-wrap: anywhere;
+  transition: color 0.32s ease;
+}
+.how li::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line-2);
+}
+.how li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 21px;
+  bottom: -7px;
+  left: 6.5px;
+  width: 1px;
+  background: var(--line-2);
+}
+.how .now {
+  color: var(--strong);
+}
+.how .now::before {
+  background: var(--strong);
+}
+.how code {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--t);
+}
+@media (prefers-reduced-motion: reduce) {
+  .says > * {
+    transition: none;
+  }
 }
 
 /* The answer */

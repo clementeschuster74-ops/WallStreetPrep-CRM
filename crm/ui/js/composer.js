@@ -136,8 +136,6 @@
   }
 
   App.composer = {
-    ring: () => html`<i class="ring" aria-hidden="true"><span><i></i><i></i></span></i>`,
-    shimmer: (words) => html`<span class="shimmer" data-key="say-${Kit.id(words)}">${words}<span data-text="${words}" aria-hidden="true"></span></span>`,
     /* {text(id), write(id, text), items(id, kind, query)}: an item is {group, name, note, face, run}.
        '+' finds its own lines; those of '/' are narrowed here. */
     use: (x) => (from = x),

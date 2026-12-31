@@ -155,13 +155,9 @@
       if (e.matches('.how')) continue
       if (e.matches('.work.live')) Motion.play(e, [{ opacity: 0 }, { opacity: 1 }], { length: 'quick', delay: 100 })
       else if (e.matches('.work')) {
-        /* The ring is gone: the line settles back into its place, or the check takes it. */
+        /* The light goes out, and the line says how long it took. */
         if (e.firstElementChild.matches('.icon')) pop(e.firstElementChild)
-        else
-          Motion.play(e, [
-            { opacity: 0.4, translate: '24px 0' },
-            { opacity: 1, translate: '0 0' },
-          ])
+        else Motion.play(e, [{ opacity: 0.3 }, { opacity: 1 }], { length: 'glide' })
       } else
         Motion.play(e, e.matches('.answer-table, .offer') ? opening(e) : RISE, {
           length: 'glide',
@@ -228,7 +224,7 @@
       reply = { who: 'ask', by: A.by, at: mine.at, text: '', steps: [], live: true, lost: true },
       leave = from === undefined && travel(panel)
     t.messages = [...kept, mine, reply]
-    A.now = { thread: t, reply, fresh: !t.id, panel, since: Date.now() }
+    A.now = { thread: t, reply, fresh: !t.id, panel, since: Date.now(), was: -1, at: -1, turned: Date.now() }
     if (panel) S.chat.thread = t.id
     if (t.id) hold(t.id)
     stopper = new AbortController()
@@ -255,6 +251,7 @@
           delete reply.lost
           if (p.thread) begun(t, p.thread, panel)
           take(reply, p)
+          if (p.step) onward(paint)
           paint()
         },
         stopper.signal,
@@ -267,6 +264,7 @@
     reply.at = t.at = new Date().toISOString()
     if (!A.threads.includes(t) && !t.dropped) A.threads.unshift(t)
     const typing = document.activeElement?.matches('input, textarea')
+    clearTimeout(A.now.timer)
     A.now = stopper = null
     render()
     if (!typing && innerWidth >= 1024 && (panel ? S.chat : S.at.name === 'ask'))
@@ -284,6 +282,23 @@
       S.at = { name: 'ask', arg: t.id }
     }
     A.now.fresh = false
+  }
+  /* What it is doing is shown one thing after the other, each long enough to be read, also when several come at once. */
+  const READ = 1300 // ms
+  function onward(paint) {
+    const n = A.now
+    if (!n || n.timer || n.at >= n.reply.steps.length - 1) return
+    n.timer = setTimeout(
+      () => {
+        n.timer = 0
+        n.was = n.at
+        n.at = Math.max(n.at + 1, n.reply.steps.length - 2) // it never falls far behind
+        n.turned = Date.now()
+        paint()
+        onward(paint)
+      },
+      Math.max(0, n.turned + READ - Date.now()),
+    )
   }
   /* One part of an answer, as README.md lists them. */
   function take(reply, p) {
@@ -533,14 +548,24 @@
     },
   }
 
-  /* The one line over an answer: what it is doing now, then how it got there. It keeps its place and its height. */
+  /* The one line over an answer: what it is doing now, with a light passing over it, then how long it thought. It keeps its place
+     and its height. Pressing it shows every step, also while it works. */
   const spent = (ms) => {
-    const s = Math.max(0, Math.round(ms / 1000))
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+    const s = Math.max(1, Math.round(ms / 1000))
+    return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
   }
+  const LATE = 10_000 // from here on it also says how long it has been
+  const FULL = 'Searched every saved record: ' // and the query, as ask.py says it
+  const how = (l, live) =>
+    html`<ol class="how" data-key="how">${l.map((s, i) => html`<li data-key="${i}" class="${live && i === l.length - 1 ? 'now' : ''}">${s.startsWith(FULL) ? html`${FULL.slice(0, -2)}<code>${s.slice(FULL.length)}</code>` : s}</li>`)}</ol>`
   function work(m, asked, k) {
-    if (m.live)
-      return html`<p class="work live">${App.composer.ring()}${App.composer.shimmer(m.steps?.at(-1) || 'Thinking')}<span class="clock">${spent(Date.now() - A.now.since)}</span></p>`
+    if (m.live) {
+      const says = ['Thinking', ...m.steps],
+        at = Math.min(A.now.at, m.steps.length - 1) + 1,
+        on = !!A.open['how' + k],
+        ms = Date.now() - A.now.since
+      return html`<button class="work live" data-do="askopen" data-k="how${k}" aria-expanded="${on}"><span class="says">${[...new Set([A.now.was + 1, at])].map((n) => html`<span class="shimmer ${n < at ? 'gone' : ''}" data-key="say-${n}" aria-hidden="${n < at}">${says[n]}</span>`)}</span>${at ? icon('right') : ''}${ms >= LATE ? html`<span class="clock" aria-hidden="true">${spent(ms)}</span>` : ''}</button>${on && at ? how(m.steps.slice(0, at), true) : ''}`
+    }
     if (m.plain)
       return html`<p class="work">${icon('check')}<span>Looked up in your records</span></p>`
     /* The line stays over what was already being read, so that nothing under it moves up. */
@@ -549,9 +574,11 @@
       open = A.open['how' + k],
       face = m.stopped
         ? 'You stopped this answer'
-        : `Looked through your records${took >= 1000 ? ` in ${took < 6e4 ? Math.round(took / 1000) + ' s' : spent(took) + ' min'}` : ''}`
+        : took < 1000
+          ? 'Thought for a moment'
+          : `Thought for ${spent(took)}`
     return m.steps?.length
-      ? html`<button class="work" data-do="askopen" data-k="how${k}" aria-expanded="${!!open}"><span>${face}</span>${icon('right')}</button>${open ? html`<ol class="how">${m.steps.map((s) => html`<li>${s}</li>`)}</ol>` : ''}`
+      ? html`<button class="work" data-do="askopen" data-k="how${k}" aria-expanded="${!!open}"><span>${face}</span>${icon('right')}</button>${open ? how(m.steps) : ''}`
       : html`<p class="work"><span>${face}</span></p>`
   }
   /* When there is no answer: what happened, that the question is kept, and what still works. */

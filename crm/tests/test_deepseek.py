@@ -171,6 +171,18 @@ class Asked(unittest.TestCase):
         self.assertIn('Four Partners', found(''))
         self.assertEqual(found('Private'), set())  # a part of a choice is none
 
+    def test_it_says_what_it_is_doing_once_for_each_round(self):
+        said, steps = lambda doing: call('look', **LOOK, doing=doing), []
+        self.turns = [turn(said('Reading programs.jsonl'), said('checking which programs are open…'), said('Checking firms')), turn(said('Checking which programs are open')), turn(said('Listing the tables'), said('I look at PRG-0001')), turn(call('answer', **SAID))]
+        ask.answer(self.store, dict(text='Write a plan'), lambda part: 'step' in part and steps.append(part['step']))
+        self.assertEqual(steps, ['Checking which programs are open', 'Reading programs'])
+
+    def test_when_it_looks_for_long_it_has_to_answer_with_what_it_found(self):
+        got = self.ask('Draft an email', *[turn(call('look', **LOOK))] * (deepseek.TURNS - deepseek.LAST), turn(call('answer', **SAID)))
+        self.assertEqual(got['text'], 'One is open.')
+        names = [[t['function']['name'] for t in json.loads(body)['tools']] for *_, body in self.sent]
+        self.assertEqual((names[-2], names[-1]), (['look', 'answer'], ['answer']))
+
     def test_look(self):
         rows = [dict(id='1', City='Boston, MA; New York, NY', Due='2027-01-05', Pay='90'), dict(id='2', City='Boston, MA', Pay='100'), dict(id='3', City='Reno, NV', Due='2027-03-01')]
         with tempfile.TemporaryDirectory() as tmp:

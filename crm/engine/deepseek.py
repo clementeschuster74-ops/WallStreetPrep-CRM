@@ -16,7 +16,7 @@ import database
 from intake import fold
 
 URL, MODEL = 'https://api.deepseek.com/beta', 'deepseek-flash'  # beta is where a tool call is held to its schema
-TURNS, ROWS, LONG = 16, 200, 60_000  # calls for one question; rows, and characters, for one look
+TURNS, LAST, ROWS, LONG = 16, 3, 200, 60_000  # calls for one question, of which the last ones can only answer; rows, and characters, for one look
 HOW = ('is', 'is not', 'contains', 'blank', 'filled', 'from', 'to')
 READ = """Read them with the tool look, several looks at once when that helps, and take every count from its `total` or `counts`, never by eye. You can only read these files, and there is no internet. When you know enough, call answer once; what you write anywhere else is not shown."""
 
@@ -61,8 +61,8 @@ def query(folder, sql, limit):
     return out
 
 
-def look(folder, file='', where=(), words='', fields=(), sort='', count_by='', limit=50, sql=''):
-    """What `look` answers: a dict, or text for a file that is not rows."""
+def look(folder, file='', where=(), words='', fields=(), sort='', count_by='', limit=50, sql='', doing=''):
+    """What `look` answers: a dict, or text for a file that is not rows. `doing` is for the person who waits (said_of)."""
     if sql:
         return query(folder, sql, limit)
     path = next((folder / n for n in files_in(folder) if n == file), None)  # one of these files, never a path
@@ -105,6 +105,21 @@ def looked_at(given):
     return '' if name == 'schema' else name
 
 
+def said_of(given):
+    """What it says that a look is for, for the same line. '' when that is no plain sentence, or tells what the person does not know, like a file or an ID."""
+    says = ' '.join(str(given.get('doing') or '').split()).strip(' .…')
+    odd = re.search(r'\w_\w|\.(?:jsonl?|db)\b|\b[A-Z]{3}-\d|(?i:\bselect\b.*\bfrom\b|\b(?:sql|jsonl?|databases?|quer(?:y|ies)|schemas?|tables?|filters?|fields?|rows?|columns?|files?)\b)|[<>{}`\[\]]', says)
+    return '' if odd or not 8 <= len(says) <= 70 or not re.match(r'\w+ing\b', says) else says[0].upper() + says[1:]
+
+
+def steps_of(looks, told):
+    """The lines for looks that were asked for together, as (file, words). They are one thought, so one sentence is enough; without any, each file is named."""
+    says = next((s for s in map(said_of, looks) if s and s not in told), '')
+    out = [('', says)] if says else [] if any(map(said_of, looks)) else [(f, '') for f in dict.fromkeys(map(looked_at, looks)) if f and f not in told]
+    told.update(a or b for a, b in out)
+    return out
+
+
 def fits(schema, x):
     """Whether x has the shape the schema asks for."""
     if 'anyOf' in schema:
@@ -122,6 +137,7 @@ def tools(files, answer):
     note = lambda schema, says: dict(schema, description=says)
     tool = lambda name, says, parameters: {'type': 'function', 'function': dict(name=name, description=says, strict=True, parameters=parameters)}
     return [tool('look', 'Runs a query on records.db, or finds rows in one of the files. total counts every row that fits, also those not shown.', shape(
+        doing=note(text, 'What you are finding out with this look, in 3 to 8 plain words that begin with a verb, such as "Checking which London programs are open" or "Comparing deadlines at the big banks". The person reads it while they wait: name what they asked about, never a file, table, field or ID, and nothing you do not know yet.'),
         sql=note(text, 'One SELECT on records.db, or "". With it, only limit is used of the rest.'),
         file={'type': 'string', 'enum': files},
         where={'type': 'array', 'description': 'Each has to be true. from and to compare days (2027-01-31) or numbers and leave blanks out. value is "" for blank and filled.', 'items': shape(field=text, how={'type': 'string', 'enum': list(HOW)}, value=text)},
@@ -160,9 +176,11 @@ def run(folder, asked, step, alive, key, schema, model='', url='', seconds=300, 
     `problem` says what has to be mended in an answer, or ''. It is asked twice at most; then the answer goes as it is."""
     files, ends, looked, nudged, mended = files_in(folder), time.monotonic() + seconds, set(), False, 0
     messages = [{'role': 'user', 'content': asked}]
-    for _ in range(TURNS):
+    for n in range(TURNS):
+        if n == TURNS - LAST:  # an answer that says what is missing is worth more than none
+            messages.append({'role': 'user', 'content': 'There is no time for more looks. Call answer now with what you found, and say in text what you could not find.'})
         came, left = queue.Queue(), ends - time.monotonic()
-        body = dict(model=model or MODEL, messages=messages, tools=tools(files, schema), reasoning_effort='low', max_tokens=32_000)
+        body = dict(model=model or MODEL, messages=messages, tools=tools(files, schema)[n >= TURNS - LAST:], reasoning_effort='low', max_tokens=32_000)
 
         def call():
             try:
@@ -188,12 +206,16 @@ def run(folder, asked, step, alive, key, schema, model='', url='', seconds=300, 
                 return json.dumps({k: said.get('content') or '' if k == 'text' else None if k == 'view' else '' if s == {'type': 'string'} else [] for k, s in schema['properties'].items()})
             nudged = True
             messages.append({'role': 'user', 'content': 'Give that to the person with the tool answer.'})
+        asks = []
         for c in calls:
-            name = c['function']['name']
             try:
-                given = json.loads(c['function']['arguments'])
+                asks.append(json.loads(c['function']['arguments']))
             except ValueError:
-                given = None
+                asks.append(None)
+        for line in steps_of([g for c, g in zip(calls, asks) if c['function']['name'] == 'look' and isinstance(g, dict)], looked):
+            step(*line)
+        for c, given in zip(calls, asks):
+            name = c['function']['name']
             if name == 'answer' and len(calls) == 1 and fits(schema, given):
                 said = problem(given) if mended < 2 else ''
                 if not said:
@@ -201,10 +223,6 @@ def run(folder, asked, step, alive, key, schema, model='', url='', seconds=300, 
                 mended += 1
                 out = {'error': said}
             elif name == 'look' and isinstance(given, dict):
-                file = looked_at(given)
-                if file and file not in looked:
-                    looked.add(file)
-                    step(file)
                 try:
                     out = look(folder, **given)
                 except (TypeError, KeyError, AttributeError):

@@ -77,12 +77,8 @@ def run(folder, asked, step, alive, schema, model='', seconds=300):
                 said += line
                 continue
             if event.get('type') == 'assistant':
-                for part in event['message'].get('content', []):
-                    if part.get('type') == 'tool_use' and part['name'].endswith('look'):
-                        file = deepseek.looked_at(part['input'])
-                        if file and file not in looked:
-                            looked.add(file)
-                            step(file)
+                for line in deepseek.steps_of([p['input'] for p in event['message'].get('content', []) if p.get('type') == 'tool_use' and p['name'].endswith('look')], looked):
+                    step(*line)
             elif event.get('type') == 'result':
                 if event.get('is_error') or not deepseek.fits(schema, event.get('structured_output')):
                     said = str(event.get('result') or event.get('errors') or '') if event.get('is_error') else ''  # its own answer is no message about what went wrong
