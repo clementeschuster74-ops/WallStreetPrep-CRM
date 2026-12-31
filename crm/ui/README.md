@@ -229,13 +229,15 @@ on the screen come 48 at a time (`pictures` in `js/app.js`), so that a press nev
   | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
   | `thread: {id, title}`                                    | First. The conversation this belongs to                                                             |
   | `step: "..."`                                            | What it is doing now                                                                                |
-  | `text: "..."`                                            | The next piece of the answer. Light Markdown: paragraphs, lists, `**bold**`, a table, `[name](#ID)` |
+  | `text: "..."`                                            | The next piece of the answer. Light Markdown: paragraphs, headings, lists in lists, `**bold**`, `*slanted*`, a table, `[name](#ID)` and links to saved pages |
+  | `thought: 8`                                             | Seconds until its first word, for the line over the answer                                          |
+  | `redo: true`                                             | The words so far were no answer yet: take them away. New ones follow                                |
   | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing                       |
   | `view: {type, where, sort}`                              | Offers the same answer as a list                                                                    |
   | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Ask never writes            |
   | `next: ["..."]`                                          | Follow-up questions to offer                                                                        |
   | `plain: {why, back}`                                     | The answer came from the records on this machine, without the assistant, which never sees it        |
-  | `found: "..."`                                           | What the database found on every record: how many fit, or a table of counts. Drawn over the text     |
+  | `found: "..."`                                           | What the database found on every record: how many fit, or a table. Of a long table the top is drawn, with a button for the rest |
   | `unseen: "..."`                                          | Says how many records were kept from the assistant, so that its answer leaves out                   |
   | `stopped`, `error` with `why` and `back`                 | How it ended, when not well. `next` then holds questions the records can answer                     |
 

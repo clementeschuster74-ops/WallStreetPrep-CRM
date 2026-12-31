@@ -294,15 +294,6 @@ button.work:hover {
 .work[aria-expanded='true'] .icon {
   rotate: 90deg;
 }
-.work .clock {
-  margin-left: 4px;
-  font-size: var(--t);
-  font-variant-numeric: tabular-nums;
-  transition: opacity 0.4s ease;
-  @starting-style {
-    opacity: 0;
-  }
-}
 /* One thing it does gives way to the next: the old words go up and out, the new ones come from below. */
 .says {
   position: relative;
@@ -379,31 +370,59 @@ button.work:hover {
   }
 }
 
-/* The answer */
+/* The answer: set like a page to read. A heading stands close to what it is over, and further from what came before. */
 .said {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  color: var(--strong);
+  color: var(--ink);
   font-size: var(--t-read);
   line-height: 24px;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .said p {
   white-space: pre-line;
 }
+.said :is(h3, strong) {
+  color: var(--strong);
+  font-weight: 600;
+}
+.said h3 {
+  margin-bottom: -4px;
+  font-size: var(--t-read);
+  line-height: 24px;
+}
+.said * + h3 {
+  margin-top: 12px;
+}
+.said em {
+  font-style: italic;
+}
 .said :is(ul, ol) {
   display: grid;
+  gap: 8px;
+  padding-left: 20px;
+}
+.said li > :is(ul, ol) {
   gap: 4px;
-  padding-left: 24px;
+  margin-top: 4px;
+}
+.said li {
+  padding-left: 4px;
 }
 .said ul {
   list-style: disc;
+}
+.said ul ul {
+  list-style: circle;
 }
 .said ol {
   list-style: decimal;
 }
 .said li::marker {
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .said :is(p, li, td) a {
   color: var(--brand);
@@ -417,8 +436,24 @@ button.work:hover {
   border-radius: var(--R);
   overflow: hidden;
 }
+/* A table the answer wrote. What a row is about stands first and strongest. A wide one scrolls inside its own box. */
 .said .answer-table {
+  margin-block: 4px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.said .mini-table td {
+  padding-block: 10px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.said .mini-table th {
+  padding-block: 8px;
+  white-space: nowrap;
+}
+.said .mini-table td:first-child {
+  color: var(--strong);
+  font-weight: 500;
 }
 .mini-table {
   width: 100%;
@@ -438,8 +473,16 @@ button.work:hover {
   vertical-align: top;
   overflow-wrap: anywhere;
 }
+.said .hint {
+  font-size: var(--t);
+  line-height: 20px;
+}
 .said .mini-table :is(td, th) {
-  min-width: 96px;
+  min-width: 112px;
+  overflow-wrap: break-word;
+}
+.said :is(.c4, .c5, .c6) td {
+  min-width: 128px;
 }
 .mini-table tr + tr :is(td, th),
 .mini-table tbody tr:first-child td {
@@ -770,39 +813,54 @@ button.work:hover {
   margin-left: 28px;
 }
 
-/* In a narrow column a record takes the whole width, and its values stand under its name. */
+/* In a narrow column a record takes the whole width, and its values stand under its name. So does a row of a table the answer wrote that would not fit. */
 @container (max-width: 480px) {
-  .messages .found thead {
+  .messages :is(.found, .wide) thead {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .messages .found :is(tbody, tr, td) {
+  .messages :is(.found, .wide) :is(tbody, tr, td) {
     display: block;
     width: auto;
   }
-  .messages .found tbody tr {
+  .messages :is(.found, .wide) tbody tr {
     padding-block: 8px;
   }
-  .messages .found tr + tr {
+  .messages :is(.found, .wide) tr + tr {
     border-top: 1px solid var(--line);
   }
-  .messages .found tbody tr td {
+  .messages :is(.found, .wide) tbody tr td {
     padding-block: 0;
     border: 0;
   }
-  .messages .found td + td {
+  .messages :is(.found, .wide) td + td {
     display: flex;
     gap: 8px;
     margin-top: 4px;
     padding-left: calc(var(--in) + 28px);
   }
-  .messages .found td + td::before {
+  .messages :is(.found, .wide) td + td::before {
     content: attr(data-name);
     flex: 0 0 80px;
     color: var(--muted);
+  }
+  .messages .wide td + td {
+    padding-left: var(--in);
+    padding-right: var(--in);
+  }
+  .messages .wide tbody tr td {
+    min-width: 0;
+  }
+  /* Long names, as when two things are compared, stand over their values. */
+  .messages .over td + td {
+    flex-direction: column;
+    gap: 0;
+  }
+  .messages .over td + td::before {
+    flex: none;
   }
 }
 

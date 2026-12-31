@@ -40,8 +40,9 @@ day it also reads the universities' calendars (see Campus events, below).
 | `engine/store.py`                                  | What people add, approve and undo                                                                                               |
 | `engine/intake.py`                                 | Checks everything a person adds, and the fields they make                                                                       |
 | `engine/ask.py`                                    | Ask: one Codex run for each question, and the checks on what it answers                                                         |
-| `engine/claude.py`                                 | Ask on Claude instead, through the Claude Code on this computer, with the same one search as DeepSeek                           |
-| `engine/deepseek.py`                               | Ask on DeepSeek instead: what it is sent, and the one search it can use                                                         |
+| `engine/claude.py`                                 | Ask on Claude instead, through the Claude Code on this computer, with the same search as DeepSeek                               |
+| `engine/deepseek.py`                               | Ask on DeepSeek instead: what it is sent, its three tools, and its words handed on as they come                                 |
+| `engine/brief.py`                                  | What is saved about the firms and universities a question names, given to the assistant with the question                       |
 | `engine/database.py`                               | The records as a SQL database, made for each question. The assistant writes a query, and the CRM runs it on every record        |
 | `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
 | `engine/server.py`                                 | The server and its calls                                                                                                        |
@@ -147,8 +148,10 @@ from the other, and one undo in Updates brings both back.
   internet, and saves nothing: a person presses Save. Records it names must exist, and links it gives must come from the
   person or from saved records.
 - `lookup.py` answers instead, from all the records, when the assistant is at its limit, signed out or switched off, and when
-  the answer holds records the assistant may not see. It answers only when it knows every word of the question. Those answers
-  stay here: the assistant never gets them. An answer of the assistant says how many records it could not see.
+  the answer holds records the assistant may not see. With DeepSeek that last rule is only for a firm, university or club
+  the assistant knows nothing of: every other list is worked out on all records anyway. It answers only when it knows every
+  word of the question. Those answers stay here: the assistant never gets them. An answer of the assistant says how many
+  records it could not see. When it could see fewer than half the rows of a table of numbers, its words are left out.
 
 ## Ask
 
@@ -156,6 +159,9 @@ from the other, and one undo in Updates brings both back.
 that query on a database of every saved record, also those the assistant may not see, and makes the count and the list
 from it. The query is among the steps of the answer. So nothing that fits the query is missed. What can still go wrong is
 the query itself, when it reads the question another way than was meant, so it is there to check.
+
+**Pay is compared on one scale.** Postings write it by the hour, month, year or for the whole program. `weekly` in
+`engine/database.py` turns each into US dollars a week, `Pay a week`, which only Ask sees. Other money is left out.
 
 A summer internship and a full-time job are never mixed. `Kind` says which a program is, worked out from its `Cycle` by
 `programKind` in `ui/js/rules.js` and `kind` in `engine/lookup.py`; change both together. An answer that holds both says how
@@ -178,6 +184,9 @@ never in the shared one.
 
     CRM_ASK=deepseek
     DEEPSEEK_API_KEY=your key
+
+It works in steps: it looks things up, puts a list or a table in front of you, and then writes. Its words appear as it
+writes them. `EFFORT` in `engine/deepseek.py` says how hard it thinks: `low` was faster and made more mistakes when both were tried.
 
 The records then go to DeepSeek, a company in China, and it is paid for by use: questions tried in December 2026 cost
 well under a cent each.

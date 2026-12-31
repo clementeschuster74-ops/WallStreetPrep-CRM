@@ -12,7 +12,7 @@
     text: '',
     half: '', // the words in the panel's box, which stay while the panel is away
     about: '',
-    now: null, // the question being answered: {thread, reply, panel, fresh, since}
+    now: null, // the question being answered: {thread, reply, panel, fresh}
     side: false, // the menu of past chats, open under its button
     find: '', // the words in their search box
     named: null, // the one being renamed: {id, text}
@@ -221,10 +221,10 @@
     const kept = t.messages.slice(0, from),
       lost = kept.filter((m) => m.lost).length * 2, // questions that never reached the server are only on this page
       mine = { who: 'you', at: new Date().toISOString(), text: q, about },
-      reply = { who: 'ask', by: A.by, at: mine.at, text: '', steps: [], live: true, lost: true },
+      reply = { who: 'ask', by: A.by, at: mine.at, text: '', steps: [], live: true, lost: true, shown: 0 },
       leave = from === undefined && travel(panel)
     t.messages = [...kept, mine, reply]
-    A.now = { thread: t, reply, fresh: !t.id, panel, since: Date.now(), was: -1, at: -1, turned: Date.now() }
+    A.now = { thread: t, reply, fresh: !t.id, panel, was: -1, at: -1, turned: Date.now() }
     if (panel) S.chat.thread = t.id
     if (t.id) hold(t.id)
     stopper = new AbortController()
@@ -252,15 +252,18 @@
           if (p.thread) begun(t, p.thread, panel)
           take(reply, p)
           if (p.step) onward(paint)
+          if (p.text) flow(reply, paint)
           paint()
         },
         stopper.signal,
       )
+      await flowed(reply, paint)
     } catch (e) {
       if (e.name === 'AbortError') reply.stopped = true
       else reply.error = e.message
     }
-    delete reply.live
+    cancelAnimationFrame(reply.flowing)
+    for (const k of ['live', 'shown', 'flowing', 'ended']) delete reply[k]
     reply.at = t.at = new Date().toISOString()
     if (!A.threads.includes(t) && !t.dropped) A.threads.unshift(t)
     const typing = document.activeElement?.matches('input, textarea')
@@ -300,12 +303,56 @@
       Math.max(0, n.turned + READ - Date.now()),
     )
   }
+  /* The words come from the server in clumps. They are drawn at a pace of their own, faster the more of them wait, so they
+     flow. With reduced motion they are simply there. `until` ends once all of them are drawn. */
+  function flow(reply, paint) {
+    if (Motion.still()) reply.shown = reply.text.length
+    if (reply.flowing || reply.shown >= reply.text.length) return
+    const step = () => {
+      const left = reply.text.length - reply.shown
+      reply.shown += Math.min(left, Math.max(3, Math.ceil(left / (reply.ended ? 8 : 24))))
+      reply.flowing = reply.shown < reply.text.length && !Motion.still() ? requestAnimationFrame(step) : 0
+      if (Motion.still()) reply.shown = reply.text.length
+      paint()
+    }
+    reply.flowing = requestAnimationFrame(step)
+  }
+  const flowed = async (reply, paint) => {
+    reply.ended = true
+    while (reply.text && reply.shown < reply.text.length && A.now?.reply === reply) {
+      flow(reply, paint)
+      await new Promise((r) => setTimeout(r, 30))
+    }
+  }
+  /* What can be drawn of words that are still coming: no half link, no half row of a table, and what is bold is bold from its first letter. */
+  function drawn(m) {
+    if (!m.live || m.shown >= m.text.length) return m.live ? tidy(m.text) : m.text
+    const t = m.text.slice(0, m.shown)
+    return tidy(t.slice(0, Math.max(t.lastIndexOf(' '), t.lastIndexOf('\n'), 0)))
+  }
+  function tidy(t) {
+    const at = t.lastIndexOf('\n') + 1
+    let line = t.slice(at),
+      before = t.slice(0, at)
+    if (/^\s*\|/.test(line) && !/\|\s*$/.test(line)) line = ''
+    const rows = (before + line).split('\n')
+    if (PIPE.test(rows.at(-1) || rows.at(-2) || '') && !rows.some((r, i) => RULE.test(r) && i > rows.findLastIndex((x) => !PIPE.test(x) && x.trim()))) {
+      while (rows.length && (PIPE.test(rows.at(-1)) || !rows.at(-1))) rows.pop() // a table is a table once its head is whole
+      return rows.join('\n')
+    }
+    const open = line.lastIndexOf('[')
+    if (open >= 0 && !/^\[[^\]]*\]\([^)]*\)/.test(line.slice(open))) line = line.slice(0, open)
+    if (line.split('**').length % 2 === 0) line = line.endsWith('**') ? line.slice(0, -2) : line + '**'
+    return before + line
+  }
   /* One part of an answer, as README.md lists them. */
   function take(reply, p) {
+    if (p.redo) Object.assign(reply, { text: '', shown: 0, thought: undefined }) // it went on looking: those were not the answer
     if (p.text) reply.text += p.text
     if (p.step) reply.steps.push(p.step)
     for (const k of [
       'found',
+      'thought',
       'records',
       'items',
       'view',
@@ -354,26 +401,34 @@
     true,
   )
 
-  /* ---- The words of an answer: paragraphs, lists, **bold**, a table, and links to saved records. Nothing else has a meaning. ---- */
+  /* ---- The words of an answer: paragraphs, headings, lists, one list in another, **bold**, *slanted*, a table, and links to saved
+     records or to a page. The server lets no link through that is not saved. Nothing else has a meaning. ---- */
   function inline(s) {
     const out = []
     let at = 0
-    for (const m of s.matchAll(/\*\*(.+?)\*\*|\[([^\]\n]+)\]\(#?([^)\s]*)\)/g)) {
-      const r = m[2] && App.rec(m[3])
+    for (const m of s.matchAll(/\*\*(.+?)\*\*|\[([^\]\n]+)\]\(#?([^)\s]*)\)|(?<![*\w])\*([^*\s][^*\n]*?)\*(?![*\w])|`([^`\n]+)`/g)) {
+      const r = m[2] && App.rec(m[3]),
+        page = m[2] && !r && Kit.link(m[3])
       out.push(
         s.slice(at, m.index),
         m[1]
           ? html`<strong>${inline(m[1])}</strong>`
-          : r
-            ? html`<a href="#${r.id}" data-do="open" data-id="${r.id}">${m[2]}</a>`
-            : m[2],
+          : m[4]
+            ? html`<em>${inline(m[4])}</em>`
+            : m[5]
+              ? m[5]
+              : r
+                ? html`<a href="#${r.id}" data-do="open" data-id="${r.id}">${m[2]}</a>`
+                : page
+                  ? html`<a href="${page}" target="_blank" rel="noopener noreferrer" title="${Kit.site(page)}">${m[2]}</a>`
+                  : m[2],
       )
       at = m.index + m[0].length
     }
     return [...out, s.slice(at)].map((x) => (typeof x === 'string' ? x.replace(/\b\d{4}-\d\d-\d\d\b/g, Kit.day) : x))
   }
-  const BULLET = /^\s*[-*•]\s+/,
-    NUMBER = /^\s*\d+[.)]\s+/,
+  const ITEM = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/,
+    HEAD = /^\s*#{1,6}\s+(.*?)\s*#*$/,
     PIPE = /^\s*\|.*\|\s*$/,
     RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
   const cells = (l) => l.trim().slice(1, -1).split('|')
@@ -381,29 +436,59 @@
     const lines = text.split('\n'),
       out = []
     let i = 0
-    const run = (is) => {
-      const l = []
-      while (i < lines.length && is(lines[i], i)) l.push(lines[i++])
-      return l
+    const table = (n) => PIPE.test(lines[n] || '') && RULE.test(lines[n + 1] || ''),
+      plain = (n) => lines[n]?.trim() && !ITEM.test(lines[n]) && !HEAD.test(lines[n]) && !table(n),
+      after = (n) => {
+        while (n < lines.length && !lines[n].trim()) n++
+        return n
+      }
+    /* A list goes on over an empty line, a further line of an item belongs to it, and one set further in is a list inside it. */
+    const list = (deep) => {
+      const items = [],
+        first = ITEM.exec(lines[i]),
+        counts = /\d/.test(first[2])
+      while (i < lines.length) {
+        const m = ITEM.exec(lines[i])
+        if (!m) break
+        const far = m[1].length
+        if (far < deep || (far < deep + 2 && /\d/.test(m[2]) !== counts)) break
+        if (far >= deep + 2 && items.length) items.at(-1).push(list(far))
+        else {
+          i++
+          const words = [m[3]]
+          while (plain(i) && /^\s/.test(lines[i])) words.push(lines[i++].trim())
+          items.push([inline(words.join(' '))])
+        }
+        const n = after(i),
+          next = ITEM.exec(lines[n] || '')
+        if (n > i && next && (next[1].length > deep || /\d/.test(next[2]) === counts)) i = n
+      }
+      const l = items.map((x) => html`<li>${x}</li>`)
+      return counts ? html`<ol start="${parseInt(first[2])}">${l}</ol>` : html`<ul>${l}</ul>`
     }
-    const list = (is, tag) => {
-      const l = run(is).map((x) => html`<li>${inline(x.replace(is === BULLET_ ? BULLET : NUMBER, ''))}</li>`)
-      return tag === 'ol' ? html`<ol>${l}</ol>` : html`<ul>${l}</ul>`
-    }
-    const BULLET_ = (l) => BULLET.test(l),
-      NUMBER_ = (l) => NUMBER.test(l),
-      table = (n) => PIPE.test(lines[n] || '') && RULE.test(lines[n + 1] || '')
     while (i < lines.length) {
-      if (!lines[i].trim()) i++
-      else if (BULLET_(lines[i])) out.push(list(BULLET_, 'ul'))
-      else if (NUMBER_(lines[i])) out.push(list(NUMBER_, 'ol'))
+      const m = HEAD.exec(lines[i])
+      if (!lines[i].trim() || /^\s*([-*_]\s*){3,}$/.test(lines[i])) i++
+      else if (m) {
+        out.push(html`<h3>${inline(m[1].replace(/^\*\*(.*)\*\*$/, '$1'))}</h3>`)
+        i++
+      } else if (ITEM.test(lines[i])) out.push(list(ITEM.exec(lines[i])[1].length))
       else if (table(i)) {
-        const [head, , ...rows] = run((l) => PIPE.test(l))
+        const rows = []
+        while (PIPE.test(lines[i] || '')) rows.push(lines[i++])
+        const head = cells(rows[0]),
+          names = head.map((c) => c.replace(/\*\*|\[([^\]]+)\]\([^)]*\)/g, '$1').trim()),
+          body = rows.slice(2),
+          wide = head.length > 3 || (head.length > 2 && body.some((r) => cells(r).some((c) => c.length > 34))) // on a phone its rows become cards
         out.push(
-          html`<div class="answer-table" tabindex="0" role="region" aria-label="Table"><table class="mini-table"><thead><tr>${cells(head).map((c) => html`<th scope="col">${inline(c.trim())}</th>`)}</tr></thead><tbody>${rows.map((r) => html`<tr>${cells(r).map((c) => html`<td>${inline(c.trim())}</td>`)}</tr>`)}</tbody></table></div>`,
+          html`<div class="answer-table c${Math.min(head.length, 6)}" tabindex="0" role="region" aria-label="Table"><table class="mini-table ${wide ? 'wide' : ''} ${names.some((n) => n.length > 24) || (wide && head.length === 3) ? 'over' : ''}"><thead><tr>${head.map((c) => html`<th scope="col">${inline(c.trim())}</th>`)}</tr></thead><tbody>${body.map((r) => html`<tr>${cells(r).map((c, n) => html`<td data-name="${names[n] || ''}">${inline(c.trim())}</td>`)}</tr>`)}</tbody></table></div>`,
         )
-      } else
-        out.push(html`<p>${inline(run((l, n) => l.trim() && !BULLET_(l) && !NUMBER_(l) && !table(n)).join('\n'))}</p>`)
+      } else {
+        const l = []
+        while (plain(i)) l.push(lines[i++])
+        if (l.length) out.push(html`<p>${inline(l.join('\n'))}</p>`)
+        else i++
+      }
     }
     return out
   }
@@ -521,6 +606,15 @@
     )}</tbody></table></div>`
   }
   const FEW = 6
+  /* What the database found: how many fit, or a table of numbers. Of a long one the top stands there, so that the words about it stay near. */
+  function tally(found, k) {
+    const lines = found.split('\n'),
+      end = lines.findLastIndex((l) => PIPE.test(l)) + 1,
+      rows = end - 2,
+      open = A.open['rows' + k],
+      few = rows > FEW + 2 && !open
+    return html`<div class="said tally" data-key="tally">${prose(lines.slice(0, few ? FEW + 2 : end || lines.length).join('\n'))}${rows > FEW + 2 ? html`<div class="acts" data-key="rows"><button class="btn" data-do="askopen" data-k="rows${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show ${rows} rows`}</button></div>` : ''}${end ? html`<p class="hint">${lines.slice(end).filter((l) => l.trim() && (!few || !l.includes('not shown'))).join(' ')}</p>` : ''}</div>`
+  }
   const PARTS = {
     records(m, i, k) {
       const all = m.records.map(App.rec).filter(Boolean),
@@ -548,37 +642,28 @@
     },
   }
 
-  /* The one line over an answer: what it is doing now, with a light passing over it, then how long it thought. It keeps its place
-     and its height. Pressing it shows every step, also while it works. */
-  const spent = (ms) => {
-    const s = Math.max(1, Math.round(ms / 1000))
-    return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
-  }
-  const LATE = 10_000 // from here on it also says how long it has been
+  /* The one line over an answer: what it is doing now, with a light passing over it, then how long it thought. Nothing turns and
+     nothing counts while it works. It keeps its place and its height. Pressing it shows every step, also while it works. */
+  const spent = (s) => (s < 60 ? `${s} second${s === 1 ? '' : 's'}` : `${Math.floor(s / 60)} min ${s % 60} s`)
   const FULL = 'Searched every saved record: ' // and the query, as ask.py says it
   const how = (l, live) =>
     html`<ol class="how" data-key="how">${l.map((s, i) => html`<li data-key="${i}" class="${live && i === l.length - 1 ? 'now' : ''}">${s.startsWith(FULL) ? html`${FULL.slice(0, -2)}<code>${s.slice(FULL.length)}</code>` : s}</li>`)}</ol>`
   function work(m, asked, k) {
-    if (m.live) {
-      const says = ['Thinking', ...m.steps],
-        at = Math.min(A.now.at, m.steps.length - 1) + 1,
-        on = !!A.open['how' + k],
-        ms = Date.now() - A.now.since
-      return html`<button class="work live" data-do="askopen" data-k="how${k}" aria-expanded="${on}"><span class="says">${[...new Set([A.now.was + 1, at])].map((n) => html`<span class="shimmer ${n < at ? 'gone' : ''}" data-key="say-${n}" aria-hidden="${n < at}">${says[n]}</span>`)}</span>${at ? icon('right') : ''}${ms >= LATE ? html`<span class="clock" aria-hidden="true">${spent(ms)}</span>` : ''}</button>${on && at ? how(m.steps.slice(0, at), true) : ''}`
+    const on = !!A.open['how' + k]
+    if (m.live && !m.text) {
+      const steps = m.steps.map((s) => (s.startsWith(FULL) ? 'Putting the answer together' : s)),
+        says = ['Thinking', ...steps],
+        at = Math.min(A.now.at, steps.length - 1) + 1
+      return html`<button class="work live" data-do="askopen" data-k="how${k}" aria-expanded="${on}"><span class="says">${[...new Set([A.now.was + 1, at])].map((n) => html`<span class="shimmer ${n < at ? 'gone' : ''}" data-key="say-${n}" aria-hidden="${n < at}">${says[n]}</span>`)}</span>${at ? icon('right') : ''}</button>${on && at ? how(m.steps.slice(0, at), true) : ''}`
     }
     if (m.plain)
       return html`<p class="work">${icon('check')}<span>Looked up in your records</span></p>`
     /* The line stays over what was already being read, so that nothing under it moves up. */
     if (m.error) return m.text || m.found ? html`<p class="work"><span>This answer was cut short</span></p>` : ''
-    const took = Date.parse(m.at) - Date.parse(asked.at),
-      open = A.open['how' + k],
-      face = m.stopped
-        ? 'You stopped this answer'
-        : took < 1000
-          ? 'Thought for a moment'
-          : `Thought for ${spent(took)}`
+    const took = m.thought ?? Math.round((Date.parse(m.at) - Date.parse(asked.at)) / 1000),
+      face = m.stopped ? 'You stopped this answer' : took < 1 ? 'Thought for a moment' : `Thought for ${spent(took)}`
     return m.steps?.length
-      ? html`<button class="work" data-do="askopen" data-k="how${k}" aria-expanded="${!!open}"><span>${face}</span>${icon('right')}</button>${open ? how(m.steps) : ''}`
+      ? html`<button class="work" data-do="askopen" data-k="how${k}" aria-expanded="${on}"><span>${face}</span>${icon('right')}</button>${on ? how(m.steps) : ''}`
       : html`<p class="work"><span>${face}</span></p>`
   }
   /* When there is no answer: what happened, that the question is kept, and what still works. */
@@ -617,7 +702,7 @@
               .filter((x) => x.q !== t.messages[i - 1].text)
               .slice(0, 3)
           : []
-    return html`<div class="them"><div class="worked" data-key="worked">${work(m, t.messages[i - 1], k)}</div>${m.found ? html`<div class="said tally" data-key="tally">${prose(m.found)}</div>` : ''}${m.text ? html`<div class="said" data-key="said">${prose(m.text)}</div>` : ''}${Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
+    return html`<div class="them"><div class="worked" data-key="worked">${work(m, t.messages[i - 1], k)}</div>${m.found ? tally(m.found, k) : ''}${m.text ? html`<div class="said ${m.live ? 'coming' : ''}" data-key="said">${prose(drawn(m))}</div>` : ''}${m.live ? '' : Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
       ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text || m.found ? copyTool(k, i, 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
       ${last && !m.live && next.length ? asks(next, 'Ask next') : ''}</div>`
   }
@@ -823,10 +908,6 @@
       }, 0)
     }
   })
-  setInterval(() => {
-    const e = A.now && document.querySelector('.work .clock')
-    if (e) e.textContent = spent(Date.now() - A.now.since)
-  }, 1000)
   onInput({
     askbox: (e) => {
       A.text = e.value
@@ -1013,7 +1094,7 @@
       App.acts.copy({
         dataset: {
           text: [
-            [m.found, m.text].filter(Boolean).join('\n').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1'),
+            [m.found, m.text].filter(Boolean).join('\n').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6} +/gm, '').replace(/\[([^\]\n]+)\]\((https?:[^)\s]*)\)/g, '$1 ($2)').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1'),
             ...(m.records || []).map(App.rec).filter(Boolean).map(listed),
           ].join('\n'),
           say: m.who === 'you' ? 'Question copied.' : 'Answer copied.',

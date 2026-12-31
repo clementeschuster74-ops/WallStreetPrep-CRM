@@ -20,7 +20,7 @@ from pathlib import Path
 import deepseek
 from deepseek import No
 
-READ = """Read them with the tool look, several looks at once when that helps, and take every count from its `total` or `counts`, never by eye. You can only read these files, and there is no internet."""
+READ = deepseek.READ
 PLACES = ('.local/bin/claude', '.claude/local/claude')
 
 
@@ -38,7 +38,7 @@ def why_not(text):
 
 
 def run(folder, asked, step, alive, schema, model='', seconds=300):
-    """Runs one question on the files in `folder`. Returns the final message, or raises No. `alive` is called about every second."""
+    """Runs one question on the database in `folder`. Returns the final message, or raises No. `alive` is called about every second."""
     program = find()
     if not program:
         raise No('missing', 'Claude Code is not on this computer. It comes from claude.com/claude-code.')
@@ -100,7 +100,7 @@ def run(folder, asked, step, alive, schema, model='', seconds=300):
 
 # ---- The tool, as Claude Code starts it ----
 def serve(folder):
-    spec = deepseek.tools(deepseek.files_in(folder), {})[0]['function']
+    spec = deepseek.tools({'properties': dict.fromkeys(('records', 'view', 'items'), {})})[0]['function']
     for line in sys.stdin:
         ask = json.loads(line)
         what, given = ask.get('method'), ask.get('params') or {}

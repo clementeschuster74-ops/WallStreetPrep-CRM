@@ -13,11 +13,12 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / 'engine')]
 import ask
 import claude
+import database
 from store import Store
 
-SAID = dict(sql='', text='One is open.', records=[], used=[], remember='', forget=[], next=[], view=None, items=[])
-LOOK = dict(file='programs.jsonl', where=[], words='', fields=[], sort='', count_by='', limit=50)
-looks = lambda *files: dict(type='assistant', message=dict(content=[dict(type='text', text='Let me see.'), *(dict(type='tool_use', name='mcp__crm__look', input=dict(LOOK, file=f)) for f in files)]))
+SAID = dict(sql='', text='One is open.', records=[], next=[], view=None, items=[])
+LOOK = dict(doing='', sql='SELECT * FROM programs', limit=50)
+looks = lambda *tables: dict(type='assistant', message=dict(content=[dict(type='text', text='Let me see.'), *(dict(type='tool_use', name='mcp__crm__look', input=dict(LOOK, sql=f'SELECT * FROM {t}')) for t in tables)]))
 result = lambda said=None, **k: dict(dict(type='result', is_error=False, result='', structured_output=said), **k)
 
 # It starts the tool it was offered, as the real one does, and keeps every byte that came to it.
@@ -115,17 +116,17 @@ class Asked(unittest.TestCase):
         self.assertEqual((env['PLAIN'], env['HOME']), ('kept', os.environ['HOME']))  # its sign-in is found from there
 
     def test_nothing_kept_from_ask_is_passed_on(self):
-        files = ['programs.jsonl', 'firms.jsonl', 'changes.jsonl', 'waiting.jsonl', 'boards.jsonl', 'openings.jsonl', 'conversations.jsonl', 'schema.json', '../own.json', '../../private/own.json', 'ask.env', '/etc/passwd']
+        sqls = [*(f'SELECT * FROM {t}' for t in ('programs', 'firms', 'everything', 'changes', 'waiting', 'boards', 'openings', 'conversations', 'sqlite_master')), "ATTACH '../own.json' AS x", "SELECT readfile('/etc/passwd')", 'SELECT * FROM "../../private/own.json"', 'PRAGMA database_list']
         self.claude(result(SAID))
         plain = self.ask('Which firms are saved?')
         self.assertEqual((plain['plain']['why'], len(plain['records']), (self.tmp / 'seen').exists()), ('held', 2, False))  # the answer holds one Claude may not see, so it is not asked
-        self.claude(looks('firms.jsonl'), result(dict(SAID, view=dict(type='firm', sort='', where=[]))), calls=[dict(LOOK, file=f) for f in files])
+        self.claude(looks('firms'), result(dict(SAID, view=dict(type='firm', sort='', where=[]))), calls=[dict(LOOK, sql=q) for q in sqls])
         got = self.ask('Compare every firm', thread=plain['thread']['id'])
         self.assertEqual((len(got['records']), got['found']), (2, '**2 firms** fit. All of them are listed below.'))  # its filter is run on every record
         self.assertIn('1 of these comes from the original workbooks', got['unseen'])
         seen = self.seen()
-        self.assertEqual(len(seen['tool']), len(files))
-        self.assertTrue(all('There is no' in line for line in seen['tool'][-4:]))  # nothing beside the copy opens
+        self.assertEqual(len(seen['tool']), len(sqls))
+        self.assertTrue(all('does not run' in line for line in seen['tool'][-4:]))  # nothing beside the copy opens
         passed = json.dumps([seen['args'], seen['asked'], seen['tool']])
         self.assertIn('Pell River', passed)
         for kept in ('Hidden', 'Oslo', 'hidden.example', 'QZX', 'k-invented', 'root:'):
@@ -133,7 +134,7 @@ class Asked(unittest.TestCase):
 
     def test_it_reads_the_answer_and_saves_nothing(self):
         change = dict(type='program', record=self.program, source='', values=[dict(field='Deadline', value='2099-02-01')])
-        self.claude('A line that is no event', dict(type='system', subtype='init'), looks('programs.jsonl', 'schema.json'), looks('programs.jsonl'), looks('firms.jsonl'), dict(type='user', message=dict(content=[])),
+        self.claude('A line that is no event', dict(type='system', subtype='init'), looks('programs', 'choices'), looks('programs'), looks('firms'), dict(type='user', message=dict(content=[])),
                     result(dict(SAID, records=[self.program, 'PRG-0404'], items=[change])), calls=[LOOK])
         got = self.ask('Move the deadline to Feb 1, 2099')
         self.assertEqual((got['text'], got['records'], self.steps), ('One is open.', [self.program], ['Reading programs', 'Reading firms']))
@@ -190,7 +191,7 @@ class Asked(unittest.TestCase):
         self.gone()
 
     def test_stopping_ends_it(self):
-        self.claude(looks('programs.jsonl'), last='time.sleep(60)')
+        self.claude(looks('programs'), last='time.sleep(60)')
         def emit(part):
             if 'step' in part:
                 raise ConnectionError  # the person pressed Stop
@@ -207,22 +208,22 @@ class Asked(unittest.TestCase):
     def test_the_tool(self):
         folder = self.tmp / 'records'
         folder.mkdir()
-        (folder / 'x.jsonl').write_text(json.dumps(dict(id='1', City='Réno')) + '\n')
-        (folder / 'schema.json').write_text('{"types": {}}')
+        database.make(folder / 'records.db', {'places': (['id', 'City'], [['1', 'Réno']])}).close()
         call = lambda id_, **given: dict(id=id_, method='tools/call', params=dict(name='look', arguments=given))
         asked = [dict(id=1, method='initialize', params=dict(protocolVersion='2025-03-26')), dict(method='notifications/initialized'), dict(id=2, method='tools/list'),
-                 call(3, **dict(LOOK, file='x.jsonl')), call(4, file='schema.json'), call(5, nonsense=1), call(6, folder='/', file='etc'), dict(id=7, method='ping')]
+                 call(3, **dict(LOOK, sql='SELECT * FROM places')), call(4, sql='SELECT * FROM etc'), call(5, nonsense=1), call(6, folder='/', sql='SELECT 1'), dict(id=7, method='ping')]
         ran = subprocess.run([sys.executable, '-B', claude.__file__, str(folder)], input=''.join(json.dumps(x) + '\n' for x in asked), capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual((ran.returncode, ran.stderr), (0, ''))
         said = {x['id']: x['result'] for x in map(json.loads, ran.stdout.splitlines())}
         self.assertEqual(list(said), [1, 2, 3, 4, 5, 6, 7])  # a notice gets no answer
         self.assertEqual((said[1]['protocolVersion'], said[7]), ('2025-03-26', {}))
         tool, = said[2]['tools']  # one, and it only reads
-        self.assertEqual((tool['name'], tool['annotations'], tool['inputSchema']['properties']['file']['enum']), ('look', {'readOnlyHint': True}, ['schema.json', 'x.jsonl']))
+        self.assertEqual((tool['name'], tool['annotations'], list(tool['inputSchema']['properties'])), ('look', {'readOnlyHint': True}, ['doing', 'sql', 'limit']))
         text = lambda n: said[n]['content'][0]['text']
-        self.assertEqual(json.loads(text(3)), {'total': 1, 'rows': [{'id': '1', 'City': 'Réno'}]})
-        self.assertEqual(text(4), '{"types": {}}')
-        self.assertTrue(all('wrong shape' in text(n) for n in (5, 6)))
+        self.assertEqual(json.loads(text(3)), {'total': 1, 'columns': ['id', 'City'], 'rows': [['1', 'Réno']]})
+        self.assertIn('The tables are places', text(4))
+        self.assertIn('does not run', text(5))
+        self.assertIn('wrong shape', text(6))  # it looks in its own folder, whatever it is told
 
 
 if __name__ == '__main__':
