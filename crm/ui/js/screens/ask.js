@@ -159,7 +159,7 @@
         if (e.firstElementChild.matches('.icon')) pop(e.firstElementChild)
         else Motion.play(e, [{ opacity: 0.3 }, { opacity: 1 }], { length: 'glide' })
       } else
-        Motion.play(e, e.matches('.answer-table, .offer') ? opening(e) : RISE, {
+        Motion.play(e, e.matches('.answer-table, .listed, .offer') ? opening(e) : RISE, {
           length: 'glide',
           delay: foot(e) ? wait : Math.min(n++, 3) * 60,
         })
@@ -352,6 +352,7 @@
     if (p.step) reply.steps.push(p.step)
     for (const k of [
       'found',
+      'title',
       'thought',
       'records',
       'items',
@@ -402,7 +403,9 @@
   )
 
   /* ---- The words of an answer: paragraphs, headings, lists, one list in another, **bold**, *slanted*, a table, and links to saved
-     records or to a page. The server lets no link through that is not saved. Nothing else has a meaning. ---- */
+     records or to a page. The server lets no link through that is not saved. Lines that begin with > are a text to send: they stand in a
+     box of their own, with a button that copies it. Nothing else has a meaning. ---- */
+  const days = (s) => s.replace(/\b\d{4}-\d\d-\d\d\b/g, Kit.day)
   function inline(s) {
     const out = []
     let at = 0
@@ -425,19 +428,31 @@
       )
       at = m.index + m[0].length
     }
-    return [...out, s.slice(at)].map((x) => (typeof x === 'string' ? x.replace(/\b\d{4}-\d\d-\d\d\b/g, Kit.day) : x))
+    return [...out, s.slice(at)].map((x) => (typeof x === 'string' ? days(x) : x))
   }
+  /* The same words with no marks, for a copy and for the mark of a question. */
+  const clean = (s) =>
+    days(
+      s
+        .replace(/\*\*(.+?)\*\*/g, '$1')
+        .replace(/^\s*#{1,6} +|^\s*> ?/gm, '')
+        .replace(/\[([^\]\n]+)\]\((https?:[^)\s]*)\)/g, '$1 ($2)')
+        .replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1'),
+    )
   const ITEM = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/,
     HEAD = /^\s*#{1,6}\s+(.*?)\s*#*$/,
     PIPE = /^\s*\|.*\|\s*$/,
+    SEND = /^\s*>\s?/,
     RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
   const cells = (l) => l.trim().slice(1, -1).split('|')
-  function prose(text) {
+  /* `send(text, n)` draws the n-th text to send. */
+  function prose(text, send) {
     const lines = text.split('\n'),
       out = []
-    let i = 0
+    let i = 0,
+      sent = 0
     const table = (n) => PIPE.test(lines[n] || '') && RULE.test(lines[n + 1] || ''),
-      plain = (n) => lines[n]?.trim() && !ITEM.test(lines[n]) && !HEAD.test(lines[n]) && !table(n),
+      plain = (n) => lines[n]?.trim() && !ITEM.test(lines[n]) && !HEAD.test(lines[n]) && !(send && SEND.test(lines[n])) && !table(n),
       after = (n) => {
         while (n < lines.length && !lines[n].trim()) n++
         return n
@@ -473,7 +488,11 @@
         out.push(html`<h3>${inline(m[1].replace(/^\*\*(.*)\*\*$/, '$1'))}</h3>`)
         i++
       } else if (ITEM.test(lines[i])) out.push(list(ITEM.exec(lines[i])[1].length))
-      else if (table(i)) {
+      else if (send && SEND.test(lines[i])) {
+        const l = []
+        while (SEND.test(lines[i] || '')) l.push(lines[i++].replace(SEND, ''))
+        out.push(send(l.join('\n').trim(), sent++))
+      } else if (table(i)) {
         const rows = []
         while (PIPE.test(lines[i] || '')) rows.push(lines[i++])
         const head = cells(rows[0]),
@@ -491,6 +510,12 @@
       }
     }
     return out
+  }
+
+  const toSend = (text) => {
+    const l = []
+    prose(text, (t) => l.push(t) && '')
+    return l
   }
 
   /* ---- When the assistant is out ---- */
@@ -572,6 +597,18 @@
         : { tile: 'clock', q: 'What changed this week?', fact: '' },
     ]
   }
+  /* What only the assistant can do, for as long as it can: a text to send, two firms side by side, a plan. */
+  function bigger() {
+    if (!D.loaded || Data.preview || out()) return []
+    const steps = {}
+    for (const r of D.records) if (r.type === 'interview' && r.values.Firm) steps[r.values.Firm] = (steps[r.values.Firm] || 0) + 1
+    const [a, b] = Object.entries(steps).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))
+    return [
+      'Write a note to students about what closes next week',
+      a && b && `Compare how ${a[0]} and ${b[0]} interview`,
+      'What should a sophomore do this month?',
+    ].filter(Boolean)
+  }
   /* The same for what is open beside the panel. The first of each needs the assistant, and is left out while it is away. */
   const TRY = {
     program: ['Summarize this program', 'What has this firm asked in interviews?', 'What is still blank here?'],
@@ -597,15 +634,18 @@
             .map((n) => R.fieldOf(type, n))
             .filter(Boolean)
         : []
-    return html`<div class="answer-table" data-key="table"><table class="mini-table found n${cols.length}"><thead><tr><th scope="col">${type ? T[type].one[0].toUpperCase() + T[type].one.slice(1) : 'Record'}</th>${cols.map((f) => html`<th scope="col">${R.label(f)}</th>`)}</tr></thead><tbody>${l.map(
+    return html`<table class="mini-table found n${cols.length} ${type === 'program' ? 'short' : ''}"><thead><tr><th scope="col">${type ? T[type].one[0].toUpperCase() + T[type].one.slice(1) : 'Record'}</th>${cols.map((f) => html`<th scope="col">${R.label(f)}</th>`)}</tr></thead><tbody>${l.map(
       (r) => {
         const u = Kit.link(r.values[T[r.type].link]),
           under = App.under(r)
-        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${App.jobTag([r])} ${under}${u ? html`${under ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer" title="${Kit.site(u)}">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td data-name="${R.label(f)}">${r.values[f.name] ? (f.kind === 'text' ? App.several(r.values[f.name]) : App.value(type, f, r.values[f.name], r)) : html`<span class="blank">Blank</span>`}</td>`)}</tr>`
+        return html`<tr data-key="an-${r.id}"><td><a class="marked" href="#${r.id}" data-do="open" data-id="${r.id}">${App.mark(r)}<b>${R.titleOf(r)}</b></a><small>${App.jobTag([r])} ${under}${u ? html`${under ? ', ' : ''}<a href="${u}" target="_blank" rel="noopener noreferrer" title="${Kit.site(u)}">${Kit.site(u)}</a>` : ''}</small></td>${cols.map((f) => html`<td data-name="${R.label(f)}" class="${r.values[f.name] ? '' : 'none'}">${r.values[f.name] ? (f.kind === 'text' ? App.several(r.values[f.name]) : App.value(type, f, r.values[f.name], r)) : html`<span class="blank">Blank</span>`}</td>`)}</tr>`
       },
-    )}</tbody></table></div>`
+    )}</tbody></table>`
   }
   const FEW = 6
+  /* What the database counted of a list stands in its head, without what the box itself shows. */
+  const counted = (m) => (m.found || '').replace(/ All of them are listed below\.$/, ''),
+    ofList = (m) => m.records?.length || (m.live && /^(None is open now\. )?\*\*[\d,]+ .*\bfits?\b/.test(m.found || ''))
   /* What the database found: how many fit, or a table of numbers. Of a long one the top stands there, so that the words about it stay near. */
   function tally(found, k) {
     const lines = found.split('\n'),
@@ -616,13 +656,16 @@
     return html`<div class="said tally" data-key="tally">${prose(lines.slice(0, few ? FEW + 2 : end || lines.length).join('\n'))}${rows > FEW + 2 ? html`<div class="acts" data-key="rows"><button class="btn" data-do="askopen" data-k="rows${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show ${rows} rows`}</button></div>` : ''}${end ? html`<p class="hint">${lines.slice(end).filter((l) => l.trim() && (!few || !l.includes('not shown'))).join(' ')}</p>` : ''}</div>`
   }
   const PARTS = {
+    /* The list under the words: its name, what the database counted, the records, and all of them on a press. */
     records(m, i, k) {
       const all = m.records.map(App.rec).filter(Boolean),
         open = A.open['all' + k],
-        gone = m.records.length - all.length
-      return html`${all.length ? answers(open ? all : all.slice(0, FEW)) : ''}${all.length > FEW || m.view ? html`<div class="acts" data-key="more">${all.length > FEW ? html`<button class="btn" data-do="askopen" data-k="all${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}${m.view && T[m.view.type] ? html`<button class="btn" data-do="aslist" data-i="${i}">${icon('table')}Open as a list</button>` : ''}</div>` : ''}${gone ? html`<p class="hint" data-key="gone">${plural(gone, 'record')} in this answer ${gone === 1 ? 'is' : 'are'} no longer saved.</p>` : ''}`
+        gone = D.loaded ? m.records.length - all.length : 0,
+        says = counted(m),
+        view = m.view && T[m.view.type]
+      return html`<section class="listed" data-key="table" aria-label="${m.title || 'Records'}">${says || m.title || view ? html`<header><div>${m.title ? html`<h3>${days(m.title)}</h3>` : ''}${says ? html`<p>${inline(says)}</p>` : ''}</div>${view ? html`<button class="btn quiet" data-do="aslist" data-i="${i}">${icon('table')}<span>Open as a list</span></button>` : ''}</header>` : ''}${all.length ? answers(open ? all : all.slice(0, FEW)) : ''}${all.length > FEW ? html`<button class="more" data-do="askopen" data-k="all${k}" aria-expanded="${!!open}">${open ? 'Show fewer' : `Show all ${all.length.toLocaleString('en-US')}`}${icon('down')}</button>` : ''}${gone ? html`<p class="hint" data-key="gone">${plural(gone, 'record')} in this answer ${gone === 1 ? 'is' : 'are'} no longer saved.</p>` : ''}${m.unseen ? html`<p class="hint" data-key="unseen">${m.unseen}</p>` : ''}</section>`
     },
-    unseen: (m) => html`<p class="hint" data-key="unseen">${m.unseen}</p>`,
+    unseen: (m) => (m.records?.length ? '' : html`<p class="hint" data-key="unseen">${m.unseen}</p>`),
     /* Changes: what is there now beside what it becomes. Nothing is saved until a person says so, and it can go back. */
     items(m, i) {
       const left = m.items.filter((x) => !x.saved),
@@ -674,6 +717,9 @@
       : m.error
   const trouble = (m, i, last) =>
     html`<section class="outage" data-key="outage" role="status">${icon('clock')}<div><h3>${why(m) ? `${reason(m)}.` : 'That question got no answer.'}</h3><p>${told(m)}${last ? ' These can be answered from your records now.' : ''}</p></div>${last ? html`<button class="btn" data-do="askagain" data-i="${i}">${icon('refresh')}Try again</button>` : ''}</section>`
+  /* A text to send, as it is to be sent. */
+  const draft = (i, k) => (text, n) =>
+    html`<section class="sendable" aria-label="Text to send"><header><span>${icon('write')}Draft</span><button class="btn quiet" data-do="askcopy" data-i="${i}" data-n="${n}">${icon(copied === `${k}:${n}` ? 'check' : 'copy')}${copied === `${k}:${n}` ? 'Copied' : 'Copy'}</button></header><div>${prose(text)}</div></section>`
   const tools = (l) => html`<div class="asktools" data-key="tools">${l}</div>`
   /* After a copy the button is a check for a moment. */
   let copied = '',
@@ -702,7 +748,7 @@
               .filter((x) => x.q !== t.messages[i - 1].text)
               .slice(0, 3)
           : []
-    return html`<div class="them"><div class="worked" data-key="worked">${work(m, t.messages[i - 1], k)}</div>${m.found ? tally(m.found, k) : ''}${m.text ? html`<div class="said ${m.live ? 'coming' : ''}" data-key="said">${prose(drawn(m))}</div>` : ''}${m.live ? '' : Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
+    return html`<div class="them"><div class="worked" data-key="worked">${work(m, t.messages[i - 1], k)}</div>${m.found && !ofList(m) ? tally(m.found, k) : ''}${m.text ? html`<div class="said ${m.live ? 'coming' : ''}" data-key="said">${prose(drawn(m), draft(i, k))}</div>` : ''}${m.live ? '' : Object.entries(PARTS).map(([p, f]) => (m[p] && (!Array.isArray(m[p]) || m[p].length) ? f(m, i, k) : ''))}
       ${m.error ? trouble(m, i, last) : ''}${m.live ? '' : m.error ? '' : tools(html`${m.text || m.found ? copyTool(k, i, 'Copy the answer') : ''}${last ? tool('askagain', i, 'refresh', 'Try again') : ''}`)}
       ${last && !m.live && next.length ? asks(next, 'Ask next') : ''}</div>`
   }
@@ -716,7 +762,7 @@
      shows what was asked and how the answer starts. */
   function framed(log, t) {
     const l = t ? t.messages.map((m, i) => [m, t.messages[i + 1]]).filter(([m]) => m.who === 'you') : []
-    return html`<div class="logframe"><div class="chatlog">${log}</div>${l.length > 1 ? html`<nav class="rail" aria-label="Questions in this chat">${l.map(([m, a], i) => html`<button data-do="askgo" data-i="${i}" data-key="mark-${i}" aria-label="${m.text}" aria-current="false"><span class="ahead" aria-hidden="true"><b>${m.text}</b><span>${a?.live ? 'Working on it' : (a?.text || a?.error || '').replace(/\*\*|\[|\]\([^)\s]*\)/g, '').slice(0, 240)}</span></span></button>`)}</nav>` : ''}${t ? html`<button type="button" class="further off" data-do="askend" data-tip="To the end" aria-label="Go to the end of the answer">${icon('down')}</button>` : ''}</div>`
+    return html`<div class="logframe"><div class="chatlog">${log}</div>${l.length > 1 ? html`<nav class="rail" aria-label="Questions in this chat">${l.map(([m, a], i) => html`<button data-do="askgo" data-i="${i}" data-key="mark-${i}" aria-label="${m.text}" aria-current="false"><span class="ahead" aria-hidden="true"><b>${m.text}</b><span>${a?.live ? 'Working on it' : clean(a?.text || a?.found || a?.error || '').slice(0, 240)}</span></span></button>`)}</nav>` : ''}${t ? html`<button type="button" class="further off" data-do="askend" data-tip="To the end" aria-label="Go to the end of the answer">${icon('down')}</button>` : ''}</div>`
   }
 
   /* ---- The box ---- */
@@ -871,7 +917,7 @@
     if (!Data.can.ask)
       return html`${bar}<div class="page">${App.empty('Ask is not connected yet', 'It needs the CRM’s own server. Everything else here works without it.')}</div>`
     return html`${bar}<div class="askpage">${A.side ? html`<div class="chats" role="dialog" aria-label="Past chats">${past()}</div>` : ''}
-      <section class="talk ${begin ? 'begin' : ''}" aria-label="Conversation">${begin ? html`<div class="opening"><h2 class="greet">${name ? `Hello, ${name}. What do you want to know?` : 'What do you want to know?'}</h2>${asks(starts(), 'Questions to start with')}</div>` : framed(gone ? App.empty('That conversation is gone', 'It was deleted, or it belongs to another person.', html`<button class="btn" data-do="asknew">Start a new one</button>`) : t ? talk(t) : '', t)}${composer(false, !!t)}${fine()}</section></div>`
+      <section class="talk ${begin ? 'begin' : ''}" aria-label="Conversation">${begin ? html`<div class="opening"><h2 class="greet">${name ? `Hello, ${name}. What do you want to know?` : 'What do you want to know?'}</h2>${asks(starts(), 'Questions to start with')}${bigger().length ? html`<ul class="bigger" aria-label="What else it can do">${bigger().map((q) => html`<li><button data-do="asknext" data-q="${q}">${q}</button></li>`)}</ul>` : ''}</div>` : framed(gone ? App.empty('That conversation is gone', 'It was deleted, or it belongs to another person.', html`<button class="btn" data-do="asknew">Start a new one</button>`) : t ? talk(t) : '', t)}${composer(false, !!t)}${fine()}</section></div>`
   }
   screen('ask', draw, {
     enter: (arg) => {
@@ -1090,17 +1136,22 @@
       box(true).focus()
     },
     askcopy: async (e) => {
-      const m = said(e)
+      const m = said(e),
+        n = e.dataset.n, // of one text to send
+        k = (here(e).id || 'now') + e.dataset.i,
+        rows = (m.records || []).map(App.rec).filter(Boolean).map(listed),
+        words = clean([rows.length ? '' : m.found, m.text].filter(Boolean).join('\n')),
+        head = [m.title, clean(counted(m))].filter(Boolean).join(': ')
       App.acts.copy({
         dataset: {
-          text: [
-            [m.found, m.text].filter(Boolean).join('\n').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6} +/gm, '').replace(/\[([^\]\n]+)\]\((https?:[^)\s]*)\)/g, '$1 ($2)').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1'),
-            ...(m.records || []).map(App.rec).filter(Boolean).map(listed),
-          ].join('\n'),
-          say: m.who === 'you' ? 'Question copied.' : 'Answer copied.',
+          text:
+            n === undefined
+              ? [words, rows.length && [head, ...rows].filter(Boolean).join('\n')].filter(Boolean).join('\n\n')
+              : clean(toSend(m.text)[n]),
+          say: n !== undefined ? 'Draft copied.' : m.who === 'you' ? 'Question copied.' : 'Answer copied.',
         },
       })
-      copied = (here(e).id || 'now') + e.dataset.i
+      copied = n === undefined ? k : `${k}:${n}`
       render()
       pop(e.querySelector('svg'))
       clearTimeout(copiedFor)

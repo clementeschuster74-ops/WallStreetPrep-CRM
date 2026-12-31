@@ -101,7 +101,8 @@ it came from only when that is not where most of the record came from; that is s
 ## Ask's page
 
 The bar to write in is always at the bottom, and answers fill the room above it. A new chat starts with a greeting and
-four question cards (`.opening`), each worked out from the records, so they can be answered without the assistant too.
+four question cards (`.opening`), each worked out from the records, so they can be answered without the assistant too. Under
+them stand three things only the assistant can do (`bigger`), while it is there.
 
 At the top right are New chat (`.newchat`), where every page has its main action, and Past chats (`.talkbar`), which opens the earlier ones (`.chats`): a menu over the
 page with a search box, where a chat can also be renamed or deleted. Escape or a click beside it closes it.
@@ -229,7 +230,7 @@ on the screen come 48 at a time (`pictures` in `js/app.js`), so that a press nev
   | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
   | `thread: {id, title}`                                    | First. The conversation this belongs to                                                             |
   | `step: "..."`                                            | What it is doing now                                                                                |
-  | `text: "..."`                                            | The next piece of the answer. Light Markdown: paragraphs, headings, lists in lists, `**bold**`, `*slanted*`, a table, `[name](#ID)` and links to saved pages |
+  | `text: "..."`                                            | The next piece of the answer. Light Markdown: paragraphs, headings, lists in lists, `**bold**`, `*slanted*`, a table, `[name](#ID)` and links to saved pages. Lines that begin with `>` are a text to send, in a box with Copy |
   | `thought: 8`                                             | Seconds until its first word, for the line over the answer                                          |
   | `redo: true`                                             | The words so far were no answer yet: take them away. New ones follow                                |
   | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing                       |
@@ -238,6 +239,7 @@ on the screen come 48 at a time (`pictures` in `js/app.js`), so that a press nev
   | `next: ["..."]`                                          | Follow-up questions to offer                                                                        |
   | `plain: {why, back}`                                     | The answer came from the records on this machine, without the assistant, which never sees it        |
   | `found: "..."`                                           | What the database found on every record: how many fit, or a table. Of a long table the top is drawn, with a button for the rest |
+  | `title: "..."`                                           | The name of the list, over it with its count                                                       |
   | `unseen: "..."`                                          | Says how many records were kept from the assistant, so that its answer leaves out                   |
   | `stopped`, `error` with `why` and `back`                 | How it ended, when not well. `next` then holds questions the records can answer                     |
 

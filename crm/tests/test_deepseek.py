@@ -14,16 +14,17 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / 'engine')]
 import ask
 import brief
+import checked
 import database
 import deepseek
 import store
 from store import Store
 
 SAID = 'One is open.'
-call = lambda name, **given: (name, json.dumps(given))
+call = lambda tool, **given: (tool, json.dumps(given))
 turn = lambda *calls, text='', end='': dict(text=text, calls=calls, end=end or ('tool_calls' if calls else 'stop'))
-look = lambda sql='SELECT id, "Program name" FROM programs', doing='Checking which programs are open', limit=50: call('look', doing=doing, sql=sql, limit=limit)
-show = lambda sql, records=(), view=None: call('show', sql=sql, records=list(records), view=view)
+look = lambda sql='SELECT id, "Program name" FROM programs', doing='Checking which programs are open', limit=50, name='': call('look', doing=doing, name=name, sql=sql, limit=limit)
+show = lambda sql, records=(), view=None, title='': call('show', sql=sql, title=title, records=list(records), view=view)
 
 
 def stream(t):
@@ -126,7 +127,7 @@ class Asked(unittest.TestCase):
         self.assertEqual((first['messages'][0], first['tools']), (last['messages'][0], last['tools']))  # what comes first stays the same, so DeepSeek reads it once
 
     def test_the_answer_comes_as_it_is_written(self):
-        words = 'Pell River is the one to go for, because it is open now and its deadline is known. ' * 4 + f'See [its program](#{self.program}).'
+        words = 'Pell River is the one to go for, because it is open now and its deadline is known. ' * 12 + f'See [its program](#{self.program}).'
         got = self.ask('Which firm would you go for?', turn(text=words))
         self.assertEqual(got['text'], words)
         pieces = [p['text'] for p in self.parts if 'text' in p]
@@ -213,7 +214,7 @@ class Asked(unittest.TestCase):
         count = turn(show('SELECT "Firm", count(*) AS "Open programs" FROM programs GROUP BY "Firm" ORDER BY 2 DESC'))
         got = self.ask('Best firm by open ones?', count, turn(text='Only 7 programs are open. Start with the firm that has the most. Apply by Jan 10.'))
         self.assertEqual(got['found'], '| Firm | Open programs |\n| --- | --- |\n| Hidden Harbor | 3 |\n| Pell River | 1 |\n\nCounted over every saved record: 4 in all.')
-        self.assertEqual(got['text'], 'Start with the firm that has the most. Apply by Jan 10.')  # 7 is in no row of the full table
+        self.assertEqual(got['text'], 'Apply by Jan 10.')  # 7 is in no row of the full table, and who has the most may be another one there
         self.assertIn('Its words are about the ones it can', got['unseen'])
         for n, many in ((1, 'Lower'), (2, 'Upper'), (3, 'Outer')):
             self.add('school', {'School': f'{many} Quay College', 'Analysts at top banks': str(n * 10), 'Country': 'United States', 'Website domain': f'{many.lower()}.example'}, 'XLSX' if n > 1 else 'QZX')
@@ -225,6 +226,10 @@ class Asked(unittest.TestCase):
         self.assertNotIn('Upper', self.sent[-1][2])
         self.assertIn('call none of them the most', self.told()[0]['shown'])
         self.assertEqual((got.get('text', ''), 'can’t see 2 of these 3 rows' in got['unseen']), ('', True))  # what is true of one row is not true of the table
+        quays = look('SELECT "School" FROM universities WHERE "School" LIKE \'%Quay%\' ORDER BY 1', name='quays')
+        got = self.ask('Which school is best?', turn(show(rank)), turn(quays), turn(text='Lower Quay is first. The ones by the water: {quays}.'))
+        self.assertEqual(got['text'], 'The ones by the water: Lower Quay College, Outer Quay College, Upper Quay College.')  # what the CRM fills in is known
+        self.assertNotIn('Upper', self.sent[-1][2])
         got = self.ask('Best firm by its events?', turn(show('SELECT count(*) AS n FROM calendar')), turn(text='There are 0, which 7 people asked about.'))
         self.assertEqual((got['text'], 'unseen' in got), ('There are 0, which 7 people asked about.', False))  # nothing is hidden there, so they stand
 
@@ -287,6 +292,70 @@ class Asked(unittest.TestCase):
         self.assertNotIn('Oslo', self.sent[-1][2])
         saved = brief.lookup.Saved(self.store.for_ask(), dt.date(2026, 12, 26))
         self.assertEqual(brief.named('Which programs close this week in the river north area?', saved), [])
+
+    def more(self):
+        """Three open programs of a firm that the assistant can't see, and one of the firm it can."""
+        for n in range(3):
+            self.add('program', {'Firm': 'Hidden Harbor', 'Program name': f'No{n} Hidden Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened', 'Location': 'Boston, MA', 'Deadline': f'2099-01-1{n}'}, 'XLSX')
+
+    def test_a_number_in_the_words_counts_every_record(self):
+        self.more()
+        named = lambda sql, name: turn(look(sql, name=name))
+        got = self.ask('Draft a word on what is open', named('SELECT count(*) AS n FROM programs', 'all_open'), turn(text='In all, in the part I can read, **{all_open}** programs are open. Go for {nothing} first. Apply early.'))
+        self.assertEqual(got['text'], 'In all **4** programs are open. Apply early.')  # a name that no look has says nothing
+        self.assertEqual(ask.load(self.store)['threads'][0]['messages'][-1]['told'], 'In all **1** programs are open. Apply early.')
+        self.ask('And then?', turn(text=SAID), thread=got['thread']['id'])
+        self.assertIn('**1** programs are open', self.sent[-1][2])  # what it reads again holds only what it could see
+        self.assertNotIn('**4**', self.sent[-1][2])
+        table = turn(look('SELECT id, "Program name", "Deadline" FROM programs ORDER BY "Deadline" DESC LIMIT 3', name='last'))
+        got = self.ask('Draft a word on what is open', table, turn(text='These close last:\n\n{last}\n\nApply early.'))
+        self.assertRegex(got['text'], r'^These close last:\n\n+\| Program name \| Deadline \|\n\| --- \| --- \|\n\| \[No2 Hidden Analyst\]\(#PRG-\w+\) \| 2099-01-12 \|\n(.*\n){2}\n+Apply early\.$')
+        got = self.ask('Which are open?', turn(show('SELECT id FROM programs', title='Open now')), turn(text='{count} are open, all of them in 2028.'))
+        self.assertEqual((got['text'], got['title']), ('4 are open, all of them in 2028.', 'Open now'))
+        self.assertNotIn('Hidden', ''.join(body for *_, body in self.sent))
+
+    def test_what_it_says_of_the_whole_holds_for_the_whole(self):
+        self.more()
+        boston = 'SELECT id FROM programs WHERE "Location" LIKE \'%Boston%\' AND "Program name" LIKE \'%Analyst%\''
+        for sql, wrote, reads in (
+                ('SELECT id FROM programs', 'There are 1 open programs to see. Apply early.', 'Apply early.'),
+                ('SELECT id FROM firms WHERE "Firm" = \'Pell River\'', 'In all 9 firms fit. It is a lot. Apply early.', 'Apply early.'),  # and what goes on about it
+                ('SELECT id FROM programs', 'Seven open programs close soon. **All 7 programs** are rolling, and those 7 ask for 12 lines (7).', 'Several open programs close soon. **These programs** are rolling, and those ask for 12 lines.'),
+                ('SELECT id FROM programs', 'Pell’s six New York roles close soon, and most of the 23 are rolling. No deadline is saved.', 'Pell’s New York roles close soon, and most of them are rolling. No deadline is saved.'),
+                ('SELECT id FROM programs', 'No firm asks for it.', 'No firm I can see asks for it.'),
+                ('SELECT id FROM programs', 'Pell River has the only open program. Apply early.', 'Pell River has the only open program I can see. Apply early.'),
+                ('SELECT id FROM programs', '### In short\n\n- Only 7 open programs fit.\n- Just 8 open programs do not.\n\n### What to do\n\nApply early.', '### What to do\n\nApply early.'),
+                ('SELECT id FROM programs', 'Look at these:\n\n- Only 7 open programs fit.\n\nApply early.', 'Apply early.'),
+                ('SELECT id FROM programs', 'Look at these:\n\n- **When.** Only 7 open programs close.\n- **Where.** New York.\n', 'Look at these:\n\n- **Where.** New York.'),
+                ('SELECT id FROM programs', 'Two firms stand out: [Pell](#{0}) and [Pell River](#{0}).', 'Two firms stand out: [Pell](#{0}) and [Pell River](#{0}).')):
+            self.assertEqual(self.ask('Draft a word on it', turn(look(sql)), turn(text=wrote.format(self.pell)))['text'], reads.format(self.pell), wrote)
+        got = self.ask('Draft a word on Boston', turn(look(boston)), turn(text='I can see no analyst program in Boston. Apply early.'))
+        self.assertRegex(got['text'], r'^\*\*3 programs\*\* fit\. They are \[No0 Hidden Analyst\]\(#PRG-\w+\), .* Apply early\.$')
+        self.assertNotIn('Hidden', ask.load(self.store)['threads'][0]['messages'][-1]['told'])
+        got = self.ask('Draft a word on it', turn(look()), turn(text='There are only 7 open programs.'), turn(text='Apply early.'))
+        self.assertEqual((got['text'], 'got none of that' in self.sent[-1][2]), ('Apply early.', True))  # nothing of it could stand, so it writes again
+
+    def test_none_open_and_nobody_by_that_name(self):
+        self.store.add([dict(id='c1', kind='change', type='program', record=self.program, label='', field='Status', old='Opened', value='Closed', source='', by='QZX', at=self.at)], approve=True)
+        got = self.ask('Which would you take?', turn(show('SELECT id FROM programs WHERE "Status" = \'Opened\'')), turn(text='Take the next one.'))
+        self.assertEqual((got['records'], got['found']), ([self.program], 'None is open now. **1 program** fits otherwise, 1 closed.'))
+        got = self.ask('Which would you take?', turn(show('SELECT id FROM programs WHERE "Firm" LIKE \'%Pele Rivers%\'')), turn(text='Take another.'))
+        self.assertEqual((got.get('records'), got['found']), (None, 'The CRM has no firm called “Pele Rivers”. Saved names like it: Pell River.'))
+
+    def test_days_and_classes_are_put_right(self):
+        today = dt.date.today()
+        y = today.year + (today.month > 6)
+        c = checked.Checked(None, False, {})
+        say = lambda x: c.again() or c.add(x) + c.end()
+        soon, now = today + dt.timedelta(3), today.isoformat()
+        self.assertEqual(say(f'It closes today, {soon}. It closes today, {now}.'), f'It closes {soon}. It closes today, {now}.')
+        self.assertEqual(say(f'Current juniors apply for Summer {y + 1}. Current juniors apply for Summer {y}.'), f'Current sophomores apply for Summer {y + 1}. Current juniors apply for Summer {y}.')
+
+    def test_the_words_are_the_same_however_they_come(self):
+        text = 'Go to J.P. Morgan at 5.30 p.m. first. **Why.** It pays.\n\n### Then\n\n1. Apply now. It helps.\n2. Wait\n   for it.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n> Hi all. See [it](#PRG-0001).\n>\n> Bye.\n\nLast words:'
+        for size in (1, 3, 8, 1000):
+            c = checked.Checked(None, False, {})
+            self.assertEqual(''.join([*(c.add(text[i:i + size]) for i in range(0, len(text), size)), c.end()]), text.replace('[it](#PRG-0001)', 'it'), size)
 
     def test_pay_is_put_on_one_scale(self):
         for pay, a_week in (('$110,000 a year', 2115), ('$90,000 to $104,000 annualized', 2000), ('$40 to $60 an hour', 2400), ('$22-$25/hr; Summer Bonus: $5,000', 1000), ('$100,000 total for the 10-week program', 10000), ('$25,000 a month', 5769),

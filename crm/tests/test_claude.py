@@ -16,7 +16,7 @@ import claude
 import database
 from store import Store
 
-SAID = dict(sql='', text='One is open.', records=[], next=[], view=None, items=[])
+SAID = dict(title='', sql='', numbers=[], text='One is open.', records=[], next=[], view=None, items=[])
 LOOK = dict(doing='', sql='SELECT * FROM programs', limit=50)
 looks = lambda *tables: dict(type='assistant', message=dict(content=[dict(type='text', text='Let me see.'), *(dict(type='tool_use', name='mcp__crm__look', input=dict(LOOK, sql=f'SELECT * FROM {t}')) for t in tables)]))
 result = lambda said=None, **k: dict(dict(type='result', is_error=False, result='', structured_output=said), **k)

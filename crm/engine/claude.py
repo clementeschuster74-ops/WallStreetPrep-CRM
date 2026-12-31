@@ -101,6 +101,7 @@ def run(folder, asked, step, alive, schema, model='', seconds=300):
 # ---- The tool, as Claude Code starts it ----
 def serve(folder):
     spec = deepseek.tools({'properties': dict.fromkeys(('records', 'view', 'items'), {})})[0]['function']
+    spec['parameters'] = dict(spec['parameters'], properties={k: v for k, v in spec['parameters']['properties'].items() if k != 'name'}, required=[k for k in spec['parameters']['required'] if k != 'name'])  # its numbers stand beside its answer
     for line in sys.stdin:
         ask = json.loads(line)
         what, given = ask.get('method'), ask.get('params') or {}
