@@ -147,6 +147,49 @@ class Asked(unittest.TestCase):
         got = self.ask('Which firm would you go for?', turn(text='Half an answer, and then the line went dead on the way. ' * 5, end='cut'), turn(text=SAID))
         self.assertEqual((got['text'], got['redo']), (SAID, True))
 
+    def test_an_answer_that_came_with_its_list_is_not_written_twice(self):
+        words = f'[Pell River](#{self.pell}) is open now, and it is the one to go for because its deadline is known. ' * 2 + 'Send yours this week, while there is room, and keep a copy of what you sent.'
+        listed, whole = show('SELECT id FROM programs', title='Open'), words + '\n\nNext: What closes first?'
+        got = self.ask('Which should I pick?', turn(look()), turn(listed, text=whole), turn(text='A third call. ' * 20))
+        self.assertEqual((got['text'], got['next'], got['records'], len(self.sent)), (words, ['What closes first?'], [self.program], 2))
+        kept = ask.load(self.store)['threads'][0]['messages'][-1]
+        self.assertEqual((kept['text'], kept['told']), (words, words))
+        for text, calls in ((words, [listed]), (whole, [listed, look()]), (whole, [show('SELECT nothing FROM programs')])):  # it may not be all of it, it looks further, or there is no list
+            self.sent.clear()
+            got = self.ask('Which should I pick?', turn(*calls, text=text), turn(text=SAID))
+            self.assertEqual((got['text'], len(self.sent)), (SAID, 2))
+        self.sent.clear()
+        self.assertEqual(self.ask('Which are open?', turn(listed, text=whole), turn(text=SAID))['text'], SAID)  # that was written with little thought
+        self.add('program', {'Firm': 'Hidden Harbor', 'Program name': 'Harbor Analyst', 'Cycle': 'Full-time 2027', 'Region': 'US', 'Status': 'Opened'}, 'XLSX')
+        self.sent.clear()
+        got = self.ask('Which job should I pick?', turn(show("SELECT id FROM programs WHERE \"Kind\" = 'Full-time'"), text=whole), turn(text='Look at the list first.'))
+        self.assertEqual(len(self.sent), 2)  # it saw nothing of that list when it wrote
+
+    def test_a_plain_question_is_looked_up_quickly_and_answered_with_care(self):
+        effort = lambda: [json.loads(x[2])['reasoning_effort'] for x in self.sent]
+        self.ask('Which programs are open?', turn(look()), turn(look('SELECT id FROM firms')), turn(show('SELECT id FROM programs', title='Open')), turn(text=SAID))
+        self.assertEqual(effort(), ['low', 'low', 'low', 'high'])
+        self.assertEqual(['time' in t for t in self.told()], [False, True, False])  # it is told once that someone waits, and not when its list is there
+        self.sent.clear()
+        self.ask('Which programs should I apply to?', turn(look()), turn(look('SELECT id FROM firms')), turn(text=SAID))
+        self.assertEqual((effort(), ['time' in t for t in self.told()]), (['high'] * 3, [False, False]))
+        self.sent.clear()
+        self.ask('Which programs are open?', *[turn(look(f'SELECT id FROM programs LIMIT {n}')) for n in range(1, 7)], turn(text=SAID))
+        self.assertEqual(effort(), ['low'] * 5 + ['high'] * 2)  # one that is not so plain after all
+        for q in ('What closes this week?', 'Tell me about Pell River', 'Do most programs ask for a cover letter?', 'How many firms have a full-time job open?'):
+            self.assertTrue(ask.plain(q), q)
+        for q in ('Compare Pell River and Hidden Harbor', 'Why did it close?', 'Write a note about what closes', 'What is open for sophomores?', 'Is a second-year eligible?', 'Set the deadline to Jan 5', 'Which one is best? ' * 9):
+            self.assertFalse(ask.plain(q), q)
+
+    def test_early_words_stay_until_there_are_others(self):
+        self.ask('Which firm would you go for?', turn(look(), text='A long thought that looked like an answer at first. ' * 5), turn(look('SELECT id FROM firms')), turn(text=SAID))
+        keys = [k for p in self.parts for k in p]
+        at = keys.index('redo')
+        self.assertEqual((keys.count('redo'), keys[at + 1:at + 3]), (1, ['thought', 'text']))
+        self.assertIn('step', keys[keys.index('text'):at])  # it looked further, and nothing went blank meanwhile
+        got = self.ask('Which firm would you go for?', turn(look(), text='A long thought that looked like an answer at first. ' * 5), turn(end='cut'), turn(end='cut'), turn(end='cut'))
+        self.assertEqual((got['plain']['why'], got['text']), ('failed', '2 firms are saved.'))  # nor do they stand when it never comes to an answer
+
     def test_a_call_that_fails_on_the_way_is_made_again(self):
         self.codes = [503, 429]
         self.assertEqual(self.ask('Draft an email', turn(text=SAID))['text'], SAID)
