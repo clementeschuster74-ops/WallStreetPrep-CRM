@@ -431,7 +431,9 @@ button.work:hover {
 .said :is(p, li, td) a:hover {
   text-decoration: underline;
 }
-.answer-table {
+.answer-table,
+.listed,
+.sendable {
   border: 1px solid var(--line-2);
   border-radius: var(--R);
   overflow: hidden;
@@ -454,6 +456,79 @@ button.work:hover {
 .said .mini-table td:first-child {
   color: var(--strong);
   font-weight: 500;
+}
+/* A text to send, in a box of its own */
+.sendable > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 4px 4px 4px var(--in);
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: var(--t);
+  line-height: 20px;
+}
+.sendable > header span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sendable > div {
+  display: grid;
+  gap: 12px;
+  max-width: 680px;
+  padding: var(--in);
+}
+/* The records under an answer: what the list holds, the records, and all of them on a press */
+.listed > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 8px 8px var(--in);
+}
+.listed > header h3 {
+  font-size: var(--t);
+  line-height: 20px;
+  font-weight: 600;
+}
+.listed > header p {
+  color: var(--muted);
+}
+.listed > header strong {
+  font-weight: 500;
+  color: var(--strong);
+}
+.listed > header .btn {
+  flex: none;
+}
+.listed > .more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 40px;
+  border-top: 1px solid var(--line);
+  color: var(--strong);
+  font-weight: 500;
+}
+.listed > .more:hover {
+  background: var(--hover);
+}
+.listed > .more .icon {
+  color: var(--muted);
+  transition: rotate 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.listed > .more[aria-expanded='true'] .icon {
+  rotate: 180deg;
+}
+.listed > .hint {
+  padding: 8px var(--in);
+  border-top: 1px solid var(--line);
 }
 .mini-table {
   width: 100%;
@@ -762,6 +837,35 @@ button.work:hover {
   text-align: start;
 }
 
+/* What it can do besides finding: said quieter, under what is due now. */
+.bigger {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 768px;
+  margin: 0 auto auto;
+  padding: 0 24px 24px;
+}
+.opening:has(.bigger) > .asks {
+  margin-bottom: 0;
+  padding-bottom: 12px;
+}
+.bigger button {
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: 10px var(--in);
+  border-radius: var(--R);
+  background: var(--soft);
+  color: var(--muted);
+  text-align: start;
+}
+.bigger button:hover {
+  background: var(--hover);
+  color: var(--strong);
+}
+
 /* Beside another screen: the same, in a narrow column */
 .chat .composer {
   padding-inline: 12px;
@@ -854,6 +958,42 @@ button.work:hover {
   .messages .wide tbody tr td {
     min-width: 0;
   }
+  /* Of a program, where it is, how it stands and when it closes say themselves what they are: they share a line. */
+  .messages .found.short tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding-inline: calc(var(--in) + 28px) var(--in);
+  }
+  .messages .found.short td {
+    flex: none;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  .messages .found.short td:first-child {
+    flex: 1 0 100%;
+    margin-left: -28px;
+  }
+  .messages .found.short td:nth-child(2) {
+    order: 1;
+    color: var(--muted);
+  }
+  .messages .found.short td::before,
+  .messages .found.short td.none {
+    display: none;
+  }
+  .listed > header {
+    align-items: flex-start;
+    padding-block: 12px;
+  }
+  .listed > header .btn > span {
+    display: none;
+  }
+  .listed > header .btn {
+    margin-block: -6px;
+  }
   /* Long names, as when two things are compared, stand over their values. */
   .messages .over td + td {
     flex-direction: column;
@@ -907,6 +1047,14 @@ dialog.memory {
   }
   .opening .asks .tile-icon + span + small {
     padding-left: 0;
+  }
+  .bigger {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding-inline: calc(12px - var(--kept, 0px));
+  }
+  .opening:has(.bigger) > .asks {
+    padding-bottom: 8px;
   }
   .outage {
     flex-wrap: wrap;

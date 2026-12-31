@@ -296,6 +296,8 @@ def read(question, saved, about=None, base=None):
     either = []
     for words in sorted(saved.names, key=len, reverse=True):
         if f' {words} ' in w.text:
+            if words in ('spring', 'summer', 'fall', 'winter') and set(saved.names[words]) == {'place'}:
+                continue  # Spring is also a town, but nobody means it
             w.take(re.escape(words))
             either.append((words, saved.names[words]))
     # What it is about

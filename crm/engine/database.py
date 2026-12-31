@@ -4,6 +4,7 @@ It is made twice for a question. The assistant gets one with only what it may re
 CRM then runs that query itself on the other, which holds every record. So whatever fits the query is in the answer, also what
 the assistant did not notice or may not see, and none of that is sent anywhere. Both can only be read.
 """
+import contextlib
 import difflib
 import re
 import sqlite3
@@ -11,7 +12,7 @@ import time
 from collections import Counter
 
 import lookup
-from intake import TYPES, name_of
+from intake import TYPES, fold, name_of, title_of
 
 SECONDS, ROWS = 5, 25  # for one query, and shown of one that counts
 MOST, LONGEST = 50_000, 10_000_000  # rows of one query, and bytes of one value: tables put together without a join would fill the memory
@@ -94,7 +95,7 @@ def described(tables_, types=TYPES, choices={}):
 
 def make(path, tables_):
     """Writes them to a new database at `path`, or in memory."""
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, check_same_thread=False)  # it is made while the assistant thinks
     for name, (names, rows) in tables_.items():
         db.execute(f'CREATE TABLE {quoted(name)} ({", ".join(quoted(n) + (" INTEGER" if n == "Pay a week" else " TEXT COLLATE NOCASE") for n in names)})')
         db.executemany(f'INSERT INTO {quoted(name)} VALUES ({", ".join("?" * len(names))})', rows)
@@ -154,7 +155,7 @@ def ask(db, sql):
 
 
 def opened(path):
-    db = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)
+    db = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True, check_same_thread=False)
     db.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)  # otherwise a column with a letter wrong is read as a text, and the query quietly finds nothing
     return db
 
@@ -216,6 +217,157 @@ def ranks(names, sql):
     return len(names) > 2 and bool(re.search(r'(?i)\bdesc\b', first)) and not re.search(r'(?i)deadline|opened|date|^\W*(?:\w+\.)?"?at\b|starts|years?\b|checked', first)
 
 
+def saved_names(db):
+    """Every firm and university named in it."""
+    out = set()
+    for table, field in (('firms', 'Firm'), ('universities', 'School'), ('programs', 'Firm'), ('clubs', 'School')):
+        with contextlib.suppress(sqlite3.Error):  # what Ask may not see has no table
+            out.update(x for x, in db.execute(f'SELECT DISTINCT {quoted(field)} FROM {quoted(table)}') if x)
+    return out
+
+
+def nobody(db, sql):
+    """For a query about a firm or a university that is not saved: a sentence that says so, with names like it. Otherwise ''."""
+    names = None
+    for field, said in re.findall(r"""(?i)"(Firm|School)"\s*(?:=|LIKE)\s*'%?([^'%]{3,})%?'""", sql):
+        names = names or {fold(x): x for x in saved_names(db)}
+        want = fold(lookup.SHORT.get(fold(said), said))
+        if want and not any(want in n for n in names):
+            like = [names[n] for n in difflib.get_close_matches(want, names, 3, .72)]
+            return f'The CRM has no {"firm" if field.lower() == "firm" else "university"} called “{said}”.' + (f' Saved names like it: {", ".join(like)}.' if like else ' Check the spelling, or add it first.')
+    return ''
+
+
+def unnumbered(names, rows):
+    """A table without a first column that only numbers its rows."""
+    if len(names) > 2 and re.fullmatch(r'(?i)#|no\.?|rank|row|place|position', names[0].strip()) and [r[0] for r in rows] == list(range(1, len(rows) + 1)):
+        return names[1:], [r[1:] for r in rows]
+    return names, rows
+
+
+def first_of(names, rows, known):
+    """Who comes first in a table that ranks firms or universities (`known`) by its first number, in a sentence, or ''."""
+    if names and names[0].lower() == 'id':
+        names, rows = names[1:], [r[1:] for r in rows]
+    names, rows = unnumbered(names, rows)
+    whole = lambda x: x if isinstance(x, int) else int(x.replace(',', '')) if isinstance(x, str) and re.fullmatch(r'\d[\d,]*', x) else None
+    at = next((i for i in range(1, len(rows[0]) if rows else 0) if None not in (n := [whole(r[i]) for r in rows]) and n == sorted(n, reverse=True) and n[0] > n[-1]), 0)  # the column it is ordered by
+    if not at or len(rows) < 5 or not {r[0] for r in rows} <= known:
+        return ''
+    rows = [(r[0], *(whole(x) if i == at else x for i, x in enumerate(r[1:], 1))) for r in rows]
+    what = names[at].replace('_', ' ')
+    of = f' {what.lower()}' if re.fullmatch(r'[a-z -]{5,40}s', what, re.I) else f' ({what.lower()})'
+    return f'**{nice(rows[0][0])}** {"comes first" if rows[0][at] > rows[1][at] else "is among the first"} with {rows[0][at]:,}{of}, then {nice(rows[1][0])} ({rows[1][at]:,}) and {nice(rows[2][0])} ({rows[2][at]:,}).'
+
+
+SPOT = re.compile(r'\{([a-z][a-z0-9_]*)(:list)?\}')
+MANY, TALL, WIDE = 12, 12, 6  # names in one sentence; rows and columns of a table between the words
+
+
+def alone(text, m):
+    """Whether a {name} has a line of its own."""
+    return bool(re.search(r'^[\s>*-]*$', text[:m.start()].split('\n')[-1]) and re.search(r'^[\s*.]*$', text[m.end():].split('\n')[0]))
+
+
+def nice(x):
+    """A value as it stands in a sentence. Days stay as they are: the page writes them out."""
+    return 'blank' if x is None or x == '' else f'{x:,}' if isinstance(x, int) else f'{x:,.1f}'.removesuffix('.0') if isinstance(x, float) else re.sub(r'[|\[\]*{}\s]+', ' ', str(x)).strip()
+
+
+def process(steps):
+    """The interview steps of one firm, as they follow on each other, or '' when these are something else."""
+    if not steps or {r['type'] for r in steps} != {'interview'} or len({r['values'].get('Firm') for r in steps}) > 1:
+        return ''
+    groups = {}
+    for r in sorted(steps, key=lambda r: str(r['values'].get('Step number') or '9').zfill(3)):
+        groups.setdefault(tuple(r['values'].get(k) or '' for k in ('Region', 'Program type', 'Cycle')), []).append(r['values'])
+    if len(groups) > 3:
+        return ''
+    out = []
+    def label(v):
+        step, how = (v.get('Step') or 'Other').replace('Other', ''), v.get('Format') or ''
+        name = f'**{nice(step)}**' + (f' ({how.lower()})' if how and how.lower() not in step.lower() else '') if step else f'**{how}**' if how else ''
+        return name and name + ': '
+    for key, those in groups.items():
+        said = lambda v: nice(v.get('Notes') or '') if v.get('Notes') else ', '.join(filter(None, [v.get('What it tests'), v.get('Length'), 'step not described further']))
+        out += [f'**{", ".join(filter(None, key))}**' if any(key) else '', *(f'{n}. {label(v)}{said(v)}' for n, v in enumerate(those, 1)), '']
+    return '\n'.join(out).strip()
+
+
+GONE = '\0'
+
+
+def heading(name, sql, values):
+    """What stands above a column, when the query calls it `n` or `d`."""
+    if name == 'id' or not name.islower() or len(name) > 3 and name != 'count':
+        return name
+    if all(isinstance(x, int) for x in values):
+        return 'How many'
+    if m := re.search(rf'"([A-Z][^"]+)"[^"]*?(?i:\s+AS)\s+"?{re.escape(name)}"?(?!\w)', sql):
+        return m[1]
+    return 'Day' if all(re.fullmatch(r'\d{4}-\d\d-\d\d', str(x)) for x in values) else name
+
+
+def fill(text, queries, db, records):
+    """`text` with every {name} in it replaced by what that query finds in `db`: a value, some names, a list or a table. A record is linked by its ID."""
+    got = {}
+
+    def found(name):
+        if name not in got:
+            names, rows = ask(db, queries[name])
+            fit = [i for i, n in enumerate(names) if n.lower() == 'id' or not all(str(r[i] or 'http').startswith('http') for r in rows)][:WIDE + 1]  # addresses are behind the names
+            fit = [i for i in fit if names[i].lower() == 'id' or len(rows) == 1 or sum(r[i] is None for r in rows) <= len(rows) / 2] or fit  # a column of blanks says nothing
+            names = [heading(n, queries[name], [r[i] for r in rows[:5]]) for i, n in enumerate(names)]
+            got[name] = [names[i] for i in fit] or names, [[r[i] for i in fit] or r for r in rows]
+        return got[name]
+
+    def linked(names, row):
+        """The cells of a row. Its ID, when it has one, becomes the link of the first of the others."""
+        at = next((i for i, n in enumerate(names) if n.lower() == 'id'), None)
+        cells = [x if len(x) < 160 else x[:159].rsplit(' ', 1)[0] + '…' for x in (nice(x) for x in row)]
+        cells = [x for i, x in enumerate(cells) if i != at]
+        if at is not None and row[at] in records:
+            cells = cells or [re.sub(r'[|\[\]]', ' ', title_of(records[row[at]]))]  # a query for nothing but IDs
+            cells[0] = f'[{cells[0]}](#{row[at]})'
+        return cells
+
+    def spot(m, alone):
+        names, rows = found(m[1])
+        if len(rows) == 1 and len(rows[0]) == 1:
+            return nice(rows[0][0]) if names[0].lower() != 'id' else (linked(names, rows[0]) or [GONE])[0]
+        if not rows:
+            return GONE if not alone else 'Nothing saved fits that.'
+        heads = [(n[:1].upper() + n[1:]).replace('_', ' ') for n in names if n.lower() != 'id']
+        if not alone:
+            cells = list(dict.fromkeys(c[0] for r in rows if any(r) and (c := linked(names, r))))
+            left = len(cells) - MANY
+            return ', '.join(cells[:MANY]) + (f' and {left:,} more' if left > 0 else '')
+        more = f'\n\nAnd {len(rows) - TALL:,} more.' if len(rows) > TALL else ''
+        at = next((i for i, n in enumerate(names) if n.lower() == 'id'), None)
+        if at is not None and (steps := process([x for r in rows if isinstance(x := records.get(r[at]), dict)])):
+            return steps
+        if m[2] and len(heads) < 4 or len(heads) < 2:
+            shown = lambda c: c[0] + (': ' + ', '.join(x for x in c[1:] if x != 'blank') if any(x != 'blank' for x in c[1:]) else '')
+            return '\n'.join(f'- {shown(linked(names, r))}' for r in rows[:TALL] if linked(names, r)) + more
+        line = lambda l: '| ' + ' | '.join(l) + ' |'
+        return '\n'.join([line(heads), line(['---'] * len(heads)), *(line(x[:1].upper() + x[1:] if x == 'blank' else x for x in linked(names, r)) for r in rows[:TALL])]) + more
+    out = []
+    for line in text.split('\n'):
+        quote = re.match(r'(?:\s*>\s?)?', line)[0]
+        m = SPOT.fullmatch(line[len(quote):].strip().strip('*-').strip())
+        if m and m[1] in queries and not (len(found(m[1])[1]) == 1 and len(found(m[1])[1][0]) == 1):
+            said = spot(m, True).split('\n')
+            if quote:  # a text to send: it has no use for links into the CRM
+                said = [quote + re.sub(r'\[([^\]]*)\]\(#[^)]*\)', r'\1', x) for x in said]
+            else:  # a list needs room around it to be one
+                said = ['', *said, '']
+            out += said
+        else:
+            line = SPOT.sub(lambda m: spot(m, False) if m[1] in queries else m[0], line)
+            out.append(line if GONE not in line else ' '.join(x for x in re.split(r'(?<=[.!?])\s+', line) if GONE not in x))  # a sentence about names that are none
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
+
+
 def answer(db, sql, records):
     """({ids of every record that fits, in order}, words for the person) of the assistant's query, on all the records. Raises ValueError."""
     if said := wrong(sql):
@@ -224,6 +376,7 @@ def answer(db, sql, records):
     at = next((i for i, n in enumerate(names) if n.lower() == 'id'), None)
     ids = list(dict.fromkeys(r[at] for r in rows if r[at] in records)) if at is not None else []
     if at is None:
+        names, rows = unnumbered(names, rows)
         if len(rows) == 1 and len(rows[0]) == 1:
             n = rows[0][0]
             return [], f'**{n:,}**, counted over every saved record.' if isinstance(n, int) else table(names, rows)
@@ -238,4 +391,7 @@ def answer(db, sql, records):
     kinds = {records[i]['type'] for i in ids}
     what = lookup.kind_of(kinds.pop(), len(ids)) if len(kinds) == 1 else 'record' if len(ids) == 1 else 'records'
     mixed = lookup.kinds([records[i] for i in ids])
-    return ids, f'**{len(ids):,} {what}** {"fits" if len(ids) == 1 else "fit"}{": " + mixed if mixed else ""}.' + (' All of them are listed below.' if len(ids) > 1 else '')
+    where = Counter(records[i]['values'].get('Status') for i in ids) if {records[i]['type'] for i in ids} == {'program'} else {}
+    said = [f'{where[k]:,} {v}' for k, v in (('Opened', 'open now'), ('Expected', 'expected'), ('Estimated', 'estimated'), ('Closed', 'closed')) if where.get(k)]
+    mixed += '' if set(where) <= {'Opened'} else f'. {", ".join(said) if where["Opened"] else "None is open now" + (": " + ", ".join(said) if said else "")}'
+    return ids, f'**{len(ids):,} {what}** {"fits" if len(ids) == 1 else "fit"}{mixed if mixed[:1] == "." else ": " + mixed if mixed else ""}.' + (' All of them are listed below.' if len(ids) > 1 else '')

@@ -95,10 +95,12 @@ def tools(answer):
     return [
         tool('look', 'Runs one SELECT on records.db and gives back its rows. total counts every row that fits, also those not shown.', shape(
             doing=note(text, 'What you are finding out with this look, in 3 to 8 plain words that begin with a verb, such as "Checking which London programs are open" or "Comparing deadlines at the big banks". The person reads it while they wait: name what they asked about, never a file, table, field or ID, and nothing you do not know yet.'),
+            name=note(text, 'A short name in small letters, such as open_jobs, when you will write what this finds into your answer as {open_jobs}. Otherwise "".'),
             sql=note(text, 'One SELECT on records.db.'),
             limit={'type': 'integer', 'description': f'How many rows to return, 0 to {ROWS}.'})),
         tool('show', 'Puts a list of records, or a table of numbers, in front of the person, with your text. The CRM runs the query on every saved record, also those that are not in your copy, so the list and its count are complete. Only one stands there: a second call takes the place of the first. You get back what your own copy gives.', shape(
             sql=note(text, 'One SELECT on records.db. For a list: SELECT id, in the most useful order, for every record that fits, with no LIMIT. For numbers: the names and counts themselves, with no id, and a plain name for each column (AS "Open programs").'),
+            title=note(text, 'What the list holds, in 2 to 7 words, such as "Closing in the next 14 days". No number. "" for a table of numbers.'),
             records=note(parts['records'], 'IDs of the few you will write about, most useful first. The rest of the list follows them. Empty when none stands out.'),
             view=note(parts['view'], 'When the list is a simple filter of one type, the same filter, so the person can open it as a list: type is the type of record; each `where` names a field and the values it may have. A value can also be "" (blank), "any" (filled in), or for a date "next 14 days" with any number. sort is a field name or "". Otherwise null.'))),
         tool('propose', 'Prepares records to add or change. The person sees them under your answer, the old value beside the new, and saves them with a button. Nothing is saved by you. You get back what cannot be saved as it is, and why; then call it again with everything put right.', shape(
@@ -154,10 +156,10 @@ def post(url, key, body, seconds, heard, gone):
 def run(folder, asked, do, alive, key, schema, model='', url='', seconds=300, names=()):
     """Runs one question on the database in `folder`. Returns the text of the answer, or raises No. `alive` is called about every second.
     `do` has what happens on the way: step(file, words), say(next words of the answer, or None when they were none), and show(given) and
-    propose(given), which give back what the assistant is told. do.part is a reminder that goes with what it finds, or ''. `names`: what records are called, for a query that finds nothing."""
+    propose(given), which give back what the assistant is told; look(given), for a look that ran; and ended(), once all is written: what is wrong with it, or ''. do.part is a reminder that goes with what it finds, or ''. `names`: what records are called, for a query that finds nothing."""
     began, looked, nudged, left = time.monotonic(), set(), False, threading.Event()
     messages = [{'role': 'system', 'content': asked[0]}, {'role': 'user', 'content': asked[1]}]
-    does, over = tools(schema), False
+    does, over, again = tools(schema), False, False
     try:
         for n in range(TURNS):
             if not over and (n >= TURNS - LAST or n and time.monotonic() - began > LATE):  # an answer that says what is missing is worth more than none
@@ -169,6 +171,10 @@ def run(folder, asked, do, alive, key, schema, model='', url='', seconds=300, na
             calls = said.get('tool_calls') or []
             if not calls:
                 if said['content'].strip() or nudged:
+                    if (wrong := do.ended()) and not again and not over:
+                        again = True
+                        messages.append({'role': 'user', 'content': wrong})
+                        continue
                     return said['content']
                 nudged = True
                 messages.append({'role': 'user', 'content': 'Write the answer for the person now.'})
@@ -190,6 +196,8 @@ def run(folder, asked, do, alive, key, schema, model='', url='', seconds=300, na
                     out = {'error': 'That has the wrong shape. Call it again.' if spec else f'There is no tool {name}.'}
                 else:
                     out = look(folder, names=names, **given) if name == 'look' else do.show(given) if name == 'show' else do.propose(given)
+                if name == 'look' and 'error' not in out:
+                    do.look(given)
                 if len(said['content']) > HOLD and c is calls[-1]:
                     out = out | {'note': 'The person has not seen the words you wrote before this call. Your answer is only what you write after your last call: write all of it there, also any draft or note they asked for.'}
                 if do.part and c is calls[-1] and name == 'look' and 'error' not in out:

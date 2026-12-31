@@ -35,6 +35,7 @@ RECORDS = [
     record('SCH-003', 'school', School='Miami Tech'),
     record('SCH-004', 'school', School='University of South Miami'),
     record('FRM-005', 'firm', Firm='Quill', HQ='Miami', Firm_type='Other'),
+    record('FRM-006', 'firm', Firm='Quillon', HQ='Spring', Firm_type='Other'),
     record('CLB-0001', 'club', Club='Lakeshore Alpha Fund (LAF)', School='Lakeshore University', Type='Investing/Fund', Takes_new_members='Fall and spring'),
     record('CLB-0002', 'club', Club='Lakeshore Quant', School='Lakeshore University', Type='Quant/Trading'),
     record('EVT-0001', 'event', Event='Winter fair', School='Lakeshore University', Type='Career fair', Date='2027-01-08'),
@@ -176,6 +177,7 @@ class Asked(unittest.TestCase):
         self.shows('Which clubs are at Lakeshore?', 'CLB-0001', 'CLB-0002')
         self.shows('quant clubs in Boston', 'CLB-0002')
         self.shows('Which clubs take new members in the fall?', 'CLB-0001')
+        self.shows('Which clubs take new members in the spring?', 'CLB-0001')  # Quillon is in the town of Spring
         self.shows('When are exams at Alder?', 'CAL-0001')
         self.shows('Which firms hire from Lakeshore University?', 'HIR-0001', says='Harrow Bank (12 hires, 2025)')
         self.shows('Which firms hire from Chicago?', says='Nothing is saved about hiring for Chicago')  # a university here, a city for programs

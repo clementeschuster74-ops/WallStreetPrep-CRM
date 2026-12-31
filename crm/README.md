@@ -42,6 +42,7 @@ day it also reads the universities' calendars (see Campus events, below).
 | `engine/ask.py`                                    | Ask: one Codex run for each question, and the checks on what it answers                                                         |
 | `engine/claude.py`                                 | Ask on Claude instead, through the Claude Code on this computer, with the same search as DeepSeek                               |
 | `engine/deepseek.py`                               | Ask on DeepSeek instead: what it is sent, its three tools, and its words handed on as they come                                 |
+| `engine/checked.py`                                | The last look at an answer, sentence by sentence: puts in the counts of every record, and takes out what does not hold          |
 | `engine/brief.py`                                  | What is saved about the firms and universities a question names, given to the assistant with the question                       |
 | `engine/database.py`                               | The records as a SQL database, made for each question. The assistant writes a query, and the CRM runs it on every record        |
 | `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
@@ -159,6 +160,11 @@ from the other, and one undo in Updates brings both back.
 that query on a database of every saved record, also those the assistant may not see, and makes the count and the list
 from it. The query is among the steps of the answer. So nothing that fits the query is missed. What can still go wrong is
 the query itself, when it reads the question another way than was meant, so it is there to check.
+
+**Nor is a number in its words.** The assistant reads a part of the records, so it writes `{name}` where a number belongs,
+the name of one of its queries, and the CRM puts in what that finds on every record. `engine/checked.py` reads each sentence
+before it is shown. A count of its own, "the only one", "there is none" or who leads a table goes, or is put right, when
+every record does not bear it out. What it may read again later (`told`) holds only the numbers it could see.
 
 **Pay is compared on one scale.** Postings write it by the hour, month, year or for the whole program. `weekly` in
 `engine/database.py` turns each into US dollars a week, `Pay a week`, which only Ask sees. Other money is left out.
