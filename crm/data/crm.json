@@ -1446,13 +1446,9 @@
      "place": "New York, NY",
      "opened": "2026-11-30",
      "due": "2026-12-28",
-     "src": [
-      "deutsche-bank-graduates"
-     ],
+     "src": [],
      "title": "Deutsche Bank Internship Program – Investment Bank: Fixed Income & Currencies – New York 2028",
-     "dues": {
-      "deutsche-bank-graduates": "2026-12-28"
-     },
+     "dues": {},
      "read": "2026-12-23",
      "maybe": [],
      "form": "",
@@ -1490,9 +1486,7 @@
        "2026-12-24T00:28:52+00:00"
       ]
      },
-     "missing": {
-      "deutsche-bank-graduates": "2026-12-30T12:24:19+00:00"
-     }
+     "closed": "2026-12-31"
     }
    ],
    "values": {
@@ -3961,10 +3955,7 @@
      "place": "Chicago, IL; New York, NY; Los Angeles, CA",
      "opened": "2026-11-03",
      "due": "",
-     "src": [
-      "lincoln-international-jobs",
-      "lincoln-international-jobs-departments"
-     ],
+     "src": [],
      "title": "2028 Summer Analyst Intern | CAG",
      "dues": {},
      "read": "2026-12-23",
@@ -4009,10 +4000,7 @@
        "2026-12-24T00:29:20+00:00"
       ]
      },
-     "missing": {
-      "lincoln-international-jobs-departments": "2026-12-30T12:24:19+00:00",
-      "lincoln-international-jobs": "2026-12-30T12:24:19+00:00"
-     }
+     "closed": "2026-12-31"
     }
    ],
    "values": {
@@ -4021,7 +4009,7 @@
     "Cycle": "Summer 2028",
     "Region": "US",
     "Program type": "Summer analyst",
-    "Status": "Opened",
+    "Status": "Closed",
     "Application link": "https://job-boards.greenhouse.io/lincolninternational/jobs/8348492",
     "Location": "Chicago, IL; New York, NY; Los Angeles, CA",
     "Opened on": "2026-11-03",
@@ -4043,10 +4031,7 @@
      "place": "Chicago, IL; New York, NY; Los Angeles, CA; San Francisco, CA; Richmond, VA; Dallas, TX",
      "opened": "2026-11-03",
      "due": "",
-     "src": [
-      "lincoln-international-jobs",
-      "lincoln-international-jobs-departments"
-     ],
+     "src": [],
      "title": "2028 Summer Analyst Intern | M&A",
      "dues": {},
      "read": "2026-12-23",
@@ -4096,10 +4081,7 @@
        "2026-12-24T00:29:20+00:00"
       ]
      },
-     "missing": {
-      "lincoln-international-jobs-departments": "2026-12-30T12:24:19+00:00",
-      "lincoln-international-jobs": "2026-12-30T12:24:19+00:00"
-     }
+     "closed": "2026-12-31"
     }
    ],
    "values": {
@@ -4108,7 +4090,7 @@
     "Cycle": "Summer 2028",
     "Region": "US",
     "Program type": "Summer analyst",
-    "Status": "Opened",
+    "Status": "Closed",
     "Application link": "https://job-boards.greenhouse.io/lincolninternational/jobs/8348465",
     "Location": "Chicago, IL; New York, NY; Los Angeles, CA; San Francisco, CA; Richmond, VA; Dallas, TX",
     "Opened on": "2026-11-03",
@@ -4131,10 +4113,7 @@
      "place": "New York, NY",
      "opened": "2026-11-03",
      "due": "",
-     "src": [
-      "lincoln-international-jobs",
-      "lincoln-international-jobs-departments"
-     ],
+     "src": [],
      "title": "2028 Summer Analyst Intern | PFA",
      "dues": {},
      "read": "2026-12-23",
@@ -4179,10 +4158,7 @@
        "2026-12-24T00:29:20+00:00"
       ]
      },
-     "missing": {
-      "lincoln-international-jobs-departments": "2026-12-30T12:24:19+00:00",
-      "lincoln-international-jobs": "2026-12-30T12:24:19+00:00"
-     }
+     "closed": "2026-12-31"
     }
    ],
    "values": {
@@ -4191,7 +4167,7 @@
     "Cycle": "Summer 2028",
     "Region": "US",
     "Program type": "Summer analyst",
-    "Status": "Opened",
+    "Status": "Closed",
     "Application link": "https://job-boards.greenhouse.io/lincolninternational/jobs/8348513",
     "Location": "New York, NY",
     "Opened on": "2026-11-03",
@@ -8426,13 +8402,13 @@
      "link": "https://huntington.wd12.myworkdayjobs.com/HNBcareers/job/Boston-MA/Capstone-Partners---Summer-Internship-2028_R0078049",
      "place": "Boston, MA; New York, NY; Atlanta, GA; Chicago, IL; Denver, CO; Philadelphia, PA",
      "opened": "2026-12-01",
-     "due": "2026-12-31",
+     "due": "2027-01-06",
      "src": [
       "capstone-partners-jobs"
      ],
      "title": "Capstone Partners - Summer Internship 2028",
      "dues": {
-      "capstone-partners-jobs": "2026-12-31"
+      "capstone-partners-jobs": "2027-01-06"
      },
      "read": "2026-12-24",
      "maybe": [],
@@ -8471,7 +8447,7 @@
     "Program type": "Summer analyst",
     "Status": "Opened",
     "Application link": "https://huntington.wd12.myworkdayjobs.com/HNBcareers/job/Boston-MA/Capstone-Partners---Summer-Internship-2028_R0078049",
-    "Deadline": "2026-12-31",
+    "Deadline": "2027-01-06",
     "Location": "Boston, MA; New York, NY; Atlanta, GA; Chicago, IL; Denver, CO; Philadelphia, PA",
     "Opened on": "2026-12-02",
     "Visa sponsorship": "No",
@@ -14350,6 +14326,9 @@
        "2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco M&A",
        "2026-12-25T12:24:19+00:00"
       ]
+     },
+     "missing": {
+      "rbc-capital-markets-early-talent-phenom": "2026-12-31T12:24:17+00:00"
      }
     }
    ],
@@ -14359,7 +14338,7 @@
     "Cycle": "Summer 2028",
     "Region": "US",
     "Program type": "Summer analyst",
-    "Status": "Opened",
+    "Status": "Closed",
     "Application link": "https://jobs.rbc.com/ca/en/job/RBCAA0088R0000192008EXTERNALENCA/2028-Capital-Markets-Global-Investment-Banking-Summer-Analyst-San-Francisco-M-A",
     "Deadline": "2026-12-30",
     "Location": "San Francisco, CA",
@@ -15617,6 +15596,53 @@
     "Opened on": "2026-12-29",
     "Visa sponsorship": "No",
     "Minimum GPA": "3.0"
+   }
+  },
+  {
+   "id": "PRG-0210",
+   "type": "program",
+   "postings": [
+    {
+     "link": "https://wd1.myworkdaysite.com/recruiting/gordonbrothers/Solic_career_pathway/job/Chicago-IL/SOLIC-2028-Summer-Internship_R-100919",
+     "place": "Chicago, IL",
+     "opened": "2026-12-30",
+     "due": "",
+     "src": [
+      "solic-capital-advisors-jobs"
+     ],
+     "title": "SOLIC 2028 Summer Internship",
+     "dues": {},
+     "read": "2026-12-31",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Graduating class": [
+       "Spring 2029",
+       "Must be a current college sophomore with an expected graduation/degree planned for Spring 2029",
+       "2026-12-31T12:24:17+00:00"
+      ],
+      "Minimum GPA": [
+       "3.7",
+       "GPA of at least 3.70",
+       "2026-12-31T12:24:17+00:00"
+      ]
+     }
+    }
+   ],
+   "values": {
+    "Firm": "SOLIC Capital Advisors",
+    "Program name": "SOLIC 2028 Summer Internship",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Program type": "Summer analyst",
+    "Status": "Opened",
+    "Application link": "https://wd1.myworkdaysite.com/recruiting/gordonbrothers/Solic_career_pathway/job/Chicago-IL/SOLIC-2028-Summer-Internship_R-100919",
+    "Location": "Chicago, IL",
+    "Opened on": "2026-12-30",
+    "Graduating class": "Spring 2029",
+    "Minimum GPA": "3.7"
    }
   }
  ],
@@ -19122,6 +19148,89 @@
    "quote": "",
    "why": "The firm’s job board no longer lists it.",
    "drop": "closed"
+  },
+  {
+   "id": "1bf6da043918ed2d",
+   "at": "2026-12-31T12:24:17+00:00",
+   "by": "watcher",
+   "record": "PRG-0043",
+   "label": "Lincoln International, 2028 Summer Analyst Intern | CAG",
+   "field": "Status",
+   "old": "Opened",
+   "value": "Closed",
+   "source": "https://job-boards.greenhouse.io/lincolninternational/jobs/8348492",
+   "quote": "",
+   "why": "The firm’s job board no longer lists it.",
+   "drop": "closed"
+  },
+  {
+   "id": "3012f1ba90b05d0c",
+   "at": "2026-12-31T12:24:17+00:00",
+   "by": "watcher",
+   "record": "PRG-0044",
+   "label": "Lincoln International, 2028 Summer Analyst Intern | M&A",
+   "field": "Status",
+   "old": "Opened",
+   "value": "Closed",
+   "source": "https://job-boards.greenhouse.io/lincolninternational/jobs/8348465",
+   "quote": "",
+   "why": "The firm’s job board no longer lists it.",
+   "drop": "closed"
+  },
+  {
+   "id": "798dc091473a9b1b",
+   "at": "2026-12-31T12:24:17+00:00",
+   "by": "watcher",
+   "record": "PRG-0045",
+   "label": "Lincoln International, 2028 Summer Analyst Intern | PFA",
+   "field": "Status",
+   "old": "Opened",
+   "value": "Closed",
+   "source": "https://job-boards.greenhouse.io/lincolninternational/jobs/8348513",
+   "quote": "",
+   "why": "The firm’s job board no longer lists it.",
+   "drop": "closed"
+  },
+  {
+   "id": "b9b17c71bbdd22c2",
+   "at": "2026-12-31T12:24:17+00:00",
+   "by": "watcher",
+   "record": "PRG-0098",
+   "label": "Capstone Partners, Capstone Partners - Summer Internship 2028",
+   "field": "Deadline",
+   "old": "2026-12-31",
+   "value": "2027-01-06",
+   "source": "https://huntington.wd12.myworkdayjobs.com/HNBcareers/job/Boston-MA/Capstone-Partners---Summer-Internship-2028_R0078049",
+   "quote": "",
+   "why": "The day the firm’s board takes the posting down. Apply before it.",
+   "drop": "changed its deadline"
+  },
+  {
+   "id": "6c861e8c2af2a9d2",
+   "at": "2026-12-31T12:24:17+00:00",
+   "by": "watcher",
+   "record": "PRG-0192",
+   "label": "RBC Capital Markets, 2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco M&A",
+   "field": "Status",
+   "old": "Opened",
+   "value": "Closed",
+   "source": "https://jobs.rbc.com/ca/en/job/RBCAA0088R0000192008EXTERNALENCA/2028-Capital-Markets-Global-Investment-Banking-Summer-Analyst-San-Francisco-M-A",
+   "quote": "",
+   "why": "Applications closed on 2026-12-30.",
+   "drop": "closed"
+  },
+  {
+   "id": "9ee4e2b3f26ff725",
+   "at": "2026-12-31T12:24:17+00:00",
+   "by": "watcher",
+   "record": "PRG-0210",
+   "label": "SOLIC Capital Advisors, SOLIC 2028 Summer Internship",
+   "field": "",
+   "old": "",
+   "value": "SOLIC 2028 Summer Internship",
+   "source": "https://wd1.myworkdaysite.com/recruiting/gordonbrothers/Solic_career_pathway/job/Chicago-IL/SOLIC-2028-Summer-Internship_R-100919",
+   "quote": "",
+   "drop": "opened"
   }
  ],
  "queue": [
@@ -19264,63 +19373,6 @@
    "by": "watcher",
    "state": "open",
    "found": "2026-12-23T22:16:09+00:00"
-  },
-  {
-   "id": "6ea224ecb3aec1e0",
-   "kind": "new",
-   "type": "program",
-   "record": "",
-   "label": "RBC Capital Markets, 2028 Capital Markets, Global Investment Banking Summer Analyst",
-   "column": "",
-   "old": "",
-   "new": "",
-   "row": {
-    "Firm": "RBC Capital Markets",
-    "Program name": "2028 Capital Markets, Global Investment Banking Summer Analyst",
-    "Cycle": "Summer 2028",
-    "Region": "US",
-    "Location": "New York, NY",
-    "Status": "Opened",
-    "Deadline": "2026-12-30",
-    "Application link": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst_R-0000191661",
-    "Program type": "Summer analyst",
-    "Opened on": "2026-11-01"
-   },
-   "url": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst_R-0000191661",
-   "quote": "Applications will be accepted until 11:59 PM on the day prior to the application deadline date above",
-   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
-   "how": "search",
-   "by": "watcher",
-   "state": "open",
-   "found": "2026-12-24T00:13:37+00:00"
-  },
-  {
-   "id": "e470ce4ebf448a63",
-   "kind": "new",
-   "type": "program",
-   "record": "",
-   "label": "RBC Capital Markets, 2028 Capital Markets, Global Investment Banking Summer Analyst (Houston)",
-   "column": "",
-   "old": "",
-   "new": "",
-   "row": {
-    "Firm": "RBC Capital Markets",
-    "Program name": "2028 Capital Markets, Global Investment Banking Summer Analyst (Houston)",
-    "Cycle": "Summer 2028",
-    "Region": "US",
-    "Location": "Houston, TX",
-    "Status": "Opened",
-    "Deadline": "2026-12-30",
-    "Application link": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst_R-0000191659",
-    "Program type": "Summer analyst"
-   },
-   "url": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst_R-0000191659",
-   "quote": "Applications will be accepted until 11:59 PM on the day prior to the application deadline date above",
-   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
-   "how": "search",
-   "by": "watcher",
-   "state": "open",
-   "found": "2026-12-24T00:13:37+00:00"
   },
   {
    "id": "4b1dd445b391395b",
@@ -20082,62 +20134,6 @@
    "by": "watcher",
    "state": "open",
    "found": "2026-12-24T00:27:04+00:00"
-  },
-  {
-   "id": "e861c74486520199",
-   "kind": "new",
-   "type": "program",
-   "record": "",
-   "label": "RBC Capital Markets, 2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco Technology",
-   "column": "",
-   "old": "",
-   "new": "",
-   "row": {
-    "Firm": "RBC Capital Markets",
-    "Program name": "2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco Technology",
-    "Cycle": "Summer 2028",
-    "Region": "US",
-    "Location": "San Francisco, CA",
-    "Status": "Opened",
-    "Deadline": "2026-12-30",
-    "Application link": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst_R-0000191660",
-    "Program type": "Summer analyst"
-   },
-   "url": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst_R-0000191660",
-   "quote": "Application Deadline: 2026-12-31. Note: Applications will be accepted until 11:59 PM on the day prior to the application deadline date above",
-   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
-   "how": "search",
-   "by": "watcher",
-   "state": "open",
-   "found": "2026-12-24T12:28:04+00:00"
-  },
-  {
-   "id": "c86bb62771bfb9c7",
-   "kind": "new",
-   "type": "program",
-   "record": "",
-   "label": "RBC Capital Markets, 2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco M&A",
-   "column": "",
-   "old": "",
-   "new": "",
-   "row": {
-    "Firm": "RBC Capital Markets",
-    "Program name": "2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco M&A",
-    "Cycle": "Summer 2028",
-    "Region": "US",
-    "Location": "San Francisco, CA",
-    "Status": "Opened",
-    "Deadline": "2026-12-30",
-    "Application link": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst---San-Francisco-M-A_R-0000192008",
-    "Program type": "Summer analyst"
-   },
-   "url": "https://rbc.wd3.myworkdayjobs.com/en-US/RBCEARLYTALENT1/job/XMLNAME-2028-Capital-Markets--Global-Investment-Banking-Summer-Analyst---San-Francisco-M-A_R-0000192008",
-   "quote": "Application Deadline: 2026-12-31. Note: Applications will be accepted until 11:59 PM on the day prior to the application deadline date above",
-   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
-   "how": "search",
-   "by": "watcher",
-   "state": "open",
-   "found": "2026-12-24T12:28:04+00:00"
   },
   {
    "id": "22c86064b586a709",
