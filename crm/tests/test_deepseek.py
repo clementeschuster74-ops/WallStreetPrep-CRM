@@ -13,14 +13,31 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / 'engine')]
 import ask
+import brief
 import database
 import deepseek
+import store
 from store import Store
 
-SAID = dict(sql='', text='One is open.', records=[], used=[], remember='', forget=[], next=[], view=None, items=[])
-call = lambda name, **given: dict(id=f'c{name}', type='function', function=dict(name=name, arguments=json.dumps(given)))
-turn = lambda *calls, text='': dict(finish_reason='tool_calls' if calls else 'stop', message=dict(role='assistant', content=text, reasoning_content='hm', **({'tool_calls': list(calls)} if calls else {})))
-LOOK = dict(file='programs.jsonl', where=[], words='', fields=[], sort='', count_by='', limit=50)
+SAID = 'One is open.'
+call = lambda name, **given: (name, json.dumps(given))
+turn = lambda *calls, text='', end='': dict(text=text, calls=calls, end=end or ('tool_calls' if calls else 'stop'))
+look = lambda sql='SELECT id, "Program name" FROM programs', doing='Checking which programs are open', limit=50: call('look', doing=doing, sql=sql, limit=limit)
+show = lambda sql, records=(), view=None: call('show', sql=sql, records=list(records), view=view)
+
+
+def stream(t):
+    """A turn the way DeepSeek sends it: in small pieces, with a comment and empty lines between."""
+    say = lambda delta, end=None: b'data: ' + json.dumps({'choices': [dict(index=0, delta=delta, finish_reason=end)]}).encode() + b'\n\n'
+    yield b': keep-alive\n\n' + say(dict(role='assistant', content='', reasoning_content='h')) + say(dict(reasoning_content='m'))
+    for i in range(0, len(t['text']), 7):
+        yield say(dict(content=t['text'][i:i + 7]))
+    for i, (name, given) in enumerate(t['calls']):
+        yield say(dict(tool_calls=[dict(index=i, id=f'c{i}', type='function', function=dict(name=name, arguments=''))]))
+        for j in range(0, len(given), 9):
+            yield say(dict(tool_calls=[dict(index=i, function=dict(arguments=given[j:j + 9]))]))
+    if t['end'] != 'cut':
+        yield say({}, t['end']) + b'data: {"choices": [], "usage": {}}\n\ndata: [DONE]\n\n'
 
 
 class Asked(unittest.TestCase):
@@ -36,19 +53,19 @@ class Asked(unittest.TestCase):
         self.add('firm', {'Firm': 'Hidden Harbor', 'HQ': 'Oslo', 'Website domain': 'hidden.example'}, 'XLSX')
         self.pell = next(r['id'] for r in self.store.view()['records'] if r['values'].get('Firm') == 'Pell River')
         self.program = next(r['id'] for r in self.store.view()['records'] if r['type'] == 'program')
-        self.sent, self.turns, self.code = [], [], 200
+        self.sent, self.turns, self.code, self.codes = [], [], 200, []  # codes: of the next calls, before code holds
         test = self
 
         class DeepSeek(BaseHTTPRequestHandler):
             def do_POST(self):
                 test.sent.append((self.path, dict(self.headers), self.rfile.read(int(self.headers['Content-Length'])).decode()))
-                body = json.dumps({'choices': [test.turns.pop(0)]} if test.code == 200 else {}).encode()
-                self.send_response(test.code)
-                if test.code == 302:
+                code = test.codes.pop(0) if test.codes else test.code
+                self.send_response(code)
+                if code == 302:
                     self.send_header('Location', '/elsewhere')
-                self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                for piece in stream(test.turns.pop(0)) if code == 200 else ():
+                    self.wfile.write(piece)
 
             def log_message(self, *_):
                 pass
@@ -61,6 +78,9 @@ class Asked(unittest.TestCase):
         clean = mock.patch.dict(os.environ, {'NO_PROXY': '127.0.0.1', 'no_proxy': '127.0.0.1'})
         clean.start()
         self.addCleanup(clean.stop)
+        quick = mock.patch.object(deepseek, 'WAITS', (0, 0))
+        quick.start()
+        self.addCleanup(quick.stop)
         for name in ('CRM_ASK', 'DEEPSEEK_API_KEY', 'CRM_DEEPSEEK_URL', 'CRM_MODEL'):
             os.environ.pop(name, None)
 
@@ -68,39 +88,84 @@ class Asked(unittest.TestCase):
         (self.private / 'ask.env').write_text(text)
 
     def add(self, type_, values, by):
-        got = self.store.add([dict(id='n' + values.get('Program name', values['Firm'])[:3], kind='new', type=type_, values=values, source='', by=by, at=self.at)], approve=True)
+        got = self.store.add([dict(id='n' + (values.get('Program name') or next(iter(values.values())))[:3], kind='new', type=type_, values=values, source='', by=by, at=self.at)], approve=True)
         self.assertEqual(got[0]['result'], 'saved', got)
 
     def ask(self, text, *turns, **given):
-        self.turns, out = list(turns), {}
-        ask.answer(self.store, dict(text=text, **given), lambda part: out.update({k: out.get(k, '') + v if k == 'text' else v for k, v in part.items()}))
+        self.turns, out, self.parts = list(turns), {}, []
+
+        def emit(part):
+            self.parts += [part] if part else []
+            if part.get('redo'):
+                out.pop('text', None)
+            out.update({k: out.get(k, '') + v if k == 'text' else v for k, v in part.items()})
+        ask.answer(self.store, dict(text=text, **given), emit)
         return out
 
-    def test_it_reads_through_look_and_answers(self):
+    def told(self, n=-1):
+        """What the tools gave back, as DeepSeek read it in a call."""
+        return [json.loads(m['content']) for m in json.loads(self.sent[n][2])['messages'] if m['role'] == 'tool']
+
+    def test_it_looks_prepares_a_change_and_writes_the_answer(self):
         change = dict(type='program', record=self.program, source='', values=[dict(field='Deadline', value='2099-02-01')])
-        got = self.ask('Move the deadline to Feb 1, 2099', turn(call('look', **LOOK)), turn(call('answer', **dict(SAID, records=[self.program], items=[change]))))
-        self.assertEqual((got['text'], got['records'], got['step']), ('One is open.', [self.program], 'Reading programs'))
+        got = self.ask('Move the deadline to Feb 1, 2099', turn(look()), turn(call('propose', items=[dict(change, values=[dict(field='Deadline', value='soon')])])), turn(call('propose', items=[change])), turn(text=f'[Banking Analyst](#{self.program}) is ready to move to Feb 1.\n\nNext: What closes first? | Who else is open?'))
+        self.assertEqual((got['text'], got['step']), (f'[Banking Analyst](#{self.program}) is ready to move to Feb 1.', 'Checking which programs are open'))
+        self.assertEqual(got['next'], ['What closes first?', 'Who else is open?'])
         self.assertEqual([(x['field'], x['old'], x['value']) for x in got['items']], [('Deadline', '2099-01-10', '2099-02-01')])
         self.assertEqual(next(r for r in self.store.view()['records'] if r['id'] == self.program)['values']['Deadline'], '2099-01-10')  # asking saves nothing
-        messages = json.loads(self.sent[1][2])['messages']
-        self.assertEqual([m['role'] for m in messages], ['user', 'assistant', 'tool'])
-        self.assertEqual(messages[1]['reasoning_content'], 'hm')  # without it DeepSeek refuses the next call
-        self.assertEqual(json.loads(messages[2]['content'])['total'], 1)
-        follow = self.ask('And now?', turn(call('answer', **SAID)), thread=got['thread']['id'])
+        self.assertEqual((self.told()[0]['total'], self.told()[1]['ready'], self.told()[2]), (1, 0, {'ready': 1, 'left out': []}))
+        self.assertIn('Deadline', self.told()[1]['left out'][0])  # it hears what cannot be saved, and puts it right
+        body = json.loads(self.sent[1][2])
+        self.assertEqual([m['role'] for m in body['messages']], ['system', 'user', 'assistant', 'tool'])
+        self.assertEqual(body['messages'][2]['reasoning_content'], 'hm')  # without it DeepSeek refuses the next call
+        self.assertEqual((body['stream'], body['reasoning_effort']), (True, 'high'))
+        follow = self.ask('And now?', turn(text=SAID), thread=got['thread']['id'])
         self.assertIn('Move the deadline', self.sent[-1][2])
         self.assertEqual(follow['thread']['id'], got['thread']['id'])
+        first, last = json.loads(self.sent[0][2]), json.loads(self.sent[-1][2])
+        self.assertEqual((first['messages'][0], first['tools']), (last['messages'][0], last['tools']))  # what comes first stays the same, so DeepSeek reads it once
+
+    def test_the_answer_comes_as_it_is_written(self):
+        words = 'Pell River is the one to go for, because it is open now and its deadline is known. ' * 4 + f'See [its program](#{self.program}).'
+        got = self.ask('Which firm would you go for?', turn(text=words))
+        self.assertEqual(got['text'], words)
+        pieces = [p['text'] for p in self.parts if 'text' in p]
+        self.assertGreater(len(pieces), 10)
+        self.assertTrue(all(p.count('[') == p.count(')') for p in pieces), pieces)  # a link never comes in halves
+        self.assertEqual([k for p in self.parts for k in p][:3], ['thread', 'thought', 'text'])
+        kept = ask.load(self.store)['threads'][0]['messages'][-1]
+        self.assertEqual((kept['text'], 'redo' in kept), (words, False))
+
+    def test_what_it_says_on_the_way_is_no_answer(self):
+        got = self.ask('Which firm would you go for?', turn(look(), text='Let me check the programs first.'), turn(text=SAID))
+        self.assertEqual((got['text'], 'redo' in got), (SAID, False))  # a short remark is not even shown
+        got = self.ask('Which firm would you go for?', turn(look(), text='A long thought that looked like an answer at first. ' * 5), turn(text=SAID))
+        self.assertEqual((got['text'], got['redo']), (SAID, True))
+        self.assertEqual(ask.load(self.store)['threads'][0]['messages'][-1]['text'], SAID)
+        self.assertTrue(all('write all of it there' in t['note'] for t in self.told()[-1:]))  # so that a draft it wrote too early is written again
+        got = self.ask('Which firm would you go for?', turn(text='Half an answer, and then the line went dead on the way. ' * 5, end='cut'), turn(text=SAID))
+        self.assertEqual((got['text'], got['redo']), (SAID, True))
+
+    def test_a_call_that_fails_on_the_way_is_made_again(self):
+        self.codes = [503, 429]
+        self.assertEqual(self.ask('Draft an email', turn(text=SAID))['text'], SAID)
+        self.assertEqual(len(self.sent), 3)
 
     def test_nothing_kept_from_ask_is_sent(self):
-        files = ['programs.jsonl', 'firms.jsonl', 'changes.jsonl', 'waiting.jsonl', 'boards.jsonl', 'openings.jsonl', 'conversations.jsonl', 'schema.json', '../own.json', 'ask.env', '/etc/passwd']
-        plain = self.ask('Which firms are saved?')
-        self.assertEqual((plain['plain']['why'], len(plain['records']), self.sent), ('held', 2, []))  # the answer holds one DeepSeek may not see, so it is not asked
-        got = self.ask('Compare every firm', *(turn(call('look', **dict(LOOK, file=f))) for f in files), turn(call('look', sql='SELECT * FROM firms')), turn(call('look', sql='SELECT name, sql FROM sqlite_master')), turn(call('answer', **dict(SAID, sql='SELECT id FROM firms ORDER BY "Firm"'))), thread=plain['thread']['id'])
-        self.assertEqual((len(got['records']), got['found']), (2, '**2 firms** fit. All of them are listed below.'))  # the database lists the one DeepSeek never saw
-        self.assertIn('1 of these comes from the original workbooks', got['unseen'])
-        self.ask('Draft an email about them', turn(call('answer', **SAID)), thread=plain['thread']['id'])
-        sent = ''.join(body for _, _, body in self.sent)
+        self.add('firm', {'Firm': 'Sheltered Cove', 'HQ': 'Bergen', 'Website domain': 'cove.example'}, 'GSHT')
+        self.assertIn('GSHT', store.KEPT_FROM_ASK)
+        plain = self.ask('Which programs does Hidden Harbor have?')
+        self.assertEqual((plain['plain']['why'], self.sent), ('held', []))  # it could say nothing about that one, so it is not asked
+        sqls = ['SELECT * FROM firms', 'SELECT * FROM everything', 'SELECT * FROM changes', 'SELECT * FROM waiting', 'SELECT * FROM boards', 'SELECT * FROM openings', 'SELECT * FROM conversations', 'SELECT name, sql FROM sqlite_master', "SELECT id FROM firms WHERE \"Firm\" = 'Hidden Harbour'", 'SELECT readfile("/etc/passwd")', "ATTACH '../own.json' AS x"]
+        got = self.ask('Compare every firm to Hidden Harbor', turn(*map(look, sqls)), turn(show('SELECT id FROM firms ORDER BY "Firm"')), turn(text=SAID), thread=plain['thread']['id'])
+        self.assertEqual((len(got['records']), got['found']), (3, '**3 firms** fit. All of them are listed below.'))  # the database lists those DeepSeek never saw
+        self.assertIn('2 of these come from the original workbooks', got['unseen'])
+        self.assertIn('The CRM answered this one itself', sent := self.sent[0][2])
+        self.assertNotIn(plain['text'][:40], sent)
+        self.ask('Draft an email about them', turn(text=SAID), thread=plain['thread']['id'])
+        sent = ''.join(body for _, _, body in self.sent).replace('Hidden Harbor', '').replace('Hidden Harbour', '')  # the person and the query wrote those
         self.assertIn('Pell River', sent)
-        for kept in ('Hidden', 'Oslo', 'hidden.example', 'QZX', 'k-invented', 'root:', 'fit. All', *(i for i in got['records'] if i != self.pell)):
+        for kept in ('Hidden', 'Oslo', 'hidden.example', 'Sheltered', 'Bergen', 'cove.example', 'QZX', 'XLSX', 'GSHT', 'k-invented', 'root:', 'fit. All', *(i for i in got['records'] if i != self.pell)):
             self.assertNotIn(kept, sent)
         self.assertEqual({(path, head['Authorization']) for path, head, _ in self.sent}, {('/chat/completions', 'Bearer k-invented')})
 
@@ -111,9 +176,11 @@ class Asked(unittest.TestCase):
             self.assertIn(words, got['error'])
         self.assertNotIn('/elsewhere', [path for path, _, _ in self.sent])  # the key follows no redirect
         self.code = 200
-        self.assertIn('complete', self.ask('Draft an email', dict(turn(text='half'), finish_reason='length'))['error'])
-        self.assertEqual(self.ask('Draft an email', turn(call('answer', text='no shape')), turn(text='Plain words.'), turn(text='Plain words.'))['text'], 'Plain words.')
-        self.assertIn('too many steps', self.ask('Draft an email', *[turn(call('look', **LOOK))] * deepseek.TURNS)['error'])
+        self.assertIn('complete', self.ask('Draft an email', turn(text='half', end='length'))['error'])
+        self.assertEqual(self.ask('Draft an email', turn(('look', '{"sql"')), turn(call('look', sql='no shape')), turn(call('nope')), turn(), turn(text='Plain words.'))['text'], 'Plain words.')
+        self.assertEqual([next(iter(t)) for t in self.told()], ['error'] * 3)
+        self.assertIn('no answer', self.ask('Draft an email', turn(), turn())['error'])
+        self.assertIn('too many steps', self.ask('Draft an email', *[turn(look())] * deepseek.TURNS)['error'])
         self.set('CRM_ASK=deepseek')
         self.assertIn('no key', self.ask('Draft an email')['error'])
         self.set('CRM_ASK=deepsek')
@@ -122,29 +189,110 @@ class Asked(unittest.TestCase):
     def test_a_list_is_worked_out_by_the_database(self):
         for n in range(3):
             self.add('program', {'Firm': 'Hidden Harbor', 'Program name': f'No{n} Hidden Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened', 'Deadline': f'2099-01-1{n}', 'Location': 'Boston, MA; New York, NY'}, 'XLSX')
-        good = dict(SAID, sql='SELECT id FROM programs WHERE Status = \'opened\' ORDER BY "Deadline"', records=[self.program])
-        got = self.ask('Which of the open ones suit me?', turn(call('answer', **dict(SAID, records=[self.program, self.pell]))), turn(call('answer', **dict(good, sql='SELECT id FROM programs LIMIT 1'))), turn(call('answer', **good)))
-        errors = [m['content'] for m in json.loads(self.sent[-1][2])['messages'] if m['role'] == 'tool']
-        self.assertIn('Give the query in sql too', errors[0])
-        self.assertIn('must not have LIMIT', errors[1])
-        self.assertEqual((len(got['records']), got['records'][0], got['found']), (4, self.program, '**4 programs** fit. All of them are listed below.'))
+        opened = 'SELECT id FROM programs WHERE Status = \'opened\' ORDER BY "Deadline"'
+        got = self.ask('Which of the open ones suit me?', turn(show('')), turn(show('SELECT id FROM programs LIMIT 1')), turn(show('SELECT title FROM waiting')), turn(show(opened, [self.program])), turn(text=SAID))
+        said = self.told()
+        self.assertIn('needs a query', said[0]['error'])
+        self.assertIn('must not have LIMIT', said[1]['error'])
+        self.assertIn('error', said[2])
+        self.assertEqual((said[3]['total'], said[3]['records'][0]['Firm']), (1, 'Pell River'))  # what it hears is about its own copy
+        self.assertEqual((len(got['records']), got['records'][0], got['found'], got['text']), (4, self.program, '**4 programs** fit. All of them are listed below.', SAID))
         self.assertIn('3 of these come from the original workbooks', got['unseen'])
         self.assertIn('Searched every saved record: SELECT id', got['step'])
         view = dict(type='program', sort='Deadline', where=[dict(field='Status', values=['Opened'])])
-        self.assertEqual(self.ask('Best open ones?', turn(call('answer', **dict(good, view=view))))['view']['where'], {'Status': ['Opened']})
-        self.assertNotIn('view', self.ask('Best open ones?', turn(call('answer', **dict(good, view=dict(view, where=[dict(field='Status', values=['Opened']), dict(field='Region', values=[''])]))))))
-        got = self.ask('Best open ones?', *[turn(call('answer', **dict(SAID, view=view)))] * 3)  # it gives no query, so its filter is run
-        self.assertEqual(len(got['records']), 4)
-        got = self.ask('Best firm by open ones?', turn(call('answer', **dict(SAID, sql='SELECT "Firm", count(*) AS "Open programs" FROM programs GROUP BY "Firm" ORDER BY 2 DESC'))))
-        self.assertEqual(got['found'], '| Firm | Open programs |\n| --- | --- |\n| Hidden Harbor | 3 |\n| Pell River | 1 |\n\nCounted over every saved record.')
-        self.assertEqual((got.get('text', ''), 'Its own words are left out' in got['unseen']), ('', True))  # they were about the one program it saw
-        got = self.ask('Best firm by its events?', turn(call('answer', **dict(SAID, sql='SELECT count(*) AS n FROM calendar'))))
-        self.assertEqual((got['text'], 'unseen' in got), (SAID['text'], False))  # nothing is hidden there, so they stand
-        self.assertIn('**4**', self.ask('Best count?', turn(call('answer', **dict(SAID, sql='SELECT count(*) FROM programs'))))['found'])
-        self.assertIn('No saved record fits', self.ask('Best in Reno?', turn(call('answer', **dict(SAID, sql='SELECT id FROM programs WHERE "Location" LIKE \'%Reno%\''))))['found'])
-        got = self.ask('Best ones?', *[turn(call('answer', **dict(SAID, records=[self.program, self.pell])))] * 3)
-        self.assertIn('there may be more that fit', got['unseen'])  # no query and no filter: it says so
+        self.assertEqual(self.ask('Best open ones?', turn(show(opened, view=view)), turn(text=SAID))['view']['where'], {'Status': ['Opened']})
+        self.assertNotIn('view', self.ask('Best open ones?', turn(show(opened, view=dict(view, where=[dict(field='Status', values=['Opened']), dict(field='Region', values=[''])]))), turn(text=SAID)))
+        self.assertIn('**4**', self.ask('Best count?', turn(show('SELECT count(*) FROM programs')), turn(text=SAID))['found'])
+        got = self.ask('Best in Reno?', turn(show('SELECT id FROM programs WHERE "Location" LIKE \'%Reno%\'')), turn(text='None is saved.'))
+        self.assertEqual((got['text'], 'No saved record fits' in got['found']), ('None is saved.', True))
         self.assertNotIn('Hidden', ''.join(body for _, _, body in self.sent))
+
+    def test_numbers_of_its_own_never_stand_beside_the_real_ones(self):
+        for n in range(3):
+            self.add('program', {'Firm': 'Hidden Harbor', 'Program name': f'No{n} Hidden Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened'}, 'XLSX')
+        count = turn(show('SELECT "Firm", count(*) AS "Open programs" FROM programs GROUP BY "Firm" ORDER BY 2 DESC'))
+        got = self.ask('Best firm by open ones?', count, turn(text='Only 7 programs are open. Start with the firm that has the most. Apply by Jan 10.'))
+        self.assertEqual(got['found'], '| Firm | Open programs |\n| --- | --- |\n| Hidden Harbor | 3 |\n| Pell River | 1 |\n\nCounted over every saved record: 4 in all.')
+        self.assertEqual(got['text'], 'Start with the firm that has the most. Apply by Jan 10.')  # 7 is in no row of the full table
+        self.assertIn('Its words are about the ones it can', got['unseen'])
+        for n, many in ((1, 'Lower'), (2, 'Upper'), (3, 'Outer')):
+            self.add('school', {'School': f'{many} Quay College', 'Analysts at top banks': str(n * 10), 'Country': 'United States', 'Website domain': f'{many.lower()}.example'}, 'XLSX' if n > 1 else 'QZX')
+        rank = 'SELECT id, "School", "Analysts at top banks" FROM universities ORDER BY CAST("Analysts at top banks" AS INTEGER) DESC'
+        total = 'SELECT "Firm", n AS "Open" FROM (SELECT "Firm", count(*) AS n FROM programs GROUP BY "Firm" UNION ALL SELECT \'All\', count(*) FROM programs) ORDER BY 2 DESC'
+        self.assertNotIn('in all', self.ask('Best firm by open ones?', turn(show(total)), turn(text=SAID))['found'])  # with the sum as a row, a sum would count all twice
+        got = self.ask('Which school is best?', turn(show(rank)), turn(text='Lower Quay is first with 10. Look at the top of the table.'))
+        self.assertRegex(got['found'], r'\| \[Outer Quay College\]\(#SCH-\w+\) \| 30 \|\n\| \[Upper Quay College\]\(#SCH-\w+\) \| 20 \|\n\| \[Lower Quay College\]\(#SCH-\w+\) \| 10 \|\n\nRanked over every')
+        self.assertNotIn('Upper', self.sent[-1][2])
+        self.assertIn('call none of them the most', self.told()[0]['shown'])
+        self.assertEqual((got.get('text', ''), 'can’t see 2 of these 3 rows' in got['unseen']), ('', True))  # what is true of one row is not true of the table
+        got = self.ask('Best firm by its events?', turn(show('SELECT count(*) AS n FROM calendar')), turn(text='There are 0, which 7 people asked about.'))
+        self.assertEqual((got['text'], 'unseen' in got), ('There are 0, which 7 people asked about.', False))  # nothing is hidden there, so they stand
+
+    def test_words_beside_a_table_keep_whole_sentences(self):
+        self.assertEqual(ask.in_line('D. E. Shaw pays 5. Two at J.P. Morgan 5. 9 more pay less. So go.\n| a | 8 |', '| D. E. Shaw | 5 |'), 'D. E. Shaw pays 5. Two at J.P. Morgan 5. So go.')
+
+    def test_what_the_person_has_and_the_assistant_lacks_is_said_to_the_person(self):
+        self.add('program', {'Firm': 'Pell River', 'Program name': 'Quiet Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened'}, 'XLSX')
+        got = self.ask('What do you make of Pell River?', turn(text=SAID))
+        self.assertEqual(got['unseen'], 'The assistant can’t see 1 program about Pell River from the original workbooks. Open the record to read them.')
+        self.assertNotIn('Quiet', self.sent[-1][2])
+        got = self.ask('What do you make of Pell River?', turn(show('SELECT id FROM programs'), show('SELECT id FROM questions')), turn(text=SAID))
+        self.assertNotIn('taken the place', self.told()[-1]['shown'])
+        self.assertEqual(len(got['records']), 2)  # a second list that finds nothing takes the first one not away
+
+    def test_a_link_with_another_name_on_it_is_only_words(self):
+        w = ask.Words({'PRG-0001': dict(id='PRG-0001', type='program', values={'Firm': "Pell River", 'Program name': 'Summer Analyst'})}, '')
+        for words, stays in (('Pell River’s', 1), ("**PellRiver**", 1), ('its program', 1), ('M&A', 1), ('Suited', 0), ('Quay Harbor', 0)):
+            self.assertEqual(w.clean(f'[{words}](#PRG-0001)'), f'[{words}](#PRG-0001)' if stays else words)
+
+    def test_it_is_told_with_what_it_finds_that_it_reads_a_part(self):
+        self.ask('Which firm would you go for?', turn(look()), turn(text=SAID))
+        self.assertIn('highest I can see', self.told()[-1]['remember'])
+
+    def test_a_second_list_takes_the_place_of_the_first_and_it_is_told(self):
+        got = self.ask('Which firm would you go for?', turn(show('SELECT "Firm", count(*) AS "Open programs" FROM programs GROUP BY "Firm"')), turn(show('SELECT id FROM programs')), turn(text=SAID))
+        self.assertNotIn('Open programs', got['found'])
+        self.assertEqual(['taken the place' in t['shown'] for t in self.told()], [False, True])
+
+    def test_a_heading_waits_for_what_stands_under_it(self):
+        w = ask.Words({}, '')
+        self.assertEqual(w.add('It is open.\n\n### What to do\n') + '|' + w.add('Apply now. ') + '|' + w.add('\n\n### And then\n\nNext: Who else?') + w.end(), 'It is open.|\n\n### What to do\nApply now.|')
+        self.assertEqual(w.next, ['Who else?'])
+
+    def test_links_ids_and_the_last_line(self):
+        records = {r['id']: r for r in self.store.for_ask()['records']}
+
+        def said(text, size=5):
+            w = ask.Words(records, 'see pell.example/apply here')
+            return ''.join([*(w.add(text[i:i + size]) for i in range(0, len(text), size)), w.end()]), w.next
+        p = self.program
+        for text, want in (
+                (f'Go for [Pell](#{p}) now.', f'Go for [Pell](#{p}) now.'), (f'[Pell]({p}) is one.', f'[Pell](#{p}) is one.'), ('[Gone](#PRG-9999) is not.', 'Gone is not.'),
+                ('[Apply](https://pell.example/apply) or [there](https://bad.example/x)', '[Apply](https://pell.example/apply) or there'), ('[x](javascript:alert)', 'x'),
+                (f'It is open ({p}, PRG-9999). Yes.', 'It is open. Yes.'), (f'[{p}](#{p}) is open.', f'[Banking Analyst](#{p}) is open.'), ('It asks [a lot] of you.', 'It asks [a lot] of you.'),
+                ('One — two', 'One, two'), ('| a | — |', '| a | — |')):
+            for size in (1, 5, 400):
+                self.assertEqual(said(text, size)[0], want, (text, size))
+        for text in ('Yes.\n\nNext: What closes? | Who is new?', 'Yes.\n\n**Next:** What closes? | Who is new?', 'Yes.\nNext:\n- What closes?\n- Who is new?'):
+            for size in (1, 5, 400):
+                self.assertEqual(said(text, size), ('Yes.', ['What closes?', 'Who is new?']), (text, size))
+        self.assertEqual(said('First.\n\nNext week two open.')[0], 'First.\n\nNext week two open.')
+
+    def test_what_is_saved_about_a_named_firm_comes_with_the_question(self):
+        self.ask('What do you make of pel river?', turn(text=SAID))  # a letter is missing
+        asked = json.loads(self.sent[-1][2])['messages'][1]['content']
+        self.assertIn('Banking Analyst', asked)
+        self.assertIn('1 internship opened', asked)
+        self.ask('What do you make of hidden harbor?', turn(text=SAID))
+        self.assertNotIn('Oslo', self.sent[-1][2])
+        saved = brief.lookup.Saved(self.store.for_ask(), dt.date(2026, 12, 26))
+        self.assertEqual(brief.named('Which programs close this week in the river north area?', saved), [])
+
+    def test_pay_is_put_on_one_scale(self):
+        for pay, a_week in (('$110,000 a year', 2115), ('$90,000 to $104,000 annualized', 2000), ('$40 to $60 an hour', 2400), ('$22-$25/hr; Summer Bonus: $5,000', 1000), ('$100,000 total for the 10-week program', 10000), ('$25,000 a month', 5769),
+                            ('Minimum $2,115 weekly', 2115), ('$2,115 a week', 2115), ('$125,000 annualized, prorated for 10 weeks, plus housing stipend', 2404), ('$100k-115k annual salary pro rata', 2212),
+                            ('CAD 125,000 a year', None), ('€30,000', None), ('$52.00 Hourly (CAD)', None), ('Unpaid', None), ('$1,000 stipend for attending', None), ('', None)):
+            self.assertEqual(database.weekly(pay), a_week, pay)
 
     def test_the_database_can_only_be_read(self):
         db = database.make(':memory:', database.tables(self.store.view(), dt.date(2026, 12, 26)))
@@ -171,17 +319,32 @@ class Asked(unittest.TestCase):
         self.assertIn('Four Partners', found(''))
         self.assertEqual(found('Private'), set())  # a part of a choice is none
 
-    def test_look(self):
-        rows = [dict(id='1', City='Boston, MA; New York, NY', Due='2027-01-05', Pay='90'), dict(id='2', City='Boston, MA', Pay='100'), dict(id='3', City='Reno, NV', Due='2027-03-01')]
-        with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, 'x.jsonl').write_text('\n'.join(map(json.dumps, rows)))
-            look = lambda **k: deepseek.look(Path(tmp), 'x.jsonl', **k)
-            for want, field, how, value in (('12', 'City', 'is', 'boston, ma'), ('3', 'City', 'is not', 'Boston, MA'), ('1', 'City', 'contains', 'york'), ('2', 'Due', 'blank', ''), ('13', 'Due', 'filled', ''), ('1', 'Due', 'to', '2027-02-01'), ('2', 'Pay', 'from', '95')):
-                self.assertEqual(''.join(r['id'] for r in look(where=[dict(field=field, how=how, value=value)])['rows']), want, (field, how))
-            self.assertEqual(look(count_by='City', limit=0), {'total': 3, 'counts': {'Boston, MA': 2, 'New York, NY': 1, 'Reno, NV': 1}, 'rows': [], 'note': '3 more rows are not shown.'})
-            self.assertEqual([r['id'] for r in look(sort='-Due', fields=['Due'])['rows']], ['3', '1', '2'])
-            self.assertIn('City, Due, Pay', look(sort='Nope')['error'])
-            self.assertIn('There is no', deepseek.look(Path(tmp), '../x.jsonl')['error'])
+    def test_it_says_what_it_is_doing_once_for_each_round(self):
+        said, steps = lambda doing: look(doing=doing), []
+        self.turns = [turn(said('Reading programs.jsonl'), said('checking which programs are open…'), said('Checking firms')), turn(said('Checking which programs are open')), turn(said('Listing the tables'), said('I look at PRG-0001')), turn(text=SAID)]
+        ask.answer(self.store, dict(text='Write a plan'), lambda part: 'step' in part and steps.append(part['step']))
+        self.assertEqual(steps, ['Checking which programs are open', 'Reading programs'])
+
+    def test_when_it_looks_for_long_it_has_to_answer_with_what_it_found(self):
+        got = self.ask('Draft an email', *[turn(look())] * (deepseek.TURNS - 1), turn(text=SAID))
+        self.assertEqual(got['text'], SAID)
+        self.assertEqual([deepseek.OVER in json.loads(body)['messages'][-1]['content'] or deepseek.OVER in body for *_, body in self.sent].index(True), deepseek.TURNS - deepseek.LAST)
+        self.assertEqual((self.told()[-1], len({json.dumps(json.loads(body)['tools']) for *_, body in self.sent})), ({'error': deepseek.OVER}, 1))
+
+    def test_a_look_that_finds_nothing_says_what_is_near(self):
+        got = self.ask('Which would you take?', turn(look('SELECT id FROM programs WHERE "Firm" = \'Pel River\'')), turn(look('SELECT "Dedline" FROM programs')), turn(look('SELECT * FROM program')), turn(look(limit=0)), turn(text=SAID))
+        near, column, table, none = self.told()
+        self.assertIn('Pell River', near['note'])
+        self.assertIn('Deadline', column['error'])
+        self.assertIn('programs', table['error'])
+        self.assertEqual((none['total'], none['rows'], none['note']), (1, [], '1 more rows are not shown.'))
+        self.assertEqual(got['text'], SAID)
+
+    def test_what_the_tables_hold_is_told_before_the_first_look(self):
+        self.ask('Which would you take?', turn(text=SAID))
+        told = json.loads(self.sent[-1][2])['messages'][0]['content']
+        self.assertRegex(told, r'"?Status"?[^\n]*Opened')
+        self.assertNotIn('Hidden', told)
 
 
 if __name__ == '__main__':

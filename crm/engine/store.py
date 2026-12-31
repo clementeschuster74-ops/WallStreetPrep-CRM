@@ -30,8 +30,9 @@ PUBLIC, OWN, SOURCES, OPENINGS, FIELDS, ASK, PEOPLE, MINE, CAMPUS, PAGES = 'crm.
 EMPTY = {PUBLIC: {'version': 1, 'records': [], 'activity': [], 'queue': []}, OWN: {'version': 1, 'activity': [], 'queue': [], 'decided': {}}, SOURCES: {'checkedAt': '', 'sources': {}}, OPENINGS: [], PEOPLE: {'version': 1, 'people': []}, FIELDS: {'version': 1, 'changes': []},
          ASK: {'version': 1, 'threads': []}, MINE: {}, CAMPUS: {'seen': {}, 'read': {}, 'at': ''}, PAGES: {'read': {}, 'at': ''}}
 
-# Ask sends what it reads to OpenAI. What these letters sign stays out of it: XLSX is the load of the original workbooks.
-KEPT_FROM_ASK = set(filter(None, os.environ.get('CRM_KEPT_FROM_ASK', 'XLSX').split(',')))
+# Ask sends what it reads to OpenAI. What these letters sign stays out of it: XLSX is the load of the original workbooks,
+# and GSHT what came from the team's Google Sheets, which no setting opens to it.
+KEPT_FROM_ASK = {*filter(None, os.environ.get('CRM_KEPT_FROM_ASK', 'XLSX').split(',')), 'GSHT'}
 
 
 def now():

@@ -259,118 +259,16 @@
 }
 
 /* ---- Motion ----
-   A ring whose arc opens and closes while it turns. Each half of the ring turns inside a window of its own, so only transforms move. */
-.ring {
-  position: relative;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--brand);
-}
-.ring::before,
-.ring i::before {
-  content: '';
-  position: absolute;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-}
-.ring::before {
-  inset: 1px;
-  opacity: 0.2;
-}
-.ring > span {
-  position: absolute;
-  inset: 0;
-  animation: ring-turn 1.5s linear infinite;
-}
-.ring i {
-  position: absolute;
-  top: 0;
-  width: 50%;
-  height: 100%;
-  overflow: hidden;
-}
-.ring i:last-child {
-  right: 0;
-}
-.ring i::before {
-  top: 1px;
-  width: 14px;
-  height: 14px;
-}
-.ring i:first-child::before {
-  left: 1px;
-  border-color: currentColor transparent transparent currentColor;
-  rotate: 81deg;
-  animation: ring-left 1.5s ease-in-out infinite;
-}
-.ring i:last-child::before {
-  right: 1px;
-  border-color: currentColor currentColor transparent transparent;
-  rotate: -81deg;
-  animation: ring-right 1.5s ease-in-out infinite;
-}
-@keyframes ring-turn {
-  to {
-    rotate: 1turn;
-  }
-}
-@keyframes ring-left {
-  0%,
-  100% {
-    rotate: 99deg;
-  }
-  50% {
-    rotate: 62.5deg;
-  }
-}
-@keyframes ring-right {
-  0%,
-  100% {
-    rotate: -99deg;
-  }
-  50% {
-    rotate: -62.5deg;
-  }
-}
-/* A light that passes over words: a window moves one way and the words in it the other, so each letter stays where it is. */
+   A light that passes over the words, while an answer is on its way. */
 .shimmer {
-  position: relative;
-  display: inline-grid;
-  max-width: 100%;
-  animation: rise-in 0.14s var(--ease);
+  color: transparent;
+  background: linear-gradient(100deg, var(--muted) 42%, var(--strong) 50%, var(--muted) 58%) 100% 0 / 300% 100%;
+  background-clip: text;
+  animation: light 2.2s linear infinite;
 }
-.shimmer > span {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  color: var(--strong);
-  mask-image: linear-gradient(105deg, transparent 0%, var(--ink) 40% 60%, transparent 100%);
-  translate: -100%;
-  animation: sweep 1.5s steps(48, end) 0.3s infinite;
-}
-.shimmer > span::after {
-  content: attr(data-text);
-  display: block;
-  translate: 100%;
-  animation: sweep-back 1.5s steps(48, end) 0.3s infinite;
-}
-@keyframes sweep {
-  0% {
-    translate: -100%;
-  }
-  66.67%,
-  100% {
-    translate: 100%;
-  }
-}
-@keyframes sweep-back {
-  0% {
-    translate: 100%;
-  }
-  66.67%,
-  100% {
-    translate: -100%;
+@keyframes light {
+  to {
+    background-position: 0 0;
   }
 }
 /* What arrives comes up a little and fades in, one part after another. It takes its room at once, so nothing under it moves. */
@@ -552,21 +450,14 @@
     padding-block: 8px;
   }
 }
-/* While an answer is on its way, the button that stops it wears the ring. */
-.composer-round.stop {
-  position: relative;
-}
-.composer-round.stop::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 2px solid transparent;
-  border-top-color: var(--brand);
-  border-radius: 50%;
-  animation: ring-turn 0.8s linear infinite;
-}
 @media (prefers-reduced-motion: reduce) {
-  .shimmer > span {
-    display: none;
+  .shimmer {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .shimmer {
+    color: CanvasText;
+    background: none;
   }
 }
