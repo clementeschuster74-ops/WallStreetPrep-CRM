@@ -3,7 +3,8 @@
 The assistant reads a part of the records, and the person has all of them. So its words hold no counts of its own: it writes {name}, the
 name of one of its looks, and the CRM puts in what that query finds on every record. What it still says of the whole from its part (a
 count, the only one, the most, none) is measured against every record here, and goes when it does not hold. That happens sentence by
-sentence, so the words still reach the page while the rest is being written.
+sentence, so the words still reach the page while the rest is being written. A check may fill in a sentence, weaken what it claims or take
+it out. It never turns it into another claim: what is doubtful stays as it was written.
 
 `told` is the same answer with only what the assistant could see. It is what a later question gives back to it.
 """
@@ -26,10 +27,10 @@ COUNTED = re.compile(  # a number of records: "7 open programs", "nine banks clo
     rf"|(?P<those>\b(?:of the|of these|of those|these|those|all)) (?:\d{{1,4}}|{NUMBER})(?= (?:says?|are|is|have|has|ask|need|close|take|still)\b|[,.;:?])"
     r'|[ \t]\((?P<alone>\d{1,3})\)', re.I)
 # A rule of a firm counts nothing: "up to three programs a year", "pick two of these"
-RULE = re.compile(r"\b(?:[Uu]p to|[Aa]t (?:most|least)|[Nn]o more than|[Mm]aximum|[Mm]ax|[Mm]inimum of|[Ll]imit(?:s|ed)?|may|must|[Aa]llow(?:s|ed)?|[Rr]ank|[Cc]hoose|[Ss]elect|(?<![Mm]y )[Pp]ick)\b[^;:,]*$")
+RULE = re.compile(r"\b(?:[Uu]p to|[Aa]t (?:most|least)|[Nn]o more than|[Mm]aximum|[Mm]ax|[Mm]inimum of|[Ll]imit(?:s|ed)?|may|must|(?<!\bI )can|[Aa]llow(?:s|ed)?|[Rr]ank|[Cc]hoose|[Ss]elect|(?<![Mm]y )[Pp]ick)\b[^;:,]*$")
 A_YEAR = re.compile(r"(?:\s+[\w.&/'’-]+){1,7}?\s+(?:an?|per|each|every) (?:year|cycle|season|semester|candidate|student|applicant|person)\b", re.I)
-LEADS = re.compile(r'\b(?:leads?|tops?|heads? the|comes? (?:first|next|second|third)|ranks?|is (?:first|second|third)|(?:just|close) (?:below|outside|behind|under)|ties?|tied|(?:has|have|with) (?:the )?(?:most|largest|biggest|fewest))\b', re.I)
-ONLY = re.compile(rf'\bthe only (?:[\w-]+ ){{0,4}}?(?:one|{KIND}s?)\b(?! I can)|(?<![\w-])no (?:[\w-]+ ){{0,4}}?{KIND}s?\b(?! I can)(?= (?:is|are|has|have|says?|asks?|closes?|takes?|states?)\b)', re.I)
+LEADS = re.compile(r'\b(?:leads(?! to\b)|lead (?:the|with|by|here)|tops (?:the|with|this)|top the|heads? the|comes? (?:first|next|second|third)|ranks? (?:first|second|third|fourth|fifth|highest|lowest|above|below|ahead|behind|just|#|no\b|\d)|is (?:first|second|third)|(?:just|close) (?:below|outside|behind|under)|ties?|tied|(?:has|have|with) (?:the )?(?:most|largest|biggest|fewest))\b', re.I)
+ONLY = re.compile(rf'\bthe only (?:[\w-]+ ){{0,4}}?(?:one|{KIND}s?)\b(?!-)(?! I can)|(?<![\w-])no (?:[\w-]+ ){{0,4}}?{KIND}s?\b(?! I can)(?= (?:is|are|has|have|says?|asks?|closes?|takes?|states?)\b)', re.I)
 REST = re.compile(r'\b(?:the rest|all others|the others|everything else)(?: of [\w ]+)? (?:is|are|has|have) (?:closed|not)\b', re.I)
 NONE = re.compile(r"\b(?:no|none|nothing|not any|not one|neither|without|zero)\b|n[’']t (?:have|any)|\bnot (?:saved|recorded|listed|have)\b", re.I)
 INSIDE = re.compile(r'(?:kept|hidden|withheld) from (?:me|you)\b|\bon your side\b|came back for me|as the CRM (?:runs|fills)|the CRM (?:runs|fills in|then puts)|\brecords\.db\b|\bSQL\b', re.I)
@@ -39,8 +40,9 @@ FIELD = re.compile(r'\b(?:gpa|minimum|pay|salary|visas?|sponsor\w*|deadlines?|da
 UNSEEN = re.compile(r"\bif (?:there are )?any\b|\bI (?:can(?:not|[’']t| not)|do(?: not|n[’']t)) (?:see|have)\b|\bin (?:what|the part) I can (?:see|read)\b", re.I)
 TWICE = re.compile(r'(?P<name>[^\s\[\]()*][^\[\]()*\n]{2,}?)(?P<b>\*{0,2}) \(\[(?P=name)\]\((?P<to>#[^)\s]+)\)\)', re.I)
 PRONOUN = re.compile(r'(?:It|They|Its|Their|Those|These|Both|Of (?:these|those|them))\b')
-TODAY = re.compile(r'\b((?:is|are|closes?|closed|due|ends?|expires?)) today\b(?=,? \(?(?:on )?(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d))(?:, )?', re.I)
-CLASS = re.compile(r"\b((?:current|today[’']s|this year[’']s) )(junior)(s?)\b", re.I)
+TODAY = re.compile(r'\b((?:is|are|closes?|closed|due|ends?|expires?)) today\b(?=,? \(?(?:on )?(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}(?:,? 20\d\d)?)(?:[*]*[.;:)!?](?!\d)|[*]*$))(?:, )?', re.I)  # the day belongs to it: nothing else follows
+NOT = re.compile(r"\b(?:not|no|never|nor|neither|skip|avoid|unlike|instead|too (?:late|early|old|young)|rather than|than|cannot|before|after|until)\b|n[’']t\b", re.I)
+CLASS = re.compile(r"\b(?:current|today[’']s|this year[’']s) juniors?\b", re.I)
 DATE = re.compile(r'\b(20\d\d)-(\d\d)-(\d\d)\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2})\b')
 # A sentence ends at a mark with a space after it and a beginning behind that. Not after an initial or a short form.
 END = re.compile(r'(?<=[.!?])(?<!\b[A-Z]\.)(?<!\b[a-z]\.[a-z]\.)(?<!\bvs\.)(?<!\bSt\.)(?<!\bNo\.)(?<!\bInc\.)(?<!\bCo\.)(?<!\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.)(?:\*{1,2})?[ \t]+(?=[A-Z0-9*“"\[{$£€(])')
@@ -63,7 +65,7 @@ def denies(x, sql):
     table = m[1].lower() if (m := re.search(r'(?i)\bFROM\s+"?(\w+)', sql)) else ''
     kind = rf'(?:{CALLED.get(table) or re.escape(table.rstrip("s") or "record")}|record)s?\b'
     between = r"(?:(?!(?:for|in|at|on|of|with|and|or|to|from|by|that|is|are|has|have)\b)[\w.&/'’-]+\s+){0,6}?"
-    if re.search(rf"(?:\b(?:no|not any|not one|not an?|zero|without)|n[’']t (?:have|any|an?)(?: (?:any|an?))?)\s+{between}{kind}", x, re.I):
+    if re.search(rf"(?:\b(?:no|not any|not one|zero|without)|n[’']t (?:have|any|an?)(?: (?:any|an?))?)\s+{between}{kind}", x, re.I):
         return True
     return bool(re.search(r"\b(?:none|nothing|neither)\b|\bnot (?:saved|recorded|listed)\b", x, re.I)) and not FIELD.search(x) and bool(re.search(rf'\b{kind}', x, re.I) or not re.search(rf'\b{THING}s?\b', x, re.I))
 
@@ -86,6 +88,8 @@ class Checked:
         gone, these = [], lambda word: re.sub('(?i)^all( of the)?', lambda m: 'These' if m[0][0] == 'A' else 'these', word)
 
         def put(m):
+            if m['n'] and re.match(r'\s+tracks\b|\s+[\w-]+ tracks\s*:', x[m.end():]):  # "two tracks: M&A and restructuring" is how a program is made, and it names them
+                return m[0]
             said = m['n'] or m['alone'] or re.search(rf'\d+|{NUMBER}', m[0], re.I)[0]
             n = int(said.replace(',', '')) if said[0].isdigit() else WORD[said.lower()]
             if n == links or RULE.search(x[:m.start('n')] if m['n'] else x[:m.start()]) or m['n'] and A_YEAR.match(x[m.end():]) or self.holds(n):
@@ -184,27 +188,27 @@ class Checked:
                     once = instead not in self.said and not self.laid.get('blind')  # of a list it saw nothing of, the CRM has spoken already
                     self.said.add(instead)
                     return (instead.strip() if once else ''), ''
-            if self.laid.get('blind') and (UNSEEN.search(bare) or PRONOUN.match(bare) or denies(bare, self.laid.get('sql', ''))):  # it saw none of what is in the list
+            if self.laid.get('blind') and (UNSEEN.search(bare) or PRONOUN.match(bare) and NONE.search(bare) or denies(bare, self.laid.get('sql', ''))):  # it saw none of what is in the list
                 return '', ''
             if REST.search(bare) or self.laid.get('stands', True) is False and LEADS.search(bare):
                 return '', ''
             if not names and not re.search(r'\b(?:can|could) (?:see|read)\b', x):
                 x = ONLY.sub(lambda m: m[0] + ' I can see', x, count=1)
         x = self.dates(x)
+        if not x:
+            return '', ''
         if not names:
             return x, x
         put = lambda db, records: database.fill(x, looks, db, records)
         return put(self.both.full(), self.both.records), put(self.both.part, self.both.mine) if all(self.found(q)[1] for q in looks.values()) else ''
 
     def dates(self, x):
-        """A day that is not today is not called so, and this year's juniors are not who applies for the summer after the next. Some firms take sophomores for the next one, so that stands."""
+        """A day that is not today is not called so. '' for a sentence that gives the summer after the next to this year's juniors. Some firms take sophomores for the next one, so that stands."""
         today, days = dt.date.today(), [(int(m[2]), int(m[3])) if m[1] else (MONTH[m[4].lower()], int(m[5])) for m in DATE.finditer(x)]
         if len(set(days)) == 1 and days[0] != (today.month, today.day):
             x = re.sub('  +', ' ', TODAY.sub(r'\1 ', x))
         summers, y = set(re.findall(r'\bSummer (20\d\d)\b', x)), today.year + (today.month > 6)
-        if summers == {str(y + 1)}:
-            x = CLASS.sub(lambda m: m[1] + ('Sophomore' if m[2][0] == 'J' else 'sophomore') + m[3], x)
-        return x
+        return '' if summers == {str(y + 1)} and CLASS.search(x) and not NOT.search(x) and not re.search(r'\b(?:senior|sophomore|freshm[ae]n)', x, re.I) else x
 
     # ---- Putting them together again ----
     def out(self, full, told, kind='', always=False):

@@ -411,7 +411,22 @@ class Asked(unittest.TestCase):
         soon, now = today + dt.timedelta(3), today.isoformat()
         self.assertEqual(say(f'It closes today, {soon}. It closes today, {now}.'), f'It closes {soon}. It closes today, {now}.')
         self.assertEqual(say(f'Pell’s Summer {y} program is for current sophomores.'), f'Pell’s Summer {y} program is for current sophomores.')  # some are
-        self.assertEqual(say(f'Current juniors apply for Summer {y + 1}. Current juniors apply for Summer {y}.'), f'Current sophomores apply for Summer {y + 1}. Current juniors apply for Summer {y}.')
+        self.assertEqual(say(f'Current juniors apply for Summer {y + 1}. Current juniors apply for Summer {y}.'), f'Current juniors apply for Summer {y}.')
+
+    def test_what_is_true_comes_through_as_it_was_written(self):
+        today = dt.date.today()
+        y, on = today.year + (today.month > 6) + 1, lambda n: (today + dt.timedelta(n)).strftime('%b %-d')
+        for text in (f'It is not for current juniors: Summer {y} is a year later.', f'Current juniors should skip Summer {y} and go for full-time roles.', f'Unlike Summer {y}, which current juniors are too late for, this one is open to them.',
+                     f'The first one closes today, {on(4)} is the next.', f'Nobody is closing today, {on(1)} is the next busy day.', 'Lazard states no GPA minimum, so a 3.3 is worth sending.', 'You can hold only 2 internships in one summer.',
+                     'The program has two tracks: M&A and restructuring.', 'Interns rotate through two groups.', 'Send the only one-page resume you have.', 'Read the top row first.', 'Goldman ranks candidates after the first round.', 'That leads to an offer.',
+                     'There is no need to wait for a date.', 'Not known is not a no.', 'Lazard is not a bulge bracket bank.', 'This is not a program for juniors.', 'They take up to three programs a year.', 'Leave lead time for the cover letter.'):
+            for laid in ({}, dict(stands=False, found=''), dict(blind=True, sql='SELECT id FROM programs', first='3 programs fit.')):
+                c = checked.Checked(None, True, laid)
+                self.assertEqual(c.add(text) + c.end(), text, laid)
+        c = checked.Checked(None, True, {})
+        self.assertEqual(c.add('Three open programs fit: A, B and C.') + c.end(), 'Several open programs fit: A, B and C.')
+        c = checked.Checked(None, True, dict(stands=False, found=''))
+        self.assertEqual(c.add('Penn ranks first. Yale leads. Boston tops the table. Apply early.') + c.end(), 'Apply early.')
 
     def test_the_words_are_the_same_however_they_come(self):
         text = 'Go to J.P. Morgan at 5.30 p.m. first. **Why.** It pays.\n\n### Then\n\n1. Apply now. It helps.\n2. Wait\n   for it.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n> Hi all. See [it](#PRG-0001).\n>\n> Bye.\n\nLast words:'
