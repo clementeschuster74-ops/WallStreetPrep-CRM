@@ -20631,6 +20631,62 @@
    "by": "watcher",
    "state": "open",
    "found": "2026-12-30T12:31:25+00:00"
+  },
+  {
+   "id": "3c79b0e498c8aec2",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "Moelis & Company, 2028 Summer Analyst, Investment Banking - Private Capital Advisory Co-Invest - New York City",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "Moelis & Company",
+    "Program name": "2028 Summer Analyst, Investment Banking - Private Capital Advisory Co-Invest - New York City",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "New York, NY",
+    "Status": "Opened",
+    "Deadline": "2027-01-03",
+    "Application link": "https://moelis-careers.tal.net/vx/lang-en-GB/mobile-0/appcentre-1/brand-4/candidate/so/pm/1/pl/2/opp/514-2028-Summer-Analyst-Investment-Banking-Private-Capital-Advisory-Co-Invest-New-York-City/en-GB",
+    "Program type": "Summer analyst"
+   },
+   "url": "https://moelis-careers.tal.net/vx/lang-en-GB/mobile-0/appcentre-1/brand-4/candidate/so/pm/1/pl/2/opp/514-2028-Summer-Analyst-Investment-Banking-Private-Capital-Advisory-Co-Invest-New-York-City/en-GB",
+   "quote": "2028 Summer Analyst, Investment Banking - Private Capital Advisory Co-Invest - New York City | 3 Jan 2027",
+   "why": "Found by a web search, because the firm’s board could not be read.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-31T12:32:45+00:00"
+  },
+  {
+   "id": "072fc517418ba4b3",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "Moelis & Company, 2028 Summer Analyst, Investment Banking - Private Capital Advisory, Primary Fundraising - New York City",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "Moelis & Company",
+    "Program name": "2028 Summer Analyst, Investment Banking - Private Capital Advisory, Primary Fundraising - New York City",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "New York, NY",
+    "Status": "Opened",
+    "Deadline": "2027-01-03",
+    "Application link": "https://moelis-careers.tal.net/candidate/jobboard/vacancy/2",
+    "Program type": "Summer analyst"
+   },
+   "url": "https://moelis-careers.tal.net/candidate/jobboard/vacancy/2",
+   "quote": "2028 Summer Analyst, Investment Banking - Private Capital Advisory, Primary Fundraising - New York City | 3 Jan 2027",
+   "why": "Found by a web search, because the firm’s board could not be read.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2026-12-31T12:32:45+00:00"
   }
  ]
 }
