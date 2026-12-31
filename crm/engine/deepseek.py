@@ -18,11 +18,13 @@ import urllib.request
 
 import database
 
-URL, MODEL, EFFORT = 'https://api.deepseek.com/beta', 'deepseek-flash', 'high'  # beta is where a tool call is held to its schema
+URL, MODEL = 'https://api.deepseek.com/beta', 'deepseek-flash'  # beta is where a tool call is held to its schema
+EFFORT, QUICK, SOON = 'high', 'low', 5  # how hard it thinks; and for the first SOON calls of a plain question, until its list is there
 TURNS, LAST, LATE, ROWS, LONG = 12, 2, 45, 200, 40_000  # calls for one question, of which the last ones can only answer, as can any after LATE seconds; rows, and characters, for one look
 HOLD = 140  # characters before the first are shown: what it says on its way to another look is shorter, and is no answer
 WAITS = (1, 4)  # seconds before a call that failed on the way is made again
 READ = """They are in a database, records.db (SQLite), which you read with the tool look: one SELECT for each look, several looks at once whenever they do not need each other. You can only read, and there is no internet. Take every number from a query, never by eye."""
+HURRY = 'The person is waiting. If you have what the question asks for, call show now with the query that finds all of it, or write the answer when it needs no list. Look again only for something the answer cannot do without.'
 OVER = 'There is no time for more looks. Write the answer now with what you found, and say what you could not find.'
 
 
@@ -153,10 +155,11 @@ def post(url, key, body, seconds, heard, gone):
     return said | ({'tool_calls': [calls[i] for i in sorted(calls)]} if calls else {})
 
 
-def run(folder, asked, do, alive, key, schema, model='', url='', seconds=300, names=()):
+def run(folder, asked, do, alive, key, schema, model='', url='', seconds=300, names=(), plain=False):
     """Runs one question on the database in `folder`. Returns the text of the answer, or raises No. `alive` is called about every second.
     `do` has what happens on the way: step(file, words), say(next words of the answer, or None when they were none), and show(given) and
-    propose(given), which give back what the assistant is told; look(given), for a look that ran; and ended(), once all is written: what is wrong with it, or ''. do.part is a reminder that goes with what it finds, or ''. `names`: what records are called, for a query that finds nothing."""
+    propose(given), which give back what the assistant is told; look(given), for a look that ran; stays(text): whether words that came with a list are the whole answer; and ended(), once all is written: what is wrong with it, or ''. do.listed() says whether a list or a table is there. do.part is a reminder that goes with what it finds, or ''. `names`: what records are called, for a query that finds nothing.
+    `plain`: a question that only has to be looked up. Then it thinks little until it writes."""
     began, looked, nudged, left = time.monotonic(), set(), False, threading.Event()
     messages = [{'role': 'system', 'content': asked[0]}, {'role': 'user', 'content': asked[1]}]
     does, over, again = tools(schema), False, False
@@ -165,7 +168,8 @@ def run(folder, asked, do, alive, key, schema, model='', url='', seconds=300, na
             if not over and (n >= TURNS - LAST or n and time.monotonic() - began > LATE):  # an answer that says what is missing is worth more than none
                 over = True
                 messages.append({'role': 'user', 'content': OVER})
-            body = dict(model=model or MODEL, messages=messages, reasoning_effort=EFFORT, max_tokens=32_000, stream=True, tools=does)  # the same tools to the end: DeepSeek keeps what it has read by how a call begins
+            quick = plain and n < SOON and not over and not do.listed()
+            body = dict(model=model or MODEL, messages=messages, reasoning_effort=QUICK if quick else EFFORT, max_tokens=32_000, stream=True, tools=does)  # the same tools to the end: DeepSeek keeps what it has read by how a call begins
             said = turn(body, url or URL, key, began + seconds, do.say, alive, left)
             messages.append({k: v for k, v in said.items() if v or k in ('role', 'content')})  # its own reasoning has to go back with it
             calls = said.get('tool_calls') or []
@@ -200,9 +204,13 @@ def run(folder, asked, do, alive, key, schema, model='', url='', seconds=300, na
                     do.look(given)
                 if len(said['content']) > HOLD and c is calls[-1]:
                     out = out | {'note': 'The person has not seen the words you wrote before this call. Your answer is only what you write after your last call: write all of it there, also any draft or note they asked for.'}
+                if plain and n and name == 'look' and c is calls[-1] and not over and not do.listed():
+                    out = out | {'time': HURRY}
                 if do.part and c is calls[-1] and name == 'look' and 'error' not in out:
                     out = out | {'remember': do.part}
                 messages.append({'role': 'tool', 'tool_call_id': c['id'], 'content': json.dumps(out, ensure_ascii=False)})
+            if not quick and all(c['function']['name'] == 'show' for c in calls) and 'error' not in out and len(said['content']) > HOLD and do.stays(said['content']):
+                return said['content']  # the answer and its list came together
         raise No('slow', 'That took too many steps, so it was stopped. Ask for a smaller part of it.')
     finally:
         left.set()

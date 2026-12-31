@@ -192,7 +192,9 @@ never in the shared one.
     DEEPSEEK_API_KEY=your key
 
 It works in steps: it looks things up, puts a list or a table in front of you, and then writes. Its words appear as it
-writes them. `EFFORT` in `engine/deepseek.py` says how hard it thinks: `low` was faster and made more mistakes when both were tried.
+writes them. `EFFORT` in `engine/deepseek.py` says how hard it thinks. `low` for everything was faster and made more mistakes
+when both were tried. So only a plain question, one that asks for no judgment, no text and not who may apply (`WEIGH` in
+`engine/ask.py`), is looked up with little thought (`QUICK`). Once its list is there, the answer is written with all of it.
 
 The records then go to DeepSeek, a company in China, and it is paid for by use: questions tried in December 2026 cost
 well under a cent each.

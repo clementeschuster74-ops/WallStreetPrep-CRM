@@ -379,12 +379,20 @@ def codex(folder, asked, step, alive, shared=False):
     return final
 
 
-def on_deepseek(store, records, asked, do, alive, names):
+# A question for a judgment, a text or who may apply, where a mistake costs more than a few seconds. All others only have to be looked up.
+WEIGH = re.compile(r"(?i)\b(?:should|shall|would|could|recommend\w*|suggest\w*|advi[cs]e|best|better|worse|worth|prefer|pick|choose|priorit\w+|instead|compare\w*|versus|vs|differen\w+|why|how (?:do|does|can|to|hard)|prepar\w+|ready|plan|strategy|chances?|realistic\w*|hard|harder|easy|easier|write|draft|rewrite|email|explain|set|change|add|move|students?|eligib\w+|qualif\w+|freshm[ae]n|sophomores?|juniors?|seniors?|(?:first|second|third|penultimate|final)[ -]years?|class of)\b")
+
+
+def plain(question):
+    return len(question) <= 160 and not WEIGH.search(question)
+
+
+def on_deepseek(store, records, asked, do, alive, names, quick=False):
     key = setting(store.private, 'DEEPSEEK_API_KEY')
     if not key:
         raise Out('signin', 'Ask is set to DeepSeek and has no key for it. Put DEEPSEEK_API_KEY where CRM_ASK is set.')
     try:
-        return deepseek.run(records, asked, do, alive, key, ANSWER, setting(store.private, 'CRM_MODEL'), setting(store.private, 'CRM_DEEPSEEK_URL'), LONGEST, names)
+        return deepseek.run(records, asked, do, alive, key, ANSWER, setting(store.private, 'CRM_MODEL'), setting(store.private, 'CRM_DEEPSEEK_URL'), LONGEST, names, quick)
     except deepseek.No as e:
         raise Out(*e.args[:2]) from None
 
@@ -654,7 +662,17 @@ def answer(store, given, emit):
     thread = dict(thread, messages=thread['messages'][:again])
     mine = dict(who='you', at=now(), text=question, **({'about': about} if about in records else {}))
     reply = dict(who='ask', at=now(), text='', steps=[])
+    stale = False  # words are on the page that were not the answer. They stay until there is something to read in their place
+
+    def fresh():
+        nonlocal stale
+        if stale:
+            stale = False
+            emit({'redo': True})
+
     def give(**part):
+        if not part.keys() <= {'step', 'found', 'title'}:
+            fresh()
         for k, v in part.items():
             if k == 'step':
                 reply['steps'].append(v)
@@ -721,15 +739,26 @@ def answer(store, given, emit):
                 give(step=says or step_of(name))
 
             def say(piece):
+                nonlocal stale
                 if piece is None:  # those were no words of the answer: it looks further
                     do.words = Words(records, known)
                     do.sure.again()
                     if reply['text']:
                         reply['text'] = reply['told'] = ''
                         reply.pop('thought', None)
-                        emit({'redo': True})
+                        stale = True
                 else:
                     do.write(do.sure.add(do.words.add(piece)))
+
+            def stays(text):
+                """Whether what it wrote beside its list is the whole answer, as its last line says. Then it need not write it again. It is checked anew, now that the list stands."""
+                if not laid.get('records') or not laid['stands'] or laid['blind'] or not Words.NEXT.search(text):
+                    return False
+                do.say(text)
+                if not do.ended() and reply['text']:
+                    return True
+                do.say(None)
+                return False
 
             def write(ready):
                 """The next words, whole sentences that hold."""
@@ -754,6 +783,9 @@ def answer(store, given, emit):
 
             def look(given):
                 do.sure.look(given)
+
+            def listed():
+                return bool(laid.get('found'))
 
             def show(given):
                 with contextlib.closing(database.opened(folder / 'records' / 'records.db')) as db:
@@ -791,7 +823,8 @@ def answer(store, given, emit):
             both = Both(all_, seen, folder / 'records' / 'records.db')
             do.sure = checked.Checked(both, bool(seen['held']), laid, question, brief_, lambda: more_about(all_, seen, question, about))
             if by == 'deepseek':
-                on_deepseek(store, folder / 'records', asked, do, lambda: emit({}), [intake.title_of(r) for r in seen['records'] if r['type'] in ('firm', 'school', 'club')])
+                on_deepseek(store, folder / 'records', asked, do, lambda: emit({}), [intake.title_of(r) for r in seen['records'] if r['type'] in ('firm', 'school', 'club')], plain(question))
+                fresh()
                 got = dict(next=do.words.next)
             else:
                 if by == 'claude':

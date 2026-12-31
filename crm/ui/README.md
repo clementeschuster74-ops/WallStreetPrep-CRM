@@ -232,7 +232,7 @@ on the screen come 48 at a time (`pictures` in `js/app.js`), so that a press nev
   | `step: "..."`                                            | What it is doing now                                                                                |
   | `text: "..."`                                            | The next piece of the answer. Light Markdown: paragraphs, headings, lists in lists, `**bold**`, `*slanted*`, a table, `[name](#ID)` and links to saved pages. Lines that begin with `>` are a text to send, in a box with Copy |
   | `thought: 8`                                             | Seconds until its first word, for the line over the answer                                          |
-  | `redo: true`                                             | The words so far were no answer yet: take them away. New ones follow                                |
+  | `redo: true`                                             | The words so far were no answer: take them away. New ones follow at once                            |
   | `records: [ids]`                                         | Records it used, drawn from saved data. An ID that is not saved draws nothing                       |
   | `view: {type, where, sort}`                              | Offers the same answer as a list                                                                    |
   | `items: [...]`                                           | Changes it proposes, in the shape of `/api/add`. A person presses Save; Ask never writes            |
