@@ -12,7 +12,7 @@ import time
 from collections import Counter
 
 import lookup
-from intake import TYPES, fold, name_of
+from intake import TYPES, fold, name_of, title_of
 
 SECONDS, ROWS = 5, 25  # for one query, and shown of one that counts
 MOST, LONGEST = 50_000, 10_000_000  # rows of one query, and bytes of one value: tables put together without a join would fill the memory
@@ -326,28 +326,29 @@ def fill(text, queries, db, records):
         at = next((i for i, n in enumerate(names) if n.lower() == 'id'), None)
         cells = [x if len(x) < 160 else x[:159].rsplit(' ', 1)[0] + '…' for x in (nice(x) for x in row)]
         cells = [x for i, x in enumerate(cells) if i != at]
-        if at is not None and row[at] in records and cells:
+        if at is not None and row[at] in records:
+            cells = cells or [re.sub(r'[|\[\]]', ' ', title_of(records[row[at]]))]  # a query for nothing but IDs
             cells[0] = f'[{cells[0]}](#{row[at]})'
         return cells
 
     def spot(m, alone):
         names, rows = found(m[1])
         if len(rows) == 1 and len(rows[0]) == 1:
-            return nice(rows[0][0])
+            return nice(rows[0][0]) if names[0].lower() != 'id' else (linked(names, rows[0]) or [GONE])[0]
         if not rows:
             return GONE if not alone else 'Nothing saved fits that.'
         heads = [(n[:1].upper() + n[1:]).replace('_', ' ') for n in names if n.lower() != 'id']
         if not alone:
-            cells = list(dict.fromkeys(linked(names, r)[0] for r in rows if any(r)))
+            cells = list(dict.fromkeys(c[0] for r in rows if any(r) and (c := linked(names, r))))
             left = len(cells) - MANY
             return ', '.join(cells[:MANY]) + (f' and {left:,} more' if left > 0 else '')
         more = f'\n\nAnd {len(rows) - TALL:,} more.' if len(rows) > TALL else ''
         at = next((i for i, n in enumerate(names) if n.lower() == 'id'), None)
         if at is not None and (steps := process([x for r in rows if isinstance(x := records.get(r[at]), dict)])):
             return steps
-        if m[2] and len(heads) < 4 or len(heads) == 1:
+        if m[2] and len(heads) < 4 or len(heads) < 2:
             shown = lambda c: c[0] + (': ' + ', '.join(x for x in c[1:] if x != 'blank') if any(x != 'blank' for x in c[1:]) else '')
-            return '\n'.join(f'- {shown(linked(names, r))}' for r in rows[:TALL]) + more
+            return '\n'.join(f'- {shown(linked(names, r))}' for r in rows[:TALL] if linked(names, r)) + more
         line = lambda l: '| ' + ' | '.join(l) + ' |'
         return '\n'.join([line(heads), line(['---'] * len(heads)), *(line(x[:1].upper() + x[1:] if x == 'blank' else x for x in linked(names, r)) for r in rows[:TALL])]) + more
     out = []

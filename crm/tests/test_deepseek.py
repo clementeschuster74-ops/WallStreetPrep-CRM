@@ -364,6 +364,31 @@ class Asked(unittest.TestCase):
         got = self.ask('Draft a word on it', turn(look()), turn(text='Several programs close today, and all four are still open. Go to Pell River ([Pell River](#%s)).' % self.pell))
         self.assertEqual(got['text'], 'Several programs close today, and these are still open. Go to [Pell River](#%s).' % self.pell)
 
+    def test_a_look_for_nothing_but_ids_is_told_by_name(self):
+        for more in (False, True):
+            if more:
+                self.more()
+            for text, reads in (('Look at {open_ones} first.', r'^Look at \[[^\]]*Analyst[^\]]*\]\(#PRG-\w+\).* first\.$'), ('These:\n\n{open_ones}\n\nApply early.', r'(?s)^These:.*\[[^\]]*Analyst[^\]]*\]\(#PRG-\w+\).*Apply early\.$')):
+                got = self.ask('Draft a word on it', turn(look('SELECT id FROM programs', name='open_ones')), turn(text=text))
+                self.assertRegex(got['text'], reads)
+                self.assertNotRegex(got['text'], r'(?<!#)PRG-')
+        with mock.patch.object(database, 'fill', side_effect=IndexError), mock.patch('traceback.print_exc'):  # a check that breaks takes one sentence with it
+            self.assertEqual(self.ask('Draft a word on it', turn(look('SELECT id FROM programs', name='open_ones')), turn(text='Look at {open_ones}. Apply early.'))['text'], 'Apply early.')
+
+    def test_a_number_stands_only_beside_what_was_counted(self):
+        for n in range(5):
+            self.add('program', {'Firm': 'Pell River', 'Program name': f'Eur{n} Analyst', 'Cycle': 'Summer 2028', 'Region': 'Europe', 'Status': 'Opened'}, 'QZX')
+        self.add('firm', {'Firm': 'Quay Bank', 'Website domain': 'quay.example'}, 'QZX')
+        self.more()
+        where = 'FROM programs WHERE "Firm" = \'Pell River\' AND "Status" = \'Opened\''
+        europe, by = f'SELECT id {where} AND "Region" = \'Europe\'', f'SELECT "Region", count(*) AS n {where} GROUP BY 1'
+        for sql, text, reads in (
+                (europe, 'Pell River has 5 European roles open.', ''), (by, 'Pell River has 5 European roles open.', ''),
+                (europe, 'Quay Bank has 5 open roles.', 'Quay Bank has several open roles.'), (europe, 'Pell River has 5 US roles open.', 'Pell River has several US roles open.'), (by, 'Pell River has 5 US roles open.', 'Pell River has several US roles open.'),
+                (europe, 'Pell River has 5 open roles.', 'Pell River has several open roles.'), (europe, 'Pell River has 5 closed European roles.', 'Pell River has several closed European roles.'),
+                ('SELECT "Program name" FROM programs WHERE "Firm" = \'Pell River\' ORDER BY 1 LIMIT 4', 'Pell River has 4 US roles and 4 European roles.', 'Pell River has several US roles and several European roles.')):
+            self.assertEqual(self.ask('Draft a word on it', turn(look(sql)), turn(text=text))['text'], reads or text, sql)
+
     def test_a_ranking_says_who_leads_and_offers_no_braces(self):
         for n, by in enumerate(('QZX', 'QZX', 'QZX', 'QZX', 'XLSX', 'XLSX')):
             self.add('firm', {'Firm': f'{("Alder", "Birch", "Cedar", "Dogwd", "Elmwd", "Firth")[n]} Bank', 'Website domain': f'b{n}.example'}, by)

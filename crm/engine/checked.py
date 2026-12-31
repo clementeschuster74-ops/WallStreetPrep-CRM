@@ -12,6 +12,7 @@ import contextlib
 import datetime as dt
 import functools
 import re
+import traceback
 
 import database
 import intake
@@ -48,6 +49,8 @@ DATE = re.compile(r'\b(20\d\d)-(\d\d)-(\d\d)\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Au
 END = re.compile(r'(?<=[.!?])(?<!\b[A-Z]\.)(?<!\b[a-z]\.[a-z]\.)(?<!\bvs\.)(?<!\bSt\.)(?<!\bNo\.)(?<!\bInc\.)(?<!\bCo\.)(?<!\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.)(?:\*{1,2})?[ \t]+(?=[A-Z0-9*“"\[{$£€(])')
 MARK = re.compile(r'[ \t]*(?:[-*•][ \t]+|\d+[.)][ \t]+|>[ \t]?)*')
 LIMIT = re.compile(r'(?is)(?:\s+LIMIT\s+\d+)?\s*;?\s*$')
+# Words that say which records a number is about, beside the names of firms, regions and seasons
+WHICH = {'european': 'europe', 'american': 'us', 'british': 'uk', 'canadian': 'canada', 'internship': 'internship', 'internships': 'internship', 'full time': 'full time', 'discovery': 'discovery program', 'open': 'opened', 'opened': 'opened', 'closed': 'closed', 'expected': 'expected'}
 TABLES = 2  # of the CRM between the words
 none_of = lambda found: not found[1] or len(found[1]) == 1 and all(x in (0, None) for x in found[1][0])
 
@@ -75,6 +78,7 @@ class Checked:
     of them (ask.answer). question: its numbers may stand. brief: what it was told of the firms in it, whose counts hold unless about() says that there is more."""
     def __init__(self, both, held, laid, question='', brief='', about=lambda: (False, '')):
         self.both, self.held, self.laid, self.looks, self.sqls, self.got = both, held, laid, {}, [], {}
+        self.question, self.words = question, None
         self.brief, self.about = brief, functools.cache(about)
         self.may = {int(x.replace(',', '')) for x in re.findall(r'\d[\d,]*', question)} | {n for w, n in WORD.items() if re.search(rf'\b{w}\b', question, re.I)}
         self.again()
@@ -83,16 +87,33 @@ class Checked:
         """From the beginning: what it wrote so far was no answer."""
         self.left, self.told, self.wait, self.mark, self.new, self.lost, self.gone, self.tables, self.any, self.said, self.kind, self.had = '', '', [], '', True, False, False, 0, False, set(), '', False
 
+    def terms(self, text):
+        """The firms, regions, seasons, kinds and states that a text names."""
+        if self.words is None:
+            self.words = dict(WHICH)
+            for r in self.both.records.values():
+                for v in ((r['values'].get(k) or '') for k in ('Firm', 'Region', 'Cycle', 'Status') if r['type'] in ('firm', 'program')):
+                    if len(v := intake.fold(v)) > 1:
+                        self.words[v] = v
+        text = intake.fold(text).split()
+        return {self.words[w] for i in range(len(text)) for n in range(1, 7) if (w := ' '.join(text[i:i + n])) in self.words}
+
     def soften(self, x, links=0):
         """The words without a number of records that the assistant counted by itself and that every record does not bear out. '' when nothing is left to say."""
+        spots = [(m.start(), m.end()) for m in COUNTED.finditer(x)]
         gone, these = [], lambda word: re.sub('(?i)^all( of the)?', lambda m: 'These' if m[0][0] == 'A' else 'these', word)
+
+        def about(m):
+            """What is said beside this number, up to the next one, with what stands before the first."""
+            end = next((a for a, _ in spots if a >= m.end()), len(x))
+            return x[:spots[0][0]] + ' ' + x[m.start():end]
 
         def put(m):
             if m['n'] and re.match(r'\s+tracks\b|\s+[\w-]+ tracks\s*:', x[m.end():]):  # "two tracks: M&A and restructuring" is how a program is made, and it names them
                 return m[0]
             said = m['n'] or m['alone'] or re.search(rf'\d+|{NUMBER}', m[0], re.I)[0]
             n = int(said.replace(',', '')) if said[0].isdigit() else WORD[said.lower()]
-            if n == links or RULE.search(x[:m.start('n')] if m['n'] else x[:m.start()]) or m['n'] and A_YEAR.match(x[m.end():]) or self.holds(n):
+            if n == links or RULE.search(x[:m.start('n')] if m['n'] else x[:m.start()]) or m['n'] and A_YEAR.match(x[m.end():]) or self.holds(n, about(m), x):
                 return m[0]
             if m['those']:
                 return 'of them' if m['those'].lower().startswith('of') else these(m['those'])
@@ -130,15 +151,19 @@ class Checked:
             self.got[sql] = out
         return self.got[sql]
 
-    def holds(self, n):
-        """Whether a number it counted itself is one that every record bears out."""
+    def holds(self, n, near, whole):
+        """Whether a number it counted itself is one that every record bears out: a look has to count the same thing as the words `near` it."""
         if n in self.may or n in {int(x.replace(',', '')) for x in re.findall(r'\d[\d,]*', self.laid.get('found', ''))}:
             return True
         if n in {int(x) for line in self.brief.split('\n') if line[:1].isdigit() for x in re.findall(r'\d+', line.split('.')[0])} and self.about()[0] and not self.about()[1]:
             return True
-        for sql in dict.fromkeys(self.sqls):
+        for sql in dict.fromkeys(LIMIT.sub('', x) for x in self.sqls):  # with a LIMIT, 12 rows say nothing
             full, part = self.found(sql)
-            if full and part and (n == len(full[1]) == len(part[1]) or full[1] == part[1] and any(n == x for r in full[1][:200] for x in r if type(x) is int)):
+            if not full or not part or not (n == len(full[1]) == len(part[1]) or full[1] == part[1] and any(n in r for r in full[1][:200])):
+                continue
+            says, reads = self.terms(near), self.terms(' . '.join(re.findall(r"'([^']*)'", sql)))
+            if reads - {'opened'} <= self.terms(f'{whole} . {self.question}') and (
+                    n == len(full[1]) == len(part[1]) and says <= reads or full[1] == part[1] and any(says <= reads | self.terms(' . '.join(map(str, r))) for r in full[1][:200] if any(type(x) is int and x == n for x in r))):
                 return True
         return False
 
@@ -161,6 +186,14 @@ class Checked:
 
     # ---- One sentence ----
     def fit(self, x):
+        """fitted, and nothing at all of a sentence that a check breaks on: the others still come."""
+        try:
+            return self.fitted(x)
+        except (LookupError, TypeError, AttributeError):
+            traceback.print_exc()
+            return '', ''
+
+    def fitted(self, x):
         """(what the person gets of it, the same as the assistant may read it again). Two empty strings when it does not hold."""
         names = [m[1] for m in database.SPOT.finditer(x)]
         if any(n not in self.looks or not self.found(self.looks[n])[0] for n in names) or re.search(r'\{[^{}\n]*\}', database.SPOT.sub('', x)) or INSIDE.search(x):
