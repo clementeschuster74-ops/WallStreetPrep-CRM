@@ -61,7 +61,10 @@ class Ready(Base):
         hidden = f'GET /healthz HTTP/1.1\r\n{host}\r\n\r\n'
         size = f'Content-Length: {len(hidden)}'
         for first in (f'GET /api/changed HTTP/1.1\r\n{host}\r\n{size}', f'POST /auth/out HTTP/1.1\r\n{host}\r\n{size}', f'POST /api/add HTTP/1.1\r\nHost: elsewhere.example\r\n{size}',
-                      f'GET /api/changed HTTP/1.1\r\n{host}\r\nContent-Length: 0\r\n{size}', f'GET /api/changed HTTP/1.1\r\n{host}\r\nTransfer-Encoding: chunked', f'DELETE /api/ask/none HTTP/1.1\r\n{host}\r\n{size}'):
+                      f'GET /api/changed HTTP/1.1\r\n{host}\r\nContent-Length: 0\r\n{size}', f'GET /api/changed HTTP/1.1\r\n{host}\r\nTransfer-Encoding: chunked', f'DELETE /api/ask/none HTTP/1.1\r\n{host}\r\n{size}',
+                      # Lines that Python does not read as headers, though a proxy may
+                      f'GET /api/changed HTTP/1.1\r\n{host}\r\nno colon\r\n{size}', f'GET /api/changed HTTP/1.1\r\n{host}\r\n{size.replace(":", " :")}', f'GET /api/changed HTTP/1.1\r\n{host}\r\nX: a\r\r\n{size}',
+                      f'GET /api/changed HTTP/1.1\r\n{host}\r\nContent-Type: multipart/mixed; boundary=b\r\nX: a\r\r\n{size}'):
             with self.subTest(first), socket.create_connection(('127.0.0.1', self.port), timeout=2) as line:
                 line.sendall(f'{first}\r\n\r\n{hidden}'.encode())
                 got = b''
@@ -72,6 +75,20 @@ class Ready(Base):
                     pass
                 self.assertLessEqual(got.count(b'HTTP/1.1 '), 1)
                 self.assertNotIn(b'"ok"', got)
+
+    def test_when_shared_every_answer_closes_its_connection_and_says_so(self):
+        """A proxy keeps idle connections of its own accord. One that the server closes at that moment would lose the save sent over it."""
+        ann = dict(by='AB', id='a', role='owner')
+        door = mock.Mock(origin=f'http://127.0.0.1:{self.port}', issuer='https://accounts.google.com', who=lambda cookie: ann if cookie else None, names=lambda: {'AB': 'Ann'})
+        door.start.return_value = 'https://sign-in.example', 'note'
+        with mock.patch.object(self.http.RequestHandlerClass, 'door', door):
+            for method, path, cookie, code in (('GET', '/healthz', '', 200), ('GET', '/', '', 303), ('GET', '/auth/start', '', 303), ('GET', '/sign-in', '', 200), ('GET', '/api/data', '', 401),
+                                               ('GET', '/api/data', '__Host-crm-stay=a', 200), ('POST', '/auth/out', '__Host-crm-stay=a', 303)):
+                with self.subTest(path, cookie=cookie):
+                    self.line.request(method, path, headers={'Origin': door.origin, 'Cookie': cookie})
+                    r = self.line.getresponse()
+                    r.read()
+                    self.assertEqual((r.status, r.headers['Connection'], self.line.sock), (code, 'close', None))
 
     def keep(self, turns, then=None):
         """keep_ready for so many turns, and what happens between them."""
@@ -87,17 +104,26 @@ class Ready(Base):
     def test_it_is_ready_before_anyone_asks(self):
         order, packed = [], server.ready.packed
         with mock.patch.object(server.ready, 'packed', side_effect=lambda *a: (order.append('ready'), packed(*a))[1]):
-            self.keep([lambda: None, lambda: self.run_(T.format(2, 0), a=[row(1, due='2027-02-01')]), lambda: None], then=lambda: order.append('boards'))
+            wait = [lambda: None] * server.STILL
+            self.keep([lambda: None, lambda: self.run_(T.format(2, 0), a=[row(1, due='2027-02-01')]), *wait, lambda: None], then=lambda: order.append('boards'))
         self.assertEqual(order, ['ready', 'boards', 'ready'])  # the first, then the job boards, then once more for the one change
         kept = self.store.known['ready']
         self.assertIn('2027-02-01', json.dumps(self.ask('GET', '/api/data', **{'Accept-Encoding': 'gzip'})[1]['records']))
         self.assertIs(self.store.known['ready'], kept)
 
+    def test_many_changes_in_a_row_are_worked_out_once(self):
+        """As when the calendars bring hundreds of events, ten at a time."""
+        turns = [lambda n=n: self.run_(T.format(n, 0), a=[row(1, due=f'2027-02-0{n}')]) for n in range(2, 8)]
+        with mock.patch.object(server.ready, 'packed', side_effect=server.ready.packed) as packed:
+            self.keep([*turns, *[lambda: None] * (server.STILL + 2)])
+        self.assertEqual(packed.call_count, 2)  # at the start, and when the last of them had stood for a moment
+        self.assertIn(b'2027-02-07', self.store.known['ready']['text'])
+
     def test_a_damaged_file_stops_neither_the_boards_nor_the_next_time(self):
         started, good = [], load(self.private, OWN)
         (self.private / OWN).parent.mkdir(exist_ok=True)
         (self.private / OWN).write_text('{')
-        self.keep([lambda: save(self.private, OWN, good)], then=lambda: started.append(1))
+        self.keep([lambda: save(self.private, OWN, good), *[lambda: None] * server.STILL], then=lambda: started.append(1))
         self.assertEqual((started, 'packed' in self.store.known['ready']), ([1], True))
         sources = (self.data / SOURCES).read_text()
         (self.data / SOURCES).write_text('{')

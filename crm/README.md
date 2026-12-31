@@ -235,6 +235,6 @@ the calendars were last read. POST, JSON in and out: `/api/add {items, approve}`
 views, back as `mine` in the data). `GET /api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. Schema,
 Ask and People are described in `ui/README.md`. Errors are `{error}`, in plain words.
 
-The server works out `/api/data` when it starts and within about a second of every change, before anyone asks (`keep_ready` in `server.py`), and reads
+The server works out `/api/data` when it starts and about three seconds after the last change, before anyone asks (`keep_ready` in `server.py`), and reads
 the job boards only after the first time. What one person starred or saved, who is signed in and when the boards were read is added to each
-answer. A connection stays open for the next file, except after a call with a body.
+answer. A connection stays open for the next file, except after a call with a body. When the CRM is shared, every answer closes its connection.

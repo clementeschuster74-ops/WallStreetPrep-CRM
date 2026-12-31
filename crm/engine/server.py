@@ -130,7 +130,10 @@ class Handler(BaseHTTPRequestHandler):
     def parse_request(self):
         good = super().parse_request()
         # After a call with a body the connection closes. So what is left of one that was turned away is never read as the next call.
-        if good and (self.headers.get('Transfer-Encoding') or any(n != '0' for n in self.headers.get_all('Content-Length', ()))):
+        # Python stops at a line that is no header and says so in `defects`, or only keeps the rest as the payload: a proxy may have seen a body announced there.
+        body = lambda h: h.get('Transfer-Encoding') or any(n != '0' for n in h.get_all('Content-Length', ())) or h.defects or h.get_payload()
+        # When shared it closes after every call. A proxy sends the next person's save over a connection that was idle, and would lose it if this end closed just then.
+        if good and (self.door or body(self.headers)):
             self.close_connection = True
         return good
 
@@ -186,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def go(self, where, *cookies):
         self.send_response(303)
-        for k, v in [('Location', where), ('Content-Length', '0'), ('Cache-Control', 'no-store'), ('Referrer-Policy', 'no-referrer'), *(('Set-Cookie', c) for c in cookies)]:
+        for k, v in [('Location', where), ('Content-Length', '0'), ('Cache-Control', 'no-store'), ('Referrer-Policy', 'no-referrer'), *([('Connection', 'close')] if self.close_connection else []), *(('Set-Cookie', c) for c in cookies)]:
             self.send_header(k, v)
         self.end_headers()
 
@@ -363,15 +366,20 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 128  # a page asks for hundreds of files at once; with the usual 5 waiting, some are refused and the page stays blank
 
 
+STILL = 3  # seconds without another change before keep_ready begins: the calendars bring hundreds of events, ten at a time
+
+
 def keep_ready(store, then=None):
-    """Works out what the page loads when the server starts and after every change, whoever made it, so that no page waits for that.
+    """Works out what the page loads when the server starts and a moment after the last change, whoever made it, so that no page waits for that.
+    A page that asks before then has it worked out for itself, and never gets an older one.
     `then`: what may start once the first is ready, and would only slow it down."""
-    h, was = Handler.__new__(Handler), None
+    h, was, seen, still = Handler.__new__(Handler), None, None, 0
     h.store = store
     while True:
         with contextlib.suppress(Exception):  # a file that cannot be read is told to whoever asks for the page
             now = store.version()
-            if now != was:
+            seen, still = now, still + 1 if now == seen else 0
+            if now != was and (was is None or still >= STILL):
                 was = now
                 with ready.ONE:
                     ready.packed(store.known, h.view())
