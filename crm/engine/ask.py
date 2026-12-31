@@ -67,7 +67,7 @@ RULES = """You are Ask, the assistant inside Wall Street Prep's recruiting CRM. 
 - {years}
 - An empty field means "not known", not "no". deadline_not_read_yet means the posting itself could not be opened so far; say so instead of saying it has no deadline.
 - Status "Opened" can be applied to now. "Expected" is not open yet. A blank Deadline on an open program is worth saying: it may close any day.
-- "Visa sponsorship" is what the posting says and "Sponsors visas" falls back on the rule of the firm: say which of the two it is, and never that a posting says what only the firm does.
+- "Visa sponsorship" is what the posting says and "Sponsors visas" falls back on the rule of the firm: say which of the two it is, and never that a posting says what only the firm does. When asked who sponsors, look at both: a rule of "case by case" is neither a yes nor a no, so name those firms too.
 - When a name, Cycle and Graduating class do not agree, the record may be wrong: say what does not fit.
 - Places are written in many ways ("New York, NY; Chicago, IL"), and London, ON is in Canada: use Region too.
 - Interview steps, notes and headhunter calls often come from guides and reports of candidates. Say so when an answer rests on them, and say when a step is for another region or kind of program than the one asked about.
@@ -206,9 +206,10 @@ def unread(r):
     return bool(r.get('postings')) and not r['values'].get('Deadline') and any(not p.get('read') and not p.get('closed') for p in r['postings'])
 
 
-def told(m):
-    """What was said, as the assistant may read it again: its own words, with the numbers of the records it can see."""
-    return m.get('told', m.get('text', ''))
+def told(m, held):
+    """What was said, as the assistant may read it again: its own words, with the numbers of the records it can see. While anything is kept
+    from it (`held`), an answer without such words is not given to it, because what the CRM put into the text may be."""
+    return m.get('text', '') if m['who'] == 'you' else m.get('told') or '(What the person got here is not kept for you.)' if held else m.get('told') or m.get('text', '')
 
 
 def beside(seen, kept):
@@ -221,7 +222,7 @@ def beside(seen, kept):
         waiting=(keep((dict(q, why=why(q)) for q in seen['queue']), 'kind', 'type', 'record', 'label', 'column', 'old', 'new', 'row', 'why', 'url'), 'finds a person still has to approve on Updates. Not saved yet, so never answer with them as facts'),
         boards=(keep(seen.get('sources', []), 'firm', 'url', 'read', 'problem', 'listed', 'unread'), 'job boards the updater reads, and why some could not be read; unread counts postings whose own page could not be opened yet'),
         openings=(seen.get('openings', []), 'announced opening days of programs that are not open yet'),
-        conversations=([{'title': t['title'], 'at': t['at'], 'said': [f'{m["who"]}: {told(m)}' for m in t['messages'] if m.get('text') and not m.get('plain')]} for t in kept['threads']], 'earlier conversations, newest first. Look here when the person refers to something said before'))
+        conversations=([{'title': t['title'], 'at': t['at'], 'said': [f'{m["who"]}: {told(m, seen['held'])}' for m in t['messages'] if m.get('text') and not m.get('plain')]} for t in kept['threads']], 'earlier conversations, newest first. Look here when the person refers to something said before'))
 
 
 def snapshot(folder, seen, kept, files=True):
@@ -261,7 +262,7 @@ def prompt(files, kept, thread, question, about, types, by='codex', sees=None, b
     fixed = RULES.format(read={'codex': READ, 'claude': claude.READ, 'deepseek': deepseek.READ}[by], today=today.strftime('%A, %B %-d, %Y (%Y-%m-%d)'), files=files, years=years(today), hidden=HIDDEN if held else '',
                          links='A public page can be linked too, by its address, when that address is in the records.', form=(STEPWISE if by == 'deepseek' else FORM).format(types=', '.join(types)))
     out, before, room = [], [], HISTORY
-    for m in reversed([dict(m, text='(The CRM answered this one itself, with a list.)') if m.get('plain') else dict(m, text=told(m)) for m in thread['messages'] if m.get('text')]):  # in such an answer may be what the assistant must not read
+    for m in reversed([dict(m, text='(The CRM answered this one itself, with a list.)') if m.get('plain') else dict(m, text=told(m, held)) for m in thread['messages'] if m.get('text')]):  # in such an answer may be what the assistant must not read
         room -= len(m['text'])
         if room < 0:
             break
@@ -701,7 +702,7 @@ def answer(store, given, emit):
                 ids, found, stands = full['ids'], full['found'], full['stands']
                 if laid.get('records') and found.startswith(('No saved', 'None is open')):
                     return True  # a second one that finds nothing takes no list away
-                laid.update(records=list(dict.fromkeys([*(i for i in picks if stands is not None and (not ids or i in set(ids))), *ids]))[:MOST], view=view if ids and full['same'] else None, unseen=full['note'], stands=stands, found=found, blind=full['blind'], first=full['first'])  # a filter that finds other records would show another answer
+                laid.update(records=list(dict.fromkeys([*(i for i in picks if stands is not None and (not ids or i in set(ids))), *ids]))[:MOST], view=view if ids and full['same'] else None, unseen=full['note'], stands=stands, found=found, blind=full['blind'], sql=sql, first=checked.named_all(ids, found, both.records) if full['blind'] else full['first'])  # a filter that finds other records would show another answer
                 if ids:
                     do.sure.looks['count'] = f'SELECT count(*) AS n FROM ({sql.rstrip("; ")})'
                 give(step=f'{FULL}{" ".join(sql.split())}', found=found, title=title if ids else '')
@@ -724,7 +725,7 @@ def answer(store, given, emit):
                     do.words = Words(records, known)
                     do.sure.again()
                     if reply['text']:
-                        reply['text'] = ''
+                        reply['text'] = reply['told'] = ''
                         reply.pop('thought', None)
                         emit({'redo': True})
                 else:
@@ -733,14 +734,14 @@ def answer(store, given, emit):
             def write(ready):
                 """The next words, whole sentences that hold."""
                 if ready.strip() and not laid.get('stands', True):
-                    ready = ready if laid['stands'] is None else in_line(ready, laid['found']) + re.search(r'\s*$', ready)[0]
+                    ready = ready if laid['stands'] is None else re.match(r'\s*', ready)[0] + in_line(ready, laid['found']) + re.search(r'\s*$', ready)[0]
                 if not reply['text']:
                     ready = (laid['first'] + '\n\n' if ready.strip() and laid.get('first') else '') + ready.lstrip()
+                reply['told'] = do.sure.told.strip()  # before the page gets them: it may be gone, and the answer is kept all the same
                 if ready:
                     if not reply['text']:
                         give(thought=round(time.monotonic() - began))
                     give(text=ready)
-                reply['told'] = do.sure.told.strip()
 
             def ended():
                 """The last words. Then what is wrong when nothing of it could stand, for the assistant to write it again, or ''."""
@@ -829,7 +830,7 @@ def answer(store, given, emit):
                 laid['unseen'] = f'{unseen(all_, seen, {both.records[i]["type"] for i in chosen})} The assistant chose these itself, so there may be more that fit.'.strip()
         if not reply['text'] and not laid.get('found') and not laid.get('items'):
             raise Out('failed', 'The assistant gave no answer. Ask again.')
-        for k, v in dict(records=laid.get('records'), view=laid.get('view'), items=laid.get('items'), next=[n for x in got['next'] if (n := do.sure.soften(x) if seen['held'] else x) and len(n) <= 160 and laid.get('stands', True) is not None][:3], unseen=laid.get('unseen')).items():
+        for k, v in dict(records=laid.get('records'), view=laid.get('view'), items=laid.get('items'), next=[n for x in got['next'] if '{' not in x and (n := do.sure.soften(x) if seen['held'] else x) and len(n) <= 160 and laid.get('stands', True) is not None][:3], unseen=laid.get('unseen')).items():
             if v:
                 give(**{k: v})
     except OSError as e:

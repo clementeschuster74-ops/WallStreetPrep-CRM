@@ -238,10 +238,18 @@ def nobody(db, sql):
     return ''
 
 
+def unnumbered(names, rows):
+    """A table without a first column that only numbers its rows."""
+    if len(names) > 2 and re.fullmatch(r'(?i)#|no\.?|rank|row|place|position', names[0].strip()) and [r[0] for r in rows] == list(range(1, len(rows) + 1)):
+        return names[1:], [r[1:] for r in rows]
+    return names, rows
+
+
 def first_of(names, rows, known):
     """Who comes first in a table that ranks firms or universities (`known`) by its first number, in a sentence, or ''."""
     if names and names[0].lower() == 'id':
         names, rows = names[1:], [r[1:] for r in rows]
+    names, rows = unnumbered(names, rows)
     whole = lambda x: x if isinstance(x, int) else int(x.replace(',', '')) if isinstance(x, str) and re.fullmatch(r'\d[\d,]*', x) else None
     at = next((i for i in range(1, len(rows[0]) if rows else 0) if None not in (n := [whole(r[i]) for r in rows]) and n == sorted(n, reverse=True) and n[0] > n[-1]), 0)  # the column it is ordered by
     if not at or len(rows) < 5 or not {r[0] for r in rows} <= known:
@@ -367,6 +375,7 @@ def answer(db, sql, records):
     at = next((i for i, n in enumerate(names) if n.lower() == 'id'), None)
     ids = list(dict.fromkeys(r[at] for r in rows if r[at] in records)) if at is not None else []
     if at is None:
+        names, rows = unnumbered(names, rows)
         if len(rows) == 1 and len(rows[0]) == 1:
             n = rows[0][0]
             return [], f'**{n:,}**, counted over every saved record.' if isinstance(n, int) else table(names, rows)

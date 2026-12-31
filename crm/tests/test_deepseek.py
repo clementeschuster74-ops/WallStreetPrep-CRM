@@ -314,6 +314,67 @@ class Asked(unittest.TestCase):
         self.assertEqual((got['text'], got['title']), ('4 are open, all of them in 2028.', 'Open now'))
         self.assertNotIn('Hidden', ''.join(body for *_, body in self.sent))
 
+    def test_what_it_may_not_see_stays_out_of_what_it_reads_again(self):
+        self.more()
+        names, kept = turn(look('SELECT "Program name" FROM programs', name='open_ones')), lambda: ask.load(self.store)['threads'][0]
+        for text in ('Open now: {open_ones}. Apply early to these.', '### Now {open_ones}\n\nApply early.', '**{open_ones}** Apply early.', 'Look at {open_ones}:\n\n- Apply early.', 'Look at {open_ones}:'):
+            got = self.ask('Draft a word on what is open', names, turn(text=text))
+            self.assertIn('Hidden', got['text'], text)
+            self.ask('And then?', turn(text=SAID), thread=got['thread']['id'])
+            self.assertNotIn('Hidden', ''.join(body for *_, body in self.sent), text)
+
+            def gone(part):  # the person presses Stop at the first words
+                if part.get('text'):
+                    raise BrokenPipeError
+            self.turns = [names, turn(text=text)]
+            ask.answer(self.store, dict(text='Draft a word on what is open'), gone)
+            self.assertIn('Hidden', kept()['messages'][-1]['text'])
+            self.ask('And then?', turn(text=SAID), thread=kept()['id'])
+            self.assertNotIn('Hidden', ''.join(body for *_, body in self.sent), text)
+        k = ask.load(self.store)  # an answer from before the CRM kept both
+        k['threads'][0]['messages'][1].pop('told')
+        self.assertNotIn('Hidden', ask.told(k['threads'][0]['messages'][1], 1))
+        self.assertIn('Hidden', ask.told(k['threads'][0]['messages'][1], 0))
+
+    def test_a_sentence_in_bold_is_checked_too(self):
+        self.more()
+        got = self.ask('Which are open?', turn(show('SELECT id FROM programs')), turn(text='**{count} programs are open for the summer.** Apply early. **Only 7 banks have as many, by far.** So apply.'))
+        self.assertEqual(got['text'], '**4 programs are open for the summer.** Apply early. So apply.')
+        got = self.ask('Which would you take?', turn(look()), turn(text='**Pell River has 13 open programs, the only bank with that many.** Apply early.'))
+        self.assertEqual(got['text'], '**Pell River has several open programs, the only bank I can see with that many.** Apply early.')
+
+    def test_a_no_about_something_else_stands(self):
+        self.more()
+        boston = 'SELECT id FROM programs WHERE "Firm" = \'Hidden Harbor\''
+        for text in ('Hidden Harbor states no GPA minimum, so a 3.3 is worth sending.', 'Hidden Harbor has no rule on visas for its programs.', 'No cover letter is needed at Hidden Harbor.'):
+            self.assertEqual(self.ask('Draft a word on it', turn(look(boston)), turn(text=text))['text'], text)
+        for text in ('Hidden Harbor has no open programs.', 'Nothing is saved for Hidden Harbor.', 'Hidden Harbor doesn’t have any internships.'):
+            self.assertRegex(self.ask('Draft a word on it', turn(look(boston)), turn(text=text))['text'], r'^\*\*3 programs\*\* fit', text)
+
+    def test_a_list_it_saw_nothing_of_is_told_by_the_crm(self):
+        self.more()
+        got = self.ask('Which would you take?', turn(show('SELECT id FROM programs WHERE "Location" LIKE \'%Boston%\'')), turn(text='I can see no program in Boston. If any Boston programs exist, they are not in what I can see. No GPA minimum is stated. Apply early.'))
+        self.assertRegex(got['text'], r'^\*\*3 programs\*\* fit.* They are \[No0 Hidden Analyst\].*\n\nNo GPA minimum is stated\. Apply early\.$')
+        self.assertNotIn('Hidden', ask.load(self.store)['threads'][0]['messages'][-1]['told'])
+
+    def test_a_rule_of_a_firm_is_no_count(self):
+        self.more()
+        for text in ('Pell takes up to three programs a year.', 'There is a maximum of 2 roles.', 'Pick two of these.', 'You may rank three groups and at most 4 roles.', 'It hires into two groups: banking and markets.', 'It allows two jobs per season.', 'Pell considers three roles per candidate.'):
+            self.assertEqual(self.ask('Draft a word on it', turn(look()), turn(text=text))['text'], text)
+        got = self.ask('Draft a word on it', turn(look()), turn(text='Several programs close today, and all four are still open. Go to Pell River ([Pell River](#%s)).' % self.pell))
+        self.assertEqual(got['text'], 'Several programs close today, and these are still open. Go to [Pell River](#%s).' % self.pell)
+
+    def test_a_ranking_says_who_leads_and_offers_no_braces(self):
+        for n, by in enumerate(('QZX', 'QZX', 'QZX', 'QZX', 'XLSX', 'XLSX')):
+            self.add('firm', {'Firm': f'{("Alder", "Birch", "Cedar", "Dogwd", "Elmwd", "Firth")[n]} Bank', 'Website domain': f'b{n}.example'}, by)
+            for i in range(6 - n):
+                self.add('program', {'Firm': f'{("Alder", "Birch", "Cedar", "Dogwd", "Elmwd", "Firth")[n]} Bank', 'Program name': f'P{n}{i} Analyst', 'Cycle': 'Summer 2028', 'Region': 'US', 'Status': 'Opened'}, by)
+        ranked = 'SELECT row_number() OVER (ORDER BY count(*) DESC, "Firm") AS "Rank", "Firm", count(*) AS programs FROM programs GROUP BY "Firm" ORDER BY 1'
+        got = self.ask('Which firm would you take?', turn(show(ranked)), turn(text='A good start.\n\nWhat matters is time.\n\nNext: Which of {open_ones} is first? | Who is new?'))
+        self.assertTrue(got['found'].startswith('| Firm | Programs |'), got['found'])
+        self.assertEqual(got['text'], '**Alder Bank** comes first with 6 programs, then Birch Bank (5) and Cedar Bank (4).\n\nA good start.\n\nWhat matters is time.')
+        self.assertEqual(got['next'], ['Who is new?'])
+
     def test_what_it_says_of_the_whole_holds_for_the_whole(self):
         self.more()
         boston = 'SELECT id FROM programs WHERE "Location" LIKE \'%Boston%\' AND "Program name" LIKE \'%Analyst%\''

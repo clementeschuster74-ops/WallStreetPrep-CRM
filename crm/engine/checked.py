@@ -17,19 +17,27 @@ import intake
 
 WORD = {w: n for n, w in enumerate('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())} | {'a dozen': 12}
 MONTH = {m: n for n, m in enumerate('jan feb mar apr may jun jul aug sep oct nov dec'.split(), 1)}
-THING = '(?:program|internship|job|role|posting|opening|firm|bank|club|event|universit(?:y|ie)|school|headhunter|record|track|group|deadline|cutoff)'
-KIND = THING.replace('|track|group|deadline|cutoff', '')
+THING = '(?:program|internship|job|role|posting|opening|firm|bank|club|event|universit(?:y|ie)|school|headhunter|record|track|deadline|cutoff)'
+KIND = THING.replace('|track|deadline|cutoff', '')
 NUMBER = '(?:' + '|'.join(w for w, n in WORD.items() if n > 1) + ')'
 UNLIKE = r"(?!(?:day|week|month|year|hour|minute|round|interview|student|week)s?\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)[\w.&/'’-]+"
 COUNTED = re.compile(  # a number of records: "7 open programs", "nine banks close", "12 of them", "those 23", "(31)"
     rf"(?P<the>\b(?:the|these|those|all|all of the|its|their|other|[\w.&]+['’]s) )?(?P<b>\*\*)?(?<![\w.,:$£€/#-])(?P<n>(?!(?:19|20)\d\d\b)\d[\d,]*|{NUMBER})\b(?P<e>\*\*)?(?=\s+(?:{UNLIKE}\s+){{0,6}}?{THING}s\b|\s+of (?:them|these|those|which)\b)"
-    r"|(?P<those>\b(?:of the|of these|of those|these|those|all)) \d{1,4}(?= (?:says?|are|is|have|has|ask|need|close|take|still)\b|[,.;:?])"
+    rf"|(?P<those>\b(?:of the|of these|of those|these|those|all)) (?:\d{{1,4}}|{NUMBER})(?= (?:says?|are|is|have|has|ask|need|close|take|still)\b|[,.;:?])"
     r'|[ \t]\((?P<alone>\d{1,3})\)', re.I)
+# A rule of a firm counts nothing: "up to three programs a year", "pick two of these"
+RULE = re.compile(r"\b(?:[Uu]p to|[Aa]t (?:most|least)|[Nn]o more than|[Mm]aximum|[Mm]ax|[Mm]inimum of|[Ll]imit(?:s|ed)?|may|must|[Aa]llow(?:s|ed)?|[Rr]ank|[Cc]hoose|[Ss]elect|(?<![Mm]y )[Pp]ick)\b[^;:,]*$")
+A_YEAR = re.compile(r"(?:\s+[\w.&/'’-]+){1,7}?\s+(?:an?|per|each|every) (?:year|cycle|season|semester|candidate|student|applicant|person)\b", re.I)
 LEADS = re.compile(r'\b(?:leads?|tops?|heads? the|comes? (?:first|next|second|third)|ranks?|is (?:first|second|third)|(?:just|close) (?:below|outside|behind|under)|ties?|tied|(?:has|have|with) (?:the )?(?:most|largest|biggest|fewest))\b', re.I)
 ONLY = re.compile(rf'\bthe only (?:[\w-]+ ){{0,4}}?(?:one|{KIND}s?)\b(?! I can)|(?<![\w-])no (?:[\w-]+ ){{0,4}}?{KIND}s?\b(?! I can)(?= (?:is|are|has|have|says?|asks?|closes?|takes?|states?)\b)', re.I)
 REST = re.compile(r'\b(?:the rest|all others|the others|everything else)(?: of [\w ]+)? (?:is|are|has|have) (?:closed|not)\b', re.I)
 NONE = re.compile(r"\b(?:no|none|nothing|not any|not one|neither|without|zero)\b|n[’']t (?:have|any)|\bnot (?:saved|recorded|listed|have)\b", re.I)
 INSIDE = re.compile(r'(?:kept|hidden|withheld) from (?:me|you)\b|\bon your side\b|came back for me|as the CRM (?:runs|fills)|the CRM (?:runs|fills in|then puts)|\brecords\.db\b|\bSQL\b', re.I)
+# What a "no" can be about, for each kind of record, and what is not a record at all
+CALLED = dict(programs='program|internship|job|role|posting|opening|position', firms='firm|bank|employer', universities='university|universitie|school|college', clubs='club|societie|society', events='event|session|workshop|webinar|fair', headhunters='headhunter|recruiter')
+FIELD = re.compile(r'\b(?:gpa|minimum|pay|salary|visas?|sponsor\w*|deadlines?|dates?|times?|letters?|rules?|limits?|policy|steps?|interviews?|contacts?|requirements?|locations?|cit(?:y|ies)|tracks?|class|reasons?|need|notes?)\b', re.I)
+UNSEEN = re.compile(r"\bif (?:there are )?any\b|\bI (?:can(?:not|[’']t| not)|do(?: not|n[’']t)) (?:see|have)\b|\bin (?:what|the part) I can (?:see|read)\b", re.I)
+TWICE = re.compile(r'(?P<name>[^\s\[\]()*][^\[\]()*\n]{2,}?)(?P<b>\*{0,2}) \(\[(?P=name)\]\((?P<to>#[^)\s]+)\)\)', re.I)
 PRONOUN = re.compile(r'(?:It|They|Its|Their|Those|These|Both|Of (?:these|those|them))\b')
 TODAY = re.compile(r'\b((?:is|are|closes?|closed|due|ends?|expires?)) today\b(?=,? \(?(?:on )?(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d))(?:, )?', re.I)
 CLASS = re.compile(r"\b((?:current|today[’']s|this year[’']s) )(junior)(s?)\b", re.I)
@@ -50,6 +58,16 @@ def named_all(ids, found, records):
     return f'{found.replace(" All of them are listed below.", "")} {head} {" and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))}.'
 
 
+def denies(x, sql):
+    """Whether a sentence says that there is none of the records a query reads. "No GPA minimum" is no word about events."""
+    table = m[1].lower() if (m := re.search(r'(?i)\bFROM\s+"?(\w+)', sql)) else ''
+    kind = rf'(?:{CALLED.get(table) or re.escape(table.rstrip("s") or "record")}|record)s?\b'
+    between = r"(?:(?!(?:for|in|at|on|of|with|and|or|to|from|by|that|is|are|has|have)\b)[\w.&/'’-]+\s+){0,6}?"
+    if re.search(rf"(?:\b(?:no|not any|not one|not an?|zero|without)|n[’']t (?:have|any|an?)(?: (?:any|an?))?)\s+{between}{kind}", x, re.I):
+        return True
+    return bool(re.search(r"\b(?:none|nothing|neither)\b|\bnot (?:saved|recorded|listed)\b", x, re.I)) and not FIELD.search(x) and bool(re.search(rf'\b{kind}', x, re.I) or not re.search(rf'\b{THING}s?\b', x, re.I))
+
+
 class Checked:
     """both: every record and the assistant's part, as databases. held: whether anything is kept from it. laid: what the person has in front
     of them (ask.answer). question: its numbers may stand. brief: what it was told of the firms in it, whose counts hold unless about() says that there is more."""
@@ -68,9 +86,9 @@ class Checked:
         gone, these = [], lambda word: re.sub('(?i)^all( of the)?', lambda m: 'These' if m[0][0] == 'A' else 'these', word)
 
         def put(m):
-            said = m['n'] or m['alone'] or re.search(r'\d+', m[0])[0]
+            said = m['n'] or m['alone'] or re.search(rf'\d+|{NUMBER}', m[0], re.I)[0]
             n = int(said.replace(',', '')) if said[0].isdigit() else WORD[said.lower()]
-            if n == links or self.holds(n):
+            if n == links or RULE.search(x[:m.start('n')] if m['n'] else x[:m.start()]) or m['n'] and A_YEAR.match(x[m.end():]) or self.holds(n):
                 return m[0]
             if m['those']:
                 return 'of them' if m['those'].lower().startswith('of') else these(m['those'])
@@ -125,7 +143,7 @@ class Checked:
         words = f' {intake.fold(x)} '
         for sql in dict.fromkeys(self.sqls):
             full, part = self.found(sql)
-            if not full or not part or not none_of(part) or none_of(full):
+            if not full or not part or not none_of(part) or none_of(full) or not denies(x, sql):
                 continue
             said = [w for y in re.findall(r"'([^']+)'", sql) if len(w := intake.fold(y.strip('%'))) > 3 and not re.fullmatch(r'[\d ]+|opened|expected|closed|internship|full time|(?:summer|spring|full time) \d+', w)]
             if not said or not all(f' {w} ' in words for w in said[:2]):
@@ -162,12 +180,12 @@ class Checked:
             if NONE.search(bare):
                 if any(none_of(self.found(q)[1] or ((), ())) and not none_of(self.found(q)[0]) for q in looks.values()):
                     return '', ''
-                if self.laid.get('blind'):
-                    return '', ''
                 if instead := self.wrong_none(bare):
-                    once = instead not in self.said
+                    once = instead not in self.said and not self.laid.get('blind')  # of a list it saw nothing of, the CRM has spoken already
                     self.said.add(instead)
                     return (instead.strip() if once else ''), ''
+            if self.laid.get('blind') and (UNSEEN.search(bare) or PRONOUN.match(bare) or denies(bare, self.laid.get('sql', ''))):  # it saw none of what is in the list
+                return '', ''
             if REST.search(bare) or self.laid.get('stands', True) is False and LEADS.search(bare):
                 return '', ''
             if not names and not re.search(r'\b(?:can|could) (?:see|read)\b', x):
@@ -193,10 +211,10 @@ class Checked:
         """What goes on the page now, with what waited for it. `kind`: list, table, quote or ''."""
         if self.lost and kind == '':
             self.wait = [w for w in self.wait if w[0] != 'lead']  # what announced a list that is gone
-        before = re.sub(r'\n{3,}', '\n\n', ''.join(w[1] for w in self.wait))
+        before, mine = (re.sub(r'\n{3,}', '\n\n', ''.join(w[i] for w in self.wait)) for i in (1, 2))
         before = before if self.any else before.lstrip('\n')
         self.wait, self.lost, self.any = [], False, True
-        self.told += before + told if told else ''
+        self.told += mine + told if told or not full else ''
         return before + full
 
     def unit(self, x, ends):
@@ -208,20 +226,23 @@ class Checked:
             x = x[len(self.mark):]
             self.kind = 'table' if x.lstrip().startswith('|') else 'quote' if '>' in self.mark else 'list' if self.mark.strip() else ''
             if not x.strip() and self.kind == 'quote':  # room between the parts of a text to send
-                self.wait.append(('nl', self.mark.rstrip()))
+                self.wait.append(('nl', self.mark.rstrip(), self.mark.rstrip()))
                 self.had = True
         if not x.strip():
             return ''
         kind = self.kind
         text, space = x.rstrip(' \t'), x[len(x.rstrip(' \t')):]
+        text = TWICE.sub(lambda m: f"[{m['name']}]({m['to']}){m['b']}", text)
         if re.match(r'\s*#{1,6} ', text) or re.fullmatch(r'\*\*[^*]+[^*.!?]\*\*:?', text.strip()) and ends and not kind:  # a heading waits for what stands under it
-            head = self.fit(text)[0]
-            self.wait = [w for w in self.wait if w[0] == 'nl'] + ([('head', head)] if head else [])
+            head, mine = self.fit(text)
+            self.wait = [w for w in self.wait if w[0] == 'nl'] + ([('head', head, mine)] if head else [])
             self.had = True
             return ''
-        if re.fullmatch(r'\*\*[^*]+\*\*', text.strip()) and not ends:  # so does a label
-            self.wait.append(('label', self.mark + x))
-            self.mark = ''
+        if re.fullmatch(r'\*\*[^*]+\*\*', text.strip()) and not ends and len(text.split()) < 5:  # so does a label
+            full, told = self.fit(text)
+            if full:
+                self.wait.append(('label', self.mark + full + space, self.mark + told + space if told else ''))
+                self.mark = ''
             return ''
         alone = database.SPOT.fullmatch(text.strip().strip('*').rstrip('.').strip())
         if kind == 'quote':
@@ -242,18 +263,18 @@ class Checked:
         self.had = True
         mark, self.mark = self.mark, ''
         if ends and text.endswith(':') and kind != 'table':
-            self.wait.append(('lead', mark + full))
+            self.wait.append(('lead', mark + full, mark + told if told else ''))
             self.lost = False
             return ''
         return self.out(mark + full + space, mark + told + space if told else '', kind)
 
     def line_end(self):
         if self.new:  # an empty line
-            self.wait.append(('nl', '\n'))
+            self.wait.append(('nl', '\n', '\n'))
         else:
             self.wait = [w for w in self.wait if w[0] != 'label']
             if self.had:
-                self.wait.append(('nl', '\n'))
+                self.wait.append(('nl', '\n', '\n'))
         self.new, self.mark = True, ''
 
     def add(self, piece):
