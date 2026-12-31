@@ -32,7 +32,7 @@ NONE = re.compile(r"\b(?:no|none|nothing|not any|not one|neither|without|zero)\b
 INSIDE = re.compile(r'(?:kept|hidden|withheld) from (?:me|you)\b|\bon your side\b|came back for me|as the CRM (?:runs|fills)|the CRM (?:runs|fills in|then puts)|\brecords\.db\b|\bSQL\b', re.I)
 PRONOUN = re.compile(r'(?:It|They|Its|Their|Those|These|Both|Of (?:these|those|them))\b')
 TODAY = re.compile(r'\b((?:is|are|closes?|closed|due|ends?|expires?)) today\b(?=,? \(?(?:on )?(?:20\d\d-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d))(?:, )?', re.I)
-CLASS = re.compile(r"\b((?:current|today[’']s|this year[’']s) )(junior|sophomore)(s?)\b", re.I)
+CLASS = re.compile(r"\b((?:current|today[’']s|this year[’']s) )(junior)(s?)\b", re.I)
 DATE = re.compile(r'\b(20\d\d)-(\d\d)-(\d\d)\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2})\b')
 # A sentence ends at a mark with a space after it and a beginning behind that. Not after an initial or a short form.
 END = re.compile(r'(?<=[.!?])(?<!\b[A-Z]\.)(?<!\b[a-z]\.[a-z]\.)(?<!\bvs\.)(?<!\bSt\.)(?<!\bNo\.)(?<!\bInc\.)(?<!\bCo\.)(?<!\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.)(?:\*{1,2})?[ \t]+(?=[A-Z0-9*“"\[{$£€(])')
@@ -179,13 +179,13 @@ class Checked:
         return put(self.both.full(), self.both.records), put(self.both.part, self.both.mine) if all(self.found(q)[1] for q in looks.values()) else ''
 
     def dates(self, x):
-        """A day that is not today is not called so, and a class that is named beside a season is the one that applies for it."""
+        """A day that is not today is not called so, and this year's juniors are not who applies for the summer after the next. Some firms take sophomores for the next one, so that stands."""
         today, days = dt.date.today(), [(int(m[2]), int(m[3])) if m[1] else (MONTH[m[4].lower()], int(m[5])) for m in DATE.finditer(x)]
         if len(set(days)) == 1 and days[0] != (today.month, today.day):
             x = re.sub('  +', ' ', TODAY.sub(r'\1 ', x))
         summers, y = set(re.findall(r'\bSummer (20\d\d)\b', x)), today.year + (today.month > 6)
-        if len(summers) == 1 and len({m[2].lower() for m in CLASS.finditer(x)}) == 1 and (right := {y: 'junior', y + 1: 'sophomore'}.get(int(min(summers)))):
-            x = CLASS.sub(lambda m: m[1] + (right.capitalize() if m[2][0].isupper() else right) + m[3], x)
+        if summers == {str(y + 1)}:
+            x = CLASS.sub(lambda m: m[1] + ('Sophomore' if m[2][0] == 'J' else 'sophomore') + m[3], x)
         return x
 
     # ---- Putting them together again ----

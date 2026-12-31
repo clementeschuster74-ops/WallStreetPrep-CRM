@@ -349,6 +349,7 @@ class Asked(unittest.TestCase):
         say = lambda x: c.again() or c.add(x) + c.end()
         soon, now = today + dt.timedelta(3), today.isoformat()
         self.assertEqual(say(f'It closes today, {soon}. It closes today, {now}.'), f'It closes {soon}. It closes today, {now}.')
+        self.assertEqual(say(f'Pell’s Summer {y} program is for current sophomores.'), f'Pell’s Summer {y} program is for current sophomores.')  # some are
         self.assertEqual(say(f'Current juniors apply for Summer {y + 1}. Current juniors apply for Summer {y}.'), f'Current sophomores apply for Summer {y + 1}. Current juniors apply for Summer {y}.')
 
     def test_the_words_are_the_same_however_they_come(self):
