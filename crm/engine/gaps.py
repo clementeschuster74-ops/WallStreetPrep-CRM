@@ -18,7 +18,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import intake
-from store import PAGES, Store, load
+from store import PAGES, Store, load, stamp
 
 FIRMS, CYCLE, BEFORE, YEARS = 31, 'Summer 2028', 'Summer 2027', ('2026-27', '2027-28')
 WEEK, FACTS, CLUBS = 7, 3, 3  # days until a date that no job board confirms is checked again; facts about each; clubs with their intake
@@ -128,8 +128,14 @@ def twice(clubs):
 def now_of(store, page=None):
     """The list for what is saved at this moment."""
     page = page or store.view()
-    return gaps(page['records'], store.clock()[:10], boards_of(page), pages=load(store.private, PAGES)['read'],
-                read={s['id']: s['read'] for s in page.get('sources', ())})
+    # All that decides the list beside the records: the day, which boards answer and the day each was read, what pages.py found, and the two files here.
+    told = store.clock()[:10], boards_of(page), {s['id']: s['read'][:10] for s in page.get('sources', ())}, load(store.private, PAGES)['read'], stamp(SITES), stamp(LOOKED)
+    was = store.known.get('gaps')
+    if was and was[0] is page['records'] and was[1] == told:
+        return was[2]
+    out = gaps(page['records'], *told[:2], pages=told[3], read=told[2])
+    store.known['gaps'] = page['records'], told, out
+    return out
 
 
 def boards_of(page):

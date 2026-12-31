@@ -205,6 +205,9 @@ A form or a menu cannot sit inside a `<p>`; the browser moves it out.
 
 ## What the server is asked
 
+`js/load.js` asks for `/api/data` first of all, while the scripts come in, and `Data.load` takes that answer the first time. Logos that are not
+on the screen come 48 at a time (`pictures` in `js/app.js`), so that a press never waits behind hundreds of them.
+
 `GET /api/data`, and POST `/api/add {items, approve}`, `/api/decide {id, answer, url?}`, `/api/undo {id}` or `{ids}`, `/api/read {url}`,
 `/api/file` as in `crm/README.md`. A part whose call answers 404 is hidden, or says so:
 

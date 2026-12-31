@@ -45,6 +45,7 @@ day it also reads the universities' calendars (see Campus events, below).
 | `engine/database.py`                               | The records as a SQL database, made for each question. The assistant writes a query, and the CRM runs it on every record        |
 | `engine/lookup.py`                                 | Ask without Codex: simple questions answered from the records, with no AI. Teach it a word in `SAYS`, `KINDS` or `SHORT`        |
 | `engine/server.py`                                 | The server and its calls                                                                                                        |
+| `engine/ready.py`                                  | Keeps what every page loads first written out and packed until it changes. Nothing of one person is in what it keeps            |
 | `Dockerfile`, `compose.yaml`, `server.env.example` | The shared CRM, packed for a server. `MAINTAINING.md` says how to run it                                                        |
 | `engine/people.py`                                 | Only when shared: who may use it, and signing them in                                                                           |
 | `data/`                                            | Written by the updater. **Public**: job postings, and what came from the original workbooks                                     |
@@ -233,3 +234,7 @@ the calendars were last read. POST, JSON in and out: `/api/add {items, approve}`
 `/api/check {}`, `/api/schema`, `/api/ask`, `/api/people`, `/api/mine {change}` (one person's own stars and
 views, back as `mine` in the data). `GET /api/changed` gives `{version, checkedAt}`, and the page loads again when `version` moves. Schema,
 Ask and People are described in `ui/README.md`. Errors are `{error}`, in plain words.
+
+The server works out `/api/data` when it starts and within about a second of every change, before anyone asks (`keep_ready` in `server.py`), and reads
+the job boards only after the first time. What one person starred or saved, who is signed in and when the boards were read is added to each
+answer. A connection stays open for the next file, except after a call with a body.

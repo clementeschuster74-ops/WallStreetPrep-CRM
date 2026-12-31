@@ -236,16 +236,32 @@ const App = (() => {
   }
   /* The page comes first and never waits for a logo. The logos on the screen come right after it, into room that is kept for them,
      and the others when nothing else is left to do. They are held, so the next screen has its logos from the start. */
-  let held = []
+  let held = new Map(), // by address
+    wanted = ''
+  const idle = (f) => (window.requestIdleCallback || setTimeout)(f)
   const pictures = () =>
-    (window.requestIdleCallback || setTimeout)(() => {
-      const l = [...new Set(Object.values(D.logos || {}))]
-      if (l.join() === held.map((i) => i.dataset.src).join()) return
-      held = l.map((src) => {
-        const i = new Image()
-        i.src = i.dataset.src = src
-        return i
-      })
+    idle(() => {
+      const l = [...new Set(Object.values(D.logos || {}))],
+        mine = l.join()
+      if (mine === wanted) return
+      wanted = mine
+      held = new Map(l.filter((src) => held.has(src)).map((src) => [src, held.get(src)]))
+      const left = l.filter((src) => !held.has(src))
+      /* A few at a time, so that whatever is pressed meanwhile never waits behind hundreds of them. */
+      const some = () => {
+        if (mine !== wanted || !left.length) return
+        const now = left.splice(0, 48).map((src) => {
+          const i = new Image()
+          i.fetchPriority = 'low'
+          held.set(src, i)
+          return new Promise((done) => {
+            i.onload = i.onerror = done
+            i.src = src
+          })
+        })
+        Promise.all(now).then(() => idle(some))
+      }
+      some()
     })
   async function refresh() {
     try {
