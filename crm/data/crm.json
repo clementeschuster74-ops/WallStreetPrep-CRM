@@ -5902,6 +5902,9 @@
        "If you meet the minimum criteria for the application, you will receive an email invitation to complete a video interview powered by HireVue.",
        "2026-12-24T00:28:52+00:00"
       ]
+     },
+     "missing": {
+      "jp-morgan-seasonal": "2027-01-02T12:24:03+00:00"
      }
     }
    ],
@@ -6204,13 +6207,9 @@
      "place": "San Francisco, CA",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – San Francisco, CA",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-23",
      "maybe": [],
      "form": "",
@@ -6238,9 +6237,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6269,13 +6266,9 @@
      "place": "Chicago, IL",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Chicago, IL",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-23",
      "maybe": [],
      "form": "",
@@ -6303,9 +6296,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6334,13 +6325,9 @@
      "place": "Minneapolis, MN",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Minneapolis, MN",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-23",
      "maybe": [],
      "form": "",
@@ -6368,9 +6355,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6399,13 +6384,9 @@
      "place": "Atlanta, GA",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Atlanta, GA",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-23",
      "maybe": [],
      "form": "",
@@ -6433,9 +6414,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6464,13 +6443,9 @@
      "place": "Birmingham, MI",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Birmingham, MI",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6498,9 +6473,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6529,13 +6502,9 @@
      "place": "Boston, MA",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Boston, MA",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6563,9 +6532,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6594,13 +6561,9 @@
      "place": "New York, NY",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Capital Solutions",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6633,9 +6596,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6665,13 +6626,9 @@
      "place": "Charlotte, NC",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Charlotte, NC",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6699,9 +6656,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6730,13 +6685,9 @@
      "place": "New York, NY",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – New York, NY",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6764,9 +6715,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6795,13 +6744,9 @@
      "place": "New York, NY",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Private Funds Group",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6834,9 +6779,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6866,13 +6809,9 @@
      "place": "New York, NY",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Secondary Capital Advisory",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6905,9 +6844,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -6937,13 +6874,9 @@
      "place": "Tysons Corner, VA",
      "opened": "2026-12-01",
      "due": "2026-12-31",
-     "src": [
-      "piper-sandler-careers"
-     ],
+     "src": [],
      "title": "Campus Recruiting – 2028 Investment Banking Summer Analyst – Tysons Corner, VA",
-     "dues": {
-      "piper-sandler-careers": "2026-12-31"
-     },
+     "dues": {},
      "read": "2026-12-24",
      "maybe": [],
      "form": "",
@@ -6971,9 +6904,7 @@
        "2026-12-24T00:29:45+00:00"
       ]
      },
-     "missing": {
-      "piper-sandler-careers": "2027-01-01T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -11531,7 +11462,7 @@
     "Cycle": "Summer 2028",
     "Region": "US",
     "Program type": "Summer analyst",
-    "Status": "Opened",
+    "Status": "Closed",
     "Application link": "https://hl.wd1.myworkdayjobs.com/Campus/job/New-York-NY-USA/XMLNAME-2028-Summer-Financial-Analyst---Power--Utilities---Renewables--Class-of-2029----New-York_R3853",
     "Deadline": "2027-01-01",
     "Location": "New York, NY",
@@ -14086,6 +14017,9 @@
        "2028 Capital Markets, Global Markets Origination Summer Analyst",
        "2026-12-25T12:24:19+00:00"
       ]
+     },
+     "missing": {
+      "rbc-capital-markets-early-talent-phenom": "2027-01-02T12:24:03+00:00"
      }
     }
    ],
@@ -14142,6 +14076,9 @@
        "2028 Capital Markets, Real Estate Capital Partners Summer Analyst",
        "2026-12-25T12:24:19+00:00"
       ]
+     },
+     "missing": {
+      "rbc-capital-markets-early-talent-phenom": "2027-01-02T12:24:03+00:00"
      }
     }
    ],
@@ -14203,6 +14140,9 @@
        "2028 Capital Markets, Global Investment Banking Summer Analyst",
        "2026-12-25T12:24:19+00:00"
       ]
+     },
+     "missing": {
+      "rbc-capital-markets-early-talent-phenom": "2027-01-02T12:24:03+00:00"
      }
     },
     {
@@ -14243,6 +14183,9 @@
        "2028 Capital Markets, Global Investment Banking Summer Analyst",
        "2026-12-25T12:24:19+00:00"
       ]
+     },
+     "missing": {
+      "rbc-capital-markets-early-talent-phenom": "2027-01-02T12:24:03+00:00"
      }
     }
    ],
@@ -14305,6 +14248,9 @@
        "2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco Technology",
        "2026-12-25T12:24:19+00:00"
       ]
+     },
+     "missing": {
+      "rbc-capital-markets-early-talent-phenom": "2027-01-02T12:24:03+00:00"
      }
     }
    ],
@@ -14334,13 +14280,9 @@
      "place": "San Francisco, CA",
      "opened": "2026-11-04",
      "due": "2026-12-30",
-     "src": [
-      "rbc-capital-markets-early-talent-phenom"
-     ],
+     "src": [],
      "title": "2028 Capital Markets, Global Investment Banking Summer Analyst - San Francisco M&A",
-     "dues": {
-      "rbc-capital-markets-early-talent-phenom": "2026-12-30"
-     },
+     "dues": {},
      "read": "2026-12-25",
      "maybe": [],
      "form": "",
@@ -14368,9 +14310,7 @@
        "2026-12-25T12:24:19+00:00"
       ]
      },
-     "missing": {
-      "rbc-capital-markets-early-talent-phenom": "2026-12-31T12:24:17+00:00"
-     }
+     "closed": "2027-01-02"
     }
    ],
    "values": {
@@ -17059,6 +16999,124 @@
     "Application link": "https://huntington.wd12.myworkdayjobs.com/HNBcareers/job/Columbus-OH/Summer-2028-Corporate-and-Investment-Banking-Intern_R0078823",
     "Deadline": "2027-02-05",
     "Location": "Columbus, OH; New York, NY; Chicago, IL; Charlotte, NC; Houston, TX",
+    "Opened on": "2027-01-01",
+    "Visa sponsorship": "No",
+    "Year of study": "Penultimate year",
+    "Track": "Investment banking: M&A and coverage"
+   }
+  },
+  {
+   "id": "PRG-0239",
+   "type": "program",
+   "postings": [
+    {
+     "link": "https://job-boards.greenhouse.io/staged/jobs/6130762004",
+     "place": "New York, NY; San Francisco, CA",
+     "opened": "2026-07-30",
+     "due": "",
+     "src": [
+      "kkr-students"
+     ],
+     "title": "2028 Summer Analyst Program",
+     "dues": {},
+     "read": "2027-01-02",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Graduating class": [
+       "December 2028 to June 2029",
+       "We are recruiting current undergraduate students graduating in December 2028 – June 2029 to join the Firm's 10-week Summer Analyst Program across our Capital Markets, Global Client Solutions, Global Macro and Asset Allocation, Infrastructure, Insurance, Leveraged Credit, Private Credit, and Real Est",
+       "2027-01-02T12:24:03+00:00"
+      ],
+      "Pay": [
+       "$100,000 to $110,000 a year",
+       "$100,000 — $110,000 USD",
+       "2027-01-02T12:24:03+00:00"
+      ],
+      "Cover letter": [
+       "Not asked",
+       "The application form does not ask for it.",
+       "2027-01-02T12:24:03+00:00"
+      ],
+      "Transcript": [
+       "Not asked",
+       "The application form does not ask for it.",
+       "2027-01-02T12:24:03+00:00"
+      ],
+      "Written questions": [
+       "Not asked",
+       "The application form asks no written questions.",
+       "2027-01-02T12:24:03+00:00"
+      ]
+     }
+    }
+   ],
+   "values": {
+    "Firm": "KKR",
+    "Program name": "2028 Summer Analyst Program",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Program type": "Summer analyst",
+    "Status": "Opened",
+    "Application link": "https://job-boards.greenhouse.io/staged/jobs/6130762004",
+    "Location": "New York, NY; San Francisco, CA",
+    "Opened on": "2026-07-30",
+    "Graduating class": "December 2028 to June 2029",
+    "Pay": "$100,000 to $110,000 a year",
+    "Cover letter": "Not asked",
+    "Transcript": "Not asked",
+    "Written questions": "Not asked"
+   }
+  },
+  {
+   "id": "PRG-0240",
+   "type": "program",
+   "postings": [
+    {
+     "link": "https://huntington-careers.com/search/jobdetails/summer-2028-corporate-and-investment-banking-intern/0468cafb-b068-49cd-891c-92146d149a92",
+     "place": "Chicago, IL; Columbus, OH; Houston, TX; New York, NY; Charlotte, NC",
+     "opened": "2027-01-01",
+     "due": "",
+     "src": [
+      "huntington-capital-markets-early-careers"
+     ],
+     "title": "Summer 2028 Corporate and Investment Banking Intern",
+     "dues": {},
+     "read": "2027-01-02",
+     "maybe": [],
+     "form": "",
+     "words": "",
+     "ends": false,
+     "facts": {
+      "Visa sponsorship": [
+       "No",
+       "Huntington will not sponsor applicants for this position for immigration benefits, including but not limited to assisting with obtaining work permission for F-1 students, H-1B professionals, O-1 workers, TN workers, E-3 workers, among other immigration statuses.",
+       "2027-01-02T12:24:03+00:00"
+      ],
+      "Year of study": [
+       "Penultimate year",
+       "Designed for high-performing undergraduate rising seniors, this immersive summer experience offers a unique opportunity to gain exposure to Corporate, Specialty & Government Banking , Capital Markets , or Investment Banking —providing a solid foundation in the world of institutional finance.",
+       "2027-01-02T12:24:03+00:00"
+      ],
+      "Track": [
+       "Investment banking: M&A and coverage",
+       "Summer 2028 Corporate and Investment Banking Intern",
+       "2027-01-02T12:24:03+00:00"
+      ]
+     }
+    }
+   ],
+   "values": {
+    "Firm": "Huntington Capital Markets",
+    "Program name": "Summer 2028 Corporate and Investment Banking Intern",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Program type": "Summer analyst",
+    "Status": "Opened",
+    "Application link": "https://huntington-careers.com/search/jobdetails/summer-2028-corporate-and-investment-banking-intern/0468cafb-b068-49cd-891c-92146d149a92",
+    "Location": "Chicago, IL; Columbus, OH; Houston, TX; New York, NY; Charlotte, NC",
     "Opened on": "2027-01-01",
     "Visa sponsorship": "No",
     "Year of study": "Penultimate year",
@@ -21266,6 +21324,46 @@
    "source": "https://huntington.wd12.myworkdayjobs.com/HNBcareers/job/Columbus-OH/Summer-2028-Corporate-and-Investment-Banking-Intern_R0078823",
    "quote": "",
    "drop": "opened"
+  },
+  {
+   "id": "12688d28af702e97",
+   "at": "2027-01-02T12:24:03+00:00",
+   "by": "watcher",
+   "record": "PRG-0152",
+   "label": "Houlihan Lokey, 2028 Summer Financial Analyst - Power, Utilities & Renewables (Class of 2029) - New York",
+   "field": "Status",
+   "old": "Opened",
+   "value": "Closed",
+   "source": "https://hl.wd1.myworkdayjobs.com/Campus/job/New-York-NY-USA/XMLNAME-2028-Summer-Financial-Analyst---Power--Utilities---Renewables--Class-of-2029----New-York_R3853",
+   "quote": "",
+   "why": "Applications closed on 2027-01-01.",
+   "drop": "closed"
+  },
+  {
+   "id": "50a4b590b13ab29d",
+   "at": "2027-01-02T12:24:03+00:00",
+   "by": "watcher",
+   "record": "PRG-0239",
+   "label": "KKR, 2028 Summer Analyst Program",
+   "field": "",
+   "old": "",
+   "value": "2028 Summer Analyst Program",
+   "source": "https://job-boards.greenhouse.io/staged/jobs/6130762004",
+   "quote": "",
+   "drop": "opened"
+  },
+  {
+   "id": "1c9fd3f6d8b73c16",
+   "at": "2027-01-02T12:24:03+00:00",
+   "by": "watcher",
+   "record": "PRG-0240",
+   "label": "Huntington Capital Markets, Summer 2028 Corporate and Investment Banking Intern",
+   "field": "",
+   "old": "",
+   "value": "Summer 2028 Corporate and Investment Banking Intern",
+   "source": "https://huntington-careers.com/search/jobdetails/summer-2028-corporate-and-investment-banking-intern/0468cafb-b068-49cd-891c-92146d149a92",
+   "quote": "",
+   "drop": "opened"
   }
  ],
  "queue": [
@@ -21458,34 +21556,6 @@
    },
    "url": "https://www.rothschildandco.com/en/careers/students-and-graduates/us-2028-global-advisory-summer-analyst/",
    "quote": "Applications are reviewed on a rolling basis.",
-   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
-   "how": "search",
-   "by": "watcher",
-   "state": "open",
-   "found": "2026-12-24T00:13:37+00:00"
-  },
-  {
-   "id": "26cccbad673db2a8",
-   "kind": "new",
-   "type": "program",
-   "record": "",
-   "label": "Rothschild & Co, US 2028 Global Advisory Summer Analyst - Global Markets Solutions, New York",
-   "column": "",
-   "old": "",
-   "new": "",
-   "row": {
-    "Firm": "Rothschild & Co",
-    "Program name": "US 2028 Global Advisory Summer Analyst - Global Markets Solutions, New York",
-    "Cycle": "Summer 2028",
-    "Region": "US",
-    "Location": "New York, NY",
-    "Status": "Opened",
-    "Deadline": "2027-01-01",
-    "Application link": "https://www.rothschildandco.com/en/careers/students-and-graduates/opportunities/us-2028-global-advisory-summer-analyst---global-markets-solutions-new-york/",
-    "Program type": "Summer analyst"
-   },
-   "url": "https://www.rothschildandco.com/en/careers/students-and-graduates/opportunities/us-2028-global-advisory-summer-analyst---global-markets-solutions-new-york/",
-   "quote": "The application deadline is January 1, 2027.",
    "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
    "how": "search",
    "by": "watcher",
@@ -22385,62 +22455,6 @@
    },
    "url": "https://jobs.ca-cib.com/job/emploi-summer-2028-analyst-global-investment-banking-ecm-and-m-a_118378.aspx?LCID=2057",
    "quote": "Penultimate year of undergraduate studies; graduating December 2028 – June 2029",
-   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
-   "how": "search",
-   "by": "watcher",
-   "state": "open",
-   "found": "2026-12-24T12:28:04+00:00"
-  },
-  {
-   "id": "aa5a3ce144d9e1f9",
-   "kind": "new",
-   "type": "program",
-   "record": "",
-   "label": "Santander, 2028 Investment Banking Summer Analyst - Los Angeles",
-   "column": "",
-   "old": "",
-   "new": "",
-   "row": {
-    "Firm": "Santander",
-    "Program name": "2028 Investment Banking Summer Analyst - Los Angeles",
-    "Cycle": "Summer 2028",
-    "Region": "US",
-    "Location": "Los Angeles, CA",
-    "Status": "Opened",
-    "Deadline": "2027-01-01",
-    "Application link": "https://santander.wd3.myworkdayjobs.com/en-US/SantanderCareers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst---Los-Angeles_Req1636509",
-    "Program type": "Summer analyst"
-   },
-   "url": "https://santander.wd3.myworkdayjobs.com/en-US/SantanderCareers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst---Los-Angeles_Req1636509",
-   "quote": "Application Deadline - January 1, 2027",
-   "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
-   "how": "search",
-   "by": "watcher",
-   "state": "open",
-   "found": "2026-12-24T12:28:04+00:00"
-  },
-  {
-   "id": "8f7fb5ba61600915",
-   "kind": "new",
-   "type": "program",
-   "record": "",
-   "label": "Santander, 2028 Investment Banking Summer Analyst Program – San Francisco",
-   "column": "",
-   "old": "",
-   "new": "",
-   "row": {
-    "Firm": "Santander",
-    "Program name": "2028 Investment Banking Summer Analyst Program – San Francisco",
-    "Cycle": "Summer 2028",
-    "Region": "US",
-    "Location": "San Francisco, CA",
-    "Status": "Opened",
-    "Deadline": "2027-01-01",
-    "Application link": "https://santander.wd3.myworkdayjobs.com/en-US/SantanderCareers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst-Program---San-Francisco_Req1636519",
-    "Program type": "Summer analyst"
-   },
-   "url": "https://santander.wd3.myworkdayjobs.com/en-US/SantanderCareers/job/XMLNAME-2028-Investment-Banking-Summer-Analyst-Program---San-Francisco_Req1636519",
-   "quote": "Application Deadline - January 1, 2027",
    "why": "Found by a web search, because the firm’s board could not be read. Open the link before you approve it.",
    "how": "search",
    "by": "watcher",
