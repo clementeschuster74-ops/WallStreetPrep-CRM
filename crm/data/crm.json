@@ -22817,6 +22817,34 @@
    "by": "watcher",
    "state": "open",
    "found": "2027-01-01T12:33:35+00:00"
+  },
+  {
+   "id": "a3589943699306ef",
+   "kind": "new",
+   "type": "program",
+   "record": "",
+   "label": "Stephens, Investment Banking Summer Analyst (Summer of 2028)",
+   "column": "",
+   "old": "",
+   "new": "",
+   "row": {
+    "Firm": "Stephens",
+    "Program name": "Investment Banking Summer Analyst (Summer of 2028)",
+    "Cycle": "Summer 2028",
+    "Region": "US",
+    "Location": "Dallas, TX; Atlanta, GA; Little Rock, AR; New York, NY",
+    "Status": "Opened",
+    "Application link": "https://recruiting2.ultipro.com/STE1004/JobBoard/fbeef081-b55b-0ae3-a2ac-7b4fb3db6826/OpportunityDetail?opportunityId=10281bda-3b8a-4560-8cc7-b4828461b0a0",
+    "Program type": "Summer analyst",
+    "Opened on": "2027-01-01"
+   },
+   "url": "https://recruiting2.ultipro.com/STE1004/JobBoard/fbeef081-b55b-0ae3-a2ac-7b4fb3db6826/OpportunityDetail?opportunityId=10281bda-3b8a-4560-8cc7-b4828461b0a0",
+   "quote": "Posted on January 1, 2027. Title: Investment Banking Summer Analyst (Summer 2028). Locations: Atlanta, Dallas, Little Rock, New York",
+   "why": "Found by a web search, because the firm’s board could not be read.",
+   "how": "search",
+   "by": "watcher",
+   "state": "open",
+   "found": "2027-01-02T12:29:01+00:00"
   }
  ]
 }
